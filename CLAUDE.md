@@ -25,6 +25,7 @@ Needs JDK 17 and `ANDROID_HOME=/opt/homebrew/share/android-commandlinetools`
   - `AppGraph.kt`: hand-written dependencies. In composables use `LocalAppGraph.current`;
     elsewhere `(applicationContext as RangefinderApp).graph`.
   - `link/`: `CameraLink` contract, `link/fake` for demo mode, `link/real` for the real camera.
+  - `media/`: photos on the camera and on the phone, request scheduling, caches, importing.
   - `settings/AppSettings.kt`: DataStore preferences.
   - `ui/nav`: routes and nav graph. `ui/<screen>`: one package per screen.
   - `ui/common`: helpers shared by more than one screen. `ui/theme`: the theme.

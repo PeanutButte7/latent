@@ -7,6 +7,7 @@ import dev.rangefinder.diag.DiagnosticsLog
 import dev.rangefinder.link.CameraLink
 import dev.rangefinder.link.fake.AndroidJpegEncoder
 import dev.rangefinder.link.fake.FakeCameraLink
+import dev.rangefinder.media.MediaGraph
 import dev.rangefinder.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,9 @@ class AppGraph(
     val diagnostics = DiagnosticsLog()
 
     val link: CameraLink = if (demoMode) createFakeLink() else createRealLink()
+
+    /** Photos on the camera and on the phone, and importing from one to the other. */
+    val media = MediaGraph(appContext, link, settings, diagnostics, scope)
 
     private fun createFakeLink(): CameraLink = FakeCameraLink(
         connector = FakeCameraConnector(AndroidJpegEncoder),

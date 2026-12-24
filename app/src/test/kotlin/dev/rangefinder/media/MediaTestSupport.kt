@@ -1,0 +1,125 @@
+package dev.rangefinder.media
+
+import dev.rangefinder.camera.MediaHandle
+import dev.rangefinder.camera.MediaInfo
+import dev.rangefinder.camera.MediaKind
+import dev.rangefinder.camera.fake.FakeCamera
+import dev.rangefinder.camera.fake.FakeCameraConnector
+import dev.rangefinder.link.fake.FakeCameraLink
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
+
+internal fun mediaInfo(
+    name: String = "DSCF4127.JPG",
+    size: Long? = 7_000_000,
+    taken: Long? = 1_750_000_000_000,
+    kind: MediaKind = MediaKind.Jpeg,
+    handle: Int = 1,
+) = MediaInfo(MediaHandle(handle), name, kind, size, 6240, 4160, taken)
+
+internal class MemoryCache : RenditionCache {
+    val files = HashMap<MediaKey, ByteArray>()
+    override suspend fun get(key: MediaKey) = files[key]
+    override suspend fun contains(key: MediaKey) = key in files
+    override suspend fun put(key: MediaKey, jpeg: ByteArray) {
+        files[key] = jpeg
+    }
+}
+
+internal class MemorySnapshots : CameraSnapshots {
+    val saved = HashMap<String, List<MediaInfo>>()
+    override suspend fun load(cameraAddress: String) = saved[cameraAddress].orEmpty()
+    override suspend fun save(cameraAddress: String, files: List<MediaInfo>) {
+        saved[cameraAddress] = files
+    }
+}
+
+/** An album in memory that counts what it is asked to do. */
+internal class MemoryStore : ImportStore {
+    val album = MutableStateFlow<List<ImportedItem>>(emptyList())
+    var open = 0
+    var discarded = 0
+    var full = false
+
+    override suspend fun removeLeftovers() = Unit
+
+    override suspend fun create(info: MediaInfo) = object : PendingImport {
+        private val bytes = ByteArrayOutputStream()
+        private var settled = false
+
+        init {
+            open++
+        }
+
+        override suspend fun open() = object : OutputStream() {
+            override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                if (full) throw IOException("No space left on device")
+                bytes.write(b, off, len)
+            }
+        }
+
+        override suspend fun publish(): Long {
+            settled = true
+            open--
+            val id = album.value.size + 1L
+            album.value += ImportedItem(
+                id, info.fileName, info.mimeType(), info.kind, bytes.size().toLong(), null, null, null,
+            )
+            return id
+        }
+
+        override suspend fun discard() {
+            if (settled) return
+            settled = true
+            open--
+            discarded++
+        }
+    }
+}
+
+/** The media layer on a fake camera, with everything Android replaced. */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class MediaHarness(test: TestScope, ledgerFile: File, itemCount: Int = 12) {
+    val connector = FakeCameraConnector(
+        encoder = { _, _, _, _ -> ByteArray(4) },
+        dispatcher = StandardTestDispatcher(test.testScheduler),
+        timeSource = test.testScheduler.timeSource,
+        itemCount = itemCount,
+    )
+    private val scope = test.backgroundScope
+    val link = FakeCameraLink(connector, scope, startPaired = true)
+    val scheduler = CameraRequestScheduler(scope)
+    val thumbnails = MemoryCache()
+    val previews = MemoryCache()
+    val snapshots = MemorySnapshots()
+    val library = CameraLibrary(link, scheduler, thumbnails, previews, snapshots, scope)
+    val store = MemoryStore()
+    val ledger = ImportLedger(ledgerFile)
+    val autoImport = MutableStateFlow(false)
+    val imports = ImportManager(
+        library, scheduler, store, ledger,
+        imported = kotlinx.coroutines.flow.combine(store.album, ledger.history) { items, history ->
+            history?.let { ImportedIndex(items, it) }
+        },
+        autoImport = autoImport,
+        scope = scope,
+    )
+
+    suspend fun connect(): FakeCamera {
+        ledger.load()
+        library.onScreenResumed()
+        val camera = link.openWifi() as FakeCamera
+        library.state.first { it.indexed }
+        return camera
+    }
+
+    fun files() = library.state.value.items.map { it.file.value!! }
+}
