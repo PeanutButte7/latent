@@ -121,6 +121,9 @@ class FujiConnectTest : FujiCameraTestBase() {
         val job = launch { connect() }
         while (ConnectStatus.WaitingForCameraConfirmation !in statuses) delay(10)
         withTimeout(1.seconds) { job.cancelAndJoin() }
+        // Else it would keep its access point up, and not answer over Bluetooth.
+        withTimeout(1.seconds) { while (!server.goodbyeSeen) delay(10) }
+        assertTrue(server.sessionClosed)
     }
 
     @Test

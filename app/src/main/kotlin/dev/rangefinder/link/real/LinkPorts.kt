@@ -74,11 +74,22 @@ internal class BleException(val kind: Kind, message: String, cause: Throwable? =
     enum class Kind { Timeout, Disconnected, Rejected, Unsupported, PairingRejected, Unavailable }
 }
 
-internal class AccessPoint(val ssid: String, val password: String?)
+internal data class AccessPoint(val ssid: String, val password: String?) {
+    override fun toString() = "$ssid, ${if (password == null) "open" else "with password"}"
+}
 
 internal interface WifiJoiner {
     /** Joins the access point; throws [dev.rangefinder.link.LinkException]. Cancelling leaves it. */
     suspend fun join(accessPoint: AccessPoint): WifiLease
+
+    /**
+     * Looks once for an access point that may well not be up; throws and is cancelled like [join].
+     * [mayAsk] allows a dialog of Android's, for somebody who is waiting for this.
+     */
+    suspend fun rejoin(accessPoint: AccessPoint, mayAsk: Boolean): WifiLease
+
+    /** Whether [rejoin] can do without that dialog. */
+    fun joinsQuietly(accessPoint: AccessPoint): Boolean
 }
 
 internal interface WifiLease {
@@ -104,6 +115,8 @@ internal data class PairingRecord(
     val model: String?,
     val token: Bytes?,
     val serial: Bytes?,
+    /** The camera's network as of the last handover; null before the first. */
+    val accessPoint: AccessPoint? = null,
 )
 
 internal interface PairingStore {

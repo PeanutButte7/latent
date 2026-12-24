@@ -92,6 +92,11 @@ class AppGraph(
         log = { diagnostics.log("wifi", it) },
     )
 
+    /** Left alone, the camera would stay in Wi-Fi mode, draining its battery and deaf to Bluetooth. */
+    fun onAppClosed() {
+        scope.launch { wifiKeeper.appClosed() }
+    }
+
     private fun mayJoinWifi() = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         appContext.checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
 

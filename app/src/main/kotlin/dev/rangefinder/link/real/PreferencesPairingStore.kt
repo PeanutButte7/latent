@@ -15,6 +15,8 @@ internal class PreferencesPairingStore(context: Context) : PairingStore {
             model = preferences.getString(MODEL, null),
             token = preferences.getString(TOKEN, null)?.let(Bytes::fromHex),
             serial = preferences.getString(SERIAL, null)?.let(Bytes::fromHex),
+            accessPoint = preferences.getString(SSID, null)
+                ?.let { AccessPoint(it, preferences.getString(WIFI_PASSWORD, null)) },
         )
     }
 
@@ -25,6 +27,8 @@ internal class PreferencesPairingStore(context: Context) : PairingStore {
         putString(MODEL, record?.model)
         putString(TOKEN, record?.token?.hex)
         putString(SERIAL, record?.serial?.hex)
+        putString(SSID, record?.accessPoint?.ssid)
+        putString(WIFI_PASSWORD, record?.accessPoint?.password)
     }
 
     override fun clientGuid(): ByteArray {
@@ -40,6 +44,8 @@ internal class PreferencesPairingStore(context: Context) : PairingStore {
         const val MODEL = "model"
         const val TOKEN = "token"
         const val SERIAL = "serial"
+        const val SSID = "ssid"
+        const val WIFI_PASSWORD = "wifi_password"
         const val GUID = "client_guid"
     }
 }

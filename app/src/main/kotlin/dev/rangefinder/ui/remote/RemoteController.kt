@@ -174,9 +174,9 @@ internal class RemoteController(
     private suspend fun runSession() {
         var camera: Camera? = null
         try {
-            link.state.first {
-                it is LinkState.Bluetooth || it is LinkState.WifiStarting || it is LinkState.Wifi
-            }
+            // With the camera out of reach this returns, and the search goes on for as long as it takes.
+            if (!link.state.value.reachable) link.recoverWifi(mayAsk = true)
+            link.state.first { it.reachable }
             // One that says it has disconnected needs no help: the link replaces it.
             (link.state.value as? LinkState.Wifi)?.camera?.let {
                 if (it === brokenCamera && it.disconnected.value == null) link.closeWifi()
@@ -194,6 +194,9 @@ internal class RemoteController(
             lost()
         }
     }
+
+    private val LinkState.reachable
+        get() = this is LinkState.Bluetooth || this is LinkState.WifiStarting || this is LinkState.Wifi
 
     /** Runs live view until the camera disconnects. */
     private suspend fun serve(camera: Camera) = coroutineScope {

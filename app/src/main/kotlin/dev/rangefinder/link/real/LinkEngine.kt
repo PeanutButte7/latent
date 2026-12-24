@@ -55,6 +55,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -133,6 +134,13 @@ internal class LinkEngine(
 
     /** The attempt to bring a lost link back, while there is one. */
     private var comeback: Deferred<LinkException?>? = null
+
+    /** One stretch of looking for the camera over Bluetooth. */
+    private class Search(val since: Long) {
+        var triedAccessPoint = false
+    }
+
+    private var search = Search(clock())
 
     /** Somebody is looking: try the camera now rather than when Android gets round to it. */
     private val urgent = Channel<Unit>(Channel.CONFLATED)
@@ -330,7 +338,9 @@ internal class LinkEngine(
 
     /** The app has come to the front, so a camera in range should be connected without delay. */
     fun hurry() {
-        if (session.value == null) urgent.trySend(Unit)
+        if (session.value != null) return
+        search = Search(clock())
+        urgent.trySend(Unit)
     }
 
     private suspend fun keepConnected(record: PairingRecord) {
@@ -390,6 +400,7 @@ internal class LinkEngine(
             }
         } finally {
             session.close()
+            search = Search(clock())
             update { if (it.session === session) it.copy(session = null, battery = null) else it }
         }
     }
@@ -449,26 +460,55 @@ internal class LinkEngine(
                 // fails there is no point in silently going through the same again.
                 val returning = comeback ?: wifiLink?.takeIf { it.isLost }?.watcher
                 returning?.await()?.let { throw it }
-                wifiTurn.withLock { currentCamera() ?: bringUpWifi(link) }
+                wifiTurn.withLock { currentCamera() ?: bringUpWifi(link, mayAsk = true) }
             }
         } catch (e: CancellationException) {
-            // Cancelled in the instant it succeeded: the caller never got the camera.
-            withContext(NonCancellable + dispatcher) { wifiTurn.withLock { takeDown(link) } }
+            unwind(link)
             throw e
         }
     }
 
+    override suspend fun recoverWifi(mayAsk: Boolean): Camera? {
+        val link = WifiLink()
+        try {
+            return onEngine {
+                if (rememberedAccessPoint(mayAsk) == null || awaitSearch() != null) return@onEngine null
+                wifiTurn.withLock {
+                    // Somebody else may have connected, or tried this, in the meantime.
+                    val accessPoint = rememberedAccessPoint(mayAsk).takeIf { session.value == null }
+                    currentCamera() ?: accessPoint?.let { attemptWifi(link) { recover(link, it, mayAsk) } }
+                }
+            }
+        } catch (e: CancellationException) {
+            unwind(link)
+            throw e
+        }
+    }
+
+    /** Cancelled in the instant it succeeded: the caller never got the camera. */
+    private suspend fun unwind(link: WifiLink) =
+        withContext(NonCancellable + dispatcher) { wifiTurn.withLock { takeDown(link) } }
+
     private fun currentCamera(): Camera? =
         wifiLink?.camera?.takeIf { it.disconnected.value == null }
 
-    private suspend fun bringUpWifi(link: WifiLink): Camera {
+    private suspend fun bringUpWifi(link: WifiLink, mayAsk: Boolean): Camera =
+        checkNotNull(attemptWifi(link) { connectWifi(link, mayAsk) })
+
+    /** Runs [connect] as the current attempt. Null, without a failure, if that returns null. */
+    private suspend fun attemptWifi(link: WifiLink, connect: suspend () -> Camera?): Camera? {
         // A camera that has just disconnected may still be on its way out.
         wifiLink?.let { takeDown(it) }
         try {
             if (inputs.record == null) throw LinkException(LinkError.Unknown)
             val camera = coroutineScope {
                 wifiAttempt = coroutineContext.job
-                connectWifi(link)
+                connect()
+            }
+            if (camera == null) {
+                release(link)
+                update { it.copy(wifi = null) }
+                return null
             }
             settle(link, camera)
             return camera
@@ -502,14 +542,24 @@ internal class LinkEngine(
         watch(link, camera)
     }
 
-    private suspend fun connectWifi(link: WifiLink): Camera = coroutineScope {
+    private suspend fun connectWifi(link: WifiLink, mayAsk: Boolean): Camera = coroutineScope {
         val started = clock()
-        val session = awaitSession()
+        radio.refresh()
+        if (radio.status.value != RadioStatus.Ready) throw LinkException(LinkError.BluetoothLost)
+        val remembered = rememberedAccessPoint(mayAsk)
+        if (remembered != null && awaitSearch() == null) {
+            recover(link, remembered, mayAsk)?.let { return@coroutineScope it }
+        }
+        val patience = SESSION_WAIT - (clock() - started).milliseconds
+        val session = session.value
+            ?: withTimeoutOrNull(patience) { session.filterNotNull().first() }
+            ?: throw LinkException(LinkError.BluetoothLost)
         val found = clock()
         failureTimer?.cancel()
         update { it.copy(failure = null, wifi = WifiPhase.Starting(WifiStep.AskingCamera)) }
         val accessPoint = withTimeoutOrNull(ASK_TIMEOUT) { session.startAccessPoint() }
             ?: throw LinkException(LinkError.Timeout)
+        remember(accessPoint)
 
         showStep(WifiStep.JoiningNetwork)
         val asked = clock()
@@ -548,11 +598,60 @@ internal class LinkEngine(
         camera
     }
 
-    private suspend fun awaitSession(): FujiSession {
-        radio.refresh()
-        if (radio.status.value != RadioStatus.Ready) throw LinkException(LinkError.BluetoothLost)
-        return withTimeoutOrNull(SESSION_WAIT) { session.filterNotNull().first() }
-            ?: throw LinkException(LinkError.BluetoothLost)
+    /** Before joining it: should the app be killed from here on, the camera stays in Wi-Fi mode. */
+    private fun remember(accessPoint: AccessPoint) {
+        val record = inputs.record?.takeIf { it.accessPoint != accessPoint } ?: return
+        val updated = record.copy(accessPoint = accessPoint)
+        store.save(updated)
+        update { it.copy(record = updated) }
+    }
+
+    /** The access point to try without Bluetooth, unless this [search] already has. */
+    private fun rememberedAccessPoint(mayAsk: Boolean): AccessPoint? = inputs.record?.accessPoint?.takeIf {
+        !search.triedAccessPoint && radio.status.value == RadioStatus.Ready && (mayAsk || wifi.joinsQuietly(it))
+    }
+
+    /** Gives a camera that is there the time to answer. Null if it does not. */
+    private suspend fun awaitSearch(): FujiSession? = session.value
+        ?: withTimeoutOrNull(DIRECT_TIMEOUT - (clock() - search.since).milliseconds) { session.filterNotNull().first() }
+
+    /**
+     * Joins the camera's access point without having asked for it. Null if it is not there, or if the
+     * camera answers over Bluetooth first, which means that it is not in Wi-Fi mode.
+     */
+    private suspend fun recover(link: WifiLink, accessPoint: AccessPoint, mayAsk: Boolean): Camera? {
+        search.triedAccessPoint = true
+        log.log(TAG_WIFI, "No answer over Bluetooth; looking for the access point $accessPoint")
+        if (mayAsk) {
+            failureTimer?.cancel()
+            update { it.copy(failure = null, wifi = WifiPhase.Starting(WifiStep.JoiningNetwork)) }
+        }
+        coroutineScope {
+            val joining = launch {
+                withTimeoutOrNull(RECOVERY_JOIN) {
+                    try {
+                        link.lease = wifi.rejoin(accessPoint, mayAsk)
+                    } catch (e: LinkException) {
+                        log.log(TAG_WIFI, "The access point is not there: ${e.error}")
+                    }
+                } ?: log.log(TAG_WIFI, "Looking for the access point timed out")
+            }
+            val answer = launch {
+                session.filterNotNull().first()
+                joining.cancel()
+            }
+            joining.join()
+            answer.cancel()
+        }
+        val lease = link.lease
+        if (lease == null) {
+            update { it.copy(wifi = null) }
+            return null
+        }
+        log.log(TAG_WIFI, "The camera was still in Wi-Fi mode")
+        update { it.copy(failure = null, wifi = WifiPhase.Starting(WifiStep.Configuring)) }
+        // Bluetooth is what put the camera into this mode, if in an earlier life of this app.
+        return connectCamera(link, lease)
     }
 
     private fun onConnectStatus(status: ConnectStatus) {
@@ -607,6 +706,7 @@ internal class LinkEngine(
         val reusable = lease != null && !lease.lost.value && camera.disconnected.value is DisconnectReason.Failed
         log.log(TAG_WIFI, "Reconnecting, ${if (reusable) "still on the camera's network" else "from the start"}")
         wifiLink = null
+        search = Search(clock())
         lost.camera = null
         lost.lease = null
         // Without Bluetooth the next step is to find the camera, and the state should say so.
@@ -647,7 +747,7 @@ internal class LinkEngine(
             lease?.release()
         }
         try {
-            bringUpWifi(link)
+            bringUpWifi(link, mayAsk = false)
             return null
         } catch (e: LinkException) {
             log.log(TAG_WIFI, "Reconnecting failed: ${e.error}")
@@ -665,6 +765,7 @@ internal class LinkEngine(
     private suspend fun takeDown(link: WifiLink) {
         if (wifiLink !== link) return
         wifiLink = null
+        search = Search(clock())
         withContext(NonCancellable) {
             // State first: the camera in LinkState.Wifi must be valid for as long as that state lasts.
             update { it.copy(wifi = null) }
@@ -764,6 +865,9 @@ internal class LinkEngine(
 
         val SESSION_WAIT = 15.seconds
         val ASK_TIMEOUT = 30.seconds
+
+        /** For an access point that may not be up. Leaves time to answer Android's dialog. */
+        val RECOVERY_JOIN = 30.seconds
 
         /** Includes the time to walk through the camera's confirmation prompt. */
         val CONNECT_WIFI_TIMEOUT = 90.seconds

@@ -80,6 +80,11 @@ class GeotagService : Service() {
         return START_STICKY
     }
 
+    /** The app was swiped away. Its activity is not always told, but this service is. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        (applicationContext as RangefinderApp).graph.onAppClosed()
+    }
+
     override fun onDestroy() {
         hasLocationType = null
         scope.cancel()

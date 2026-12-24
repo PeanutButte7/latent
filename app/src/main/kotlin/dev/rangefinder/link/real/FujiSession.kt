@@ -204,12 +204,13 @@ internal class FujiSession(
 
             val ssid = before ?: readText(Fuji.ssid)
                 ?: throw BleException(BleException.Kind.Unsupported, "The camera reported no SSID")
-            log.log(TAG_WIFI, "Access point $ssid, ${if (password == null) "open" else "with password"}")
+            val accessPoint = AccessPoint(ssid, password)
+            log.log(TAG_WIFI, "Access point $accessPoint")
             log.log(
                 TAG_TIMING,
                 "access point: asked after ${triggered - started} ms, up ${clock() - triggered} ms later, $triggers trigger(s)",
             )
-            return AccessPoint(ssid, password)
+            return accessPoint
         } finally {
             connection.hurry(false)
         }

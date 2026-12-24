@@ -1,6 +1,8 @@
 package dev.rangefinder.link.real
 
 import dev.rangefinder.camera.SocketProvider
+import dev.rangefinder.link.LinkError
+import dev.rangefinder.link.LinkException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
@@ -199,6 +201,21 @@ internal class FakeWifi : WifiJoiner {
     val leases = mutableListOf<Lease>()
     var joined: AccessPoint? = null
     var beforeJoin: suspend () -> Unit = {}
+
+    /** Whether the camera's access point is up without being asked for, and known well to Android. */
+    var alreadyUp = false
+    var quiet = true
+    val rejoins = mutableListOf<AccessPoint>()
+    var beforeRejoin: suspend () -> Unit = {}
+
+    override fun joinsQuietly(accessPoint: AccessPoint) = quiet
+
+    override suspend fun rejoin(accessPoint: AccessPoint, mayAsk: Boolean): WifiLease {
+        rejoins += accessPoint
+        beforeRejoin()
+        if (!alreadyUp) throw LinkException(LinkError.WifiJoinFailed)
+        return Lease().also { leases += it }
+    }
 
     override suspend fun join(accessPoint: AccessPoint): WifiLease {
         joined = accessPoint

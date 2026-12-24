@@ -23,6 +23,14 @@ class WifiKeeperTest {
         var attempts = 0
         var failing = false
 
+        var recoveries = 0
+
+        override suspend fun recoverWifi(mayAsk: Boolean): Camera? {
+            check(!mayAsk)
+            recoveries++
+            return null
+        }
+
         override suspend fun openWifi(): Camera {
             attempts++
             if (failing) throw LinkException(LinkError.WifiJoinFailed)
@@ -154,6 +162,32 @@ class WifiKeeperTest {
         assertTrue(s.up)
         s.visible.value = false
         s.keeper.release()
+        assertFalse(s.up)
+    }
+
+    @Test
+    fun `a camera that does not answer is looked for on its own network, once`() = runTest {
+        val s = Setup(this)
+        s.visible.value = true
+        advanceTimeBy(60_000)
+        assertEquals(1, s.link.recoveries)
+        assertTrue("and over Bluetooth as ever", s.up)
+        val refused = Setup(this, permitted = false)
+        refused.visible.value = true
+        advanceTimeBy(60_000)
+        assertEquals(0, refused.link.recoveries)
+    }
+
+    @Test
+    fun `closing the app lets go of wifi at once, but not of an import`() = runTest {
+        val s = Setup(this)
+        s.visible.value = true
+        advanceTimeBy(10_000)
+        s.busy.value = true
+        s.keeper.appClosed()
+        assertTrue(s.up)
+        s.busy.value = false
+        s.keeper.appClosed()
         assertFalse(s.up)
     }
 }
