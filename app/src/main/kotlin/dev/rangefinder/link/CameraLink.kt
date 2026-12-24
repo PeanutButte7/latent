@@ -14,6 +14,10 @@ import kotlinx.coroutines.flow.StateFlow
  *
  * Runtime permissions are the UI's job: call sites must hold the permissions listed in
  * [LinkPermissions] before calling anything that scans, connects or reads location.
+ *
+ * Failures: [pair], [openWifi] and [bluetoothShutter] throw [LinkException]. A failed [pair] or
+ * [openWifi] also shows briefly in [state] as [LinkState.Failed] before the link settles back.
+ * Cancelling the calling coroutine aborts the attempt cleanly.
  */
 interface CameraLink {
     /** The camera this phone is paired with, or null. Persisted across launches. */
@@ -104,6 +108,9 @@ enum class LinkError {
     Timeout,
     Unknown,
 }
+
+class LinkException(val error: LinkError, cause: Throwable? = null) :
+    Exception("Camera link failed: $error", cause)
 
 sealed interface GeotagState {
     data object Off : GeotagState

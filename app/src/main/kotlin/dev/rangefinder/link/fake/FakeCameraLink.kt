@@ -2,13 +2,13 @@ package dev.rangefinder.link.fake
 
 import dev.rangefinder.camera.Camera
 import dev.rangefinder.camera.CameraConnector
-import dev.rangefinder.camera.CameraException
 import dev.rangefinder.camera.ConnectParams
 import dev.rangefinder.camera.ConnectStatus
 import dev.rangefinder.link.CameraLink
 import dev.rangefinder.link.DiscoveredCamera
 import dev.rangefinder.link.GeotagState
 import dev.rangefinder.link.LinkError
+import dev.rangefinder.link.LinkException
 import dev.rangefinder.link.LinkState
 import dev.rangefinder.link.PairedCamera
 import dev.rangefinder.link.ShutterAction
@@ -69,7 +69,7 @@ class FakeCameraLink(
     override suspend fun pair(camera: DiscoveredCamera) {
         if (!camera.inPairingMode) {
             _state.value = LinkState.Failed(LinkError.CameraNotInPairingMode)
-            throw CameraException.Refused("${camera.name} is not in pairing mode")
+            throw LinkException(LinkError.CameraNotInPairingMode)
         }
         delay(2.seconds)
         _paired.value = PairedCamera(camera.address, camera.name, model = X100V.model)
@@ -85,7 +85,7 @@ class FakeCameraLink(
 
     override suspend fun openWifi(): Camera = wifi.withLock {
         (_state.value as? LinkState.Wifi)?.let { return it.camera }
-        if (_paired.value == null) throw CameraException.Refused("No camera is paired")
+        if (_paired.value == null) throw LinkException(LinkError.Unknown)
         _state.first { it is LinkState.Bluetooth }
 
         try {
@@ -128,7 +128,7 @@ class FakeCameraLink(
     }
 
     override suspend fun bluetoothShutter(action: ShutterAction) {
-        if (!_state.value.isLinkUp()) throw CameraException.Io("The Bluetooth link is down")
+        if (!_state.value.isLinkUp()) throw LinkException(LinkError.BluetoothLost)
         delay(80.milliseconds)
     }
 

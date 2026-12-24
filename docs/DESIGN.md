@@ -39,7 +39,7 @@ Navigation uses predictive back everywhere.
 - Cells keep the photo's aspect ratio in 1-column mode and are square crops in 2 and 3 columns.
 - Each cell shows the small thumbnail at once, then replaces it with the sharp preview when that
   arrives (crossfade, no layout change). Previews are cached on disk so a second visit is instant.
-- Badges on a cell: imported (check), RAW, movie with duration. Nothing else.
+- Badges on a cell: imported (check), RAW, movie. Nothing else.
 - Long-press starts selection; dragging after a long-press extends it. In selection mode the top
   bar shows the count and an Import action.
 - `Import new` is a single prominent action when the camera holds photos this phone has not

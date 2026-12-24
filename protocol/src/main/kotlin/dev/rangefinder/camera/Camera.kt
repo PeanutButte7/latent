@@ -97,7 +97,11 @@ data class MediaInfo(
     val sizeBytes: Long?,
     val widthPx: Int?,
     val heightPx: Int?,
-    /** Capture time in camera-local time, epoch millis; null if unknown. */
+    /**
+     * Capture time as epoch millis, or null if unknown. The camera reports wall-clock time with
+     * no zone, so implementations interpret it in the phone's current zone. Format it for
+     * display in the phone's zone.
+     */
     val capturedAtMillis: Long?,
 )
 
