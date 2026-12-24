@@ -10,6 +10,7 @@ import dev.rangefinder.media.LibraryPhase
 import dev.rangefinder.media.PixelBox
 import dev.rangefinder.ui.common.rubberBandDrag
 import dev.rangefinder.ui.common.rubberBandZoom
+import dev.rangefinder.ui.home.ConnectionStatus
 import dev.rangefinder.ui.home.DragSelection
 import dev.rangefinder.ui.home.PinchStep
 import dev.rangefinder.ui.home.StatusAction
@@ -105,5 +106,11 @@ class GestureMathTest {
         assertEquals(StatusAction.Retry, status(LinkState.Bluetooth(80), LinkError.Timeout).action)
         assertNull(status(LinkState.Searching, LinkError.Timeout).action)
         assertTrue(status(LinkState.WifiStarting(WifiStep.AskingCamera)).busy)
+    }
+
+    @Test
+    fun `an empty library does not offer to disconnect`() {
+        assertNull(ConnectionStatus(text = 0, title = 0, action = StatusAction.Disconnect).pageAction)
+        assertEquals(StatusAction.Retry, ConnectionStatus(0, 0, action = StatusAction.Retry).pageAction)
     }
 }

@@ -19,7 +19,6 @@
     <string name="library_status_bluetooth">%1$s nearby</string>
     <string name="library_status_bluetooth_battery">%1$s nearby, battery %2$d%%</string>
     <string name="library_status_searching">Looking for %1$s</string>
-    <string name="library_status_searching_hint">Turn the camera on and keep it close</string>
     <string name="library_status_unpaired">No camera paired</string>
     <string name="library_status_bluetooth_off">Bluetooth is off</string>
     <string name="library_status_permission">Rangefinder needs permission to find nearby devices</string>
@@ -48,6 +47,35 @@
     <string name="library_action_permission">Allow</string>
     <string name="library_action_location">Turn on location</string>
     <string name="library_action_dismiss">Dismiss</string>
+
+    <!-- The page below the connection status while there are no photos: what to do about it -->
+    <string name="library_page_unpaired">Pair a camera to see its photos</string>
+    <string name="library_page_bluetooth_off">Turn on Bluetooth to reach the camera</string>
+    <string name="library_page_bluetooth_off_hint">The phone then finds the camera on its own</string>
+    <string name="library_page_permission">Allow nearby devices</string>
+    <string name="library_page_permission_hint">Rangefinder uses this access only to find your camera and connect to it</string>
+    <string name="library_page_location_off">Turn on location to reach the camera</string>
+    <string name="library_page_location_off_hint">Android needs it on to search for the camera</string>
+    <string name="library_page_searching">Turn the camera on</string>
+    <string name="library_page_searching_hint">The phone finds it on its own when it is close</string>
+    <string name="library_page_connect">Connect to see your photos</string>
+    <string name="library_page_connect_hint">The camera turns on its Wi-Fi for this, which uses more of its battery</string>
+    <string name="library_page_wait">Photos appear here in a moment</string>
+    <string name="library_page_wait_hint">Keep the camera on and close to the phone</string>
+    <string name="library_page_joining_hint">If the phone asks to connect to the camera, accept</string>
+    <string name="library_page_confirm_hint">The camera waits for you to accept this phone</string>
+    <string name="library_page_open_failed">Check the camera, then try again</string>
+    <string name="library_page_open_failed_hint">Leave its menus and playback, and wait until it has finished writing photos</string>
+    <string name="library_page_remote_in_use">Photos appear here once Remote is closed</string>
+    <string name="library_page_closer">Move the phone closer to the camera</string>
+    <string name="library_page_closer_hint">Check that the camera is on, then try again</string>
+    <string name="library_page_busy">Wait until the camera has finished writing photos</string>
+    <string name="library_page_busy_hint">Close any other camera app, then try again</string>
+    <string name="library_page_join_declined">Accept the camera\'s network</string>
+    <string name="library_page_join_declined_hint">Try again, and choose Connect when the phone asks</string>
+    <string name="library_page_timeout">Check that the camera is on and close to the phone</string>
+    <string name="library_page_restart">Turn the camera off and on</string>
+    <string name="library_page_retry_hint">Then try again</string>
 
     <!-- Empty states -->
     <string name="library_connect_hint">Connect over Wi-Fi to see the photos on the camera</string>
@@ -88,8 +116,8 @@
         <item quantity="other">Imported %d items</item>
     </plurals>
     <plurals name="library_import_refused">
-        <item quantity="one">The camera does not send %d RAW or movie file over Wi-Fi</item>
-        <item quantity="other">The camera does not send %d RAW or movie files over Wi-Fi</item>
+        <item quantity="one">Skipped %d file: the camera sends no RAW or movie files over Wi-Fi</item>
+        <item quantity="other">Skipped %d files: the camera sends no RAW or movie files over Wi-Fi</item>
     </plurals>
     <plurals name="library_import_failed">
         <item quantity="one">The camera could not send %d item</item>

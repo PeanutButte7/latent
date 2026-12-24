@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.rangefinder.R
 import dev.rangefinder.media.ImportManager
@@ -46,7 +47,7 @@ import dev.rangefinder.media.resultLines
 internal fun StatusRows(
     status: ConnectionStatus,
     cameraName: String,
-    /** False when the page below already offers the action. */
+    /** False when the page below already offers it. */
     showAction: Boolean,
     onAction: (StatusAction) -> Unit,
     imports: ImportManager,
@@ -68,6 +69,7 @@ internal fun StatusRows(
 private fun ImportRow(imports: ImportManager) {
     val queue by imports.queue.collectAsState()
     val phase by imports.phase.collectAsState()
+    val progress = imports.progress.collectAsState()
     val problems = queue.count(ImportStatus.Failed) + queue.count(ImportStatus.Refused)
     // Success needs no message: the photos in the grid get their badge.
     AnimatedVisibility(queue.isActive || problems > 0) {
@@ -84,7 +86,7 @@ private fun ImportRow(imports: ImportManager) {
                     onAction = imports::cancelAll,
                 )
                 LinearWavyProgressIndicator(
-                    progress = { imports.queue.value.fraction(imports.progress.value) },
+                    progress = { queue.fraction(progress.value) },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
@@ -127,14 +129,15 @@ private fun StatusRow(
 
 /** Fills the page when there are no photos to show from the camera. */
 @Composable
-internal fun ConnectionPage(status: ConnectionStatus, cameraName: String, onAction: (StatusAction) -> Unit) {
+internal fun ConnectionPage(status: ConnectionStatus, bottomPadding: Dp, onAction: (StatusAction) -> Unit) {
     MessagePage(
         icon = if (status.connected) R.drawable.ic_library_photos else R.drawable.ic_library_disconnected,
         busy = status.busy,
-        title = statusText(status, cameraName),
+        title = stringResource(status.title),
         hint = status.hint?.let { stringResource(it) },
-        action = status.action?.let { stringResource(it.label) },
-        onAction = { status.action?.let(onAction) },
+        bottomPadding = bottomPadding,
+        action = status.pageAction?.let { stringResource(it.label) },
+        onAction = { status.pageAction?.let(onAction) },
     )
 }
 
@@ -144,12 +147,16 @@ internal fun MessagePage(
     icon: Int,
     title: String,
     hint: String?,
+    bottomPadding: Dp,
     action: String? = null,
     onAction: () -> Unit = {},
     busy: Boolean = false,
 ) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 48.dp),
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 32.dp, top = 48.dp, end = 32.dp, bottom = bottomPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {

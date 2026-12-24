@@ -60,9 +60,61 @@ class MasonryTest {
             val anchor = scroll.anchorAt(700f, 900f)!!
             scroll.show(card, columns, 700f, 900f)
             val index = scroll.content!!.indexOf(anchor.id)
-            val point = scroll.y(anchor.id) + anchor.fraction * scroll.plan!!.heights[index]
-            assertEquals(900f, point, 1f)
+            val top = scroll.y(anchor.id)
+            assertTrue("$columns columns", 900f in top - 1f..top + scroll.plan!!.heights[index] + 1f)
         }
+    }
+
+    @Test
+    fun `the same spot of a cropped photo stays under the fingers`() {
+        val card = Card(FloatArray(300) { portrait })
+        val scroll = MasonryScroll().apply { show(card, 2); scrollBy(20_000) }
+        // Two thirds down a photo, which is shown in the square as well.
+        val index = scroll.visible().first { scroll.y(it.toLong()) in 0..1000 }
+        val plan = scroll.plan!!
+        val y = scroll.y(index.toLong()) + plan.heights[index] * 2 / 3f
+        val x = plan.left(index) + 10f
+        scroll.show(card, 3, x, y)
+        // 2:3 cropped to a square loses a sixth at the top and at the bottom.
+        val square = scroll.plan!!.heights[index]
+        assertEquals(y, scroll.y(index.toLong()) + (2 / 3f - 1 / 6f) * 1.5f * square, 1f)
+        scroll.show(card, 2, scroll.plan!!.left(index) + 10f, y)
+        assertEquals(y, scroll.y(index.toLong()) + scroll.plan!!.heights[index] * 2 / 3f, 1f)
+    }
+
+    @Test
+    fun `three columns are a regular grid of squares`() {
+        val card = card(100)
+        val scroll = MasonryScroll().apply { show(card, 3) }
+        val plan = scroll.plan!!
+        for (index in 0 until 100) {
+            assertEquals(index % 3, plan.lanes[index])
+            assertEquals(plan.tops[index - index % 3], plan.tops[index])
+            assertTrue(abs(plan.width(index) - plan.heights[index]) <= 1)
+        }
+    }
+
+    @Test
+    fun `learning a shape moves nothing in the square grid, and counts when leaving it`() {
+        val card = card()
+        val scroll = MasonryScroll().apply { show(card, 3); scrollBy(20_000) }
+        val seen = scroll.visible()
+        val before = scroll.plan
+        card.ratios[seen[4]] = 1.2f
+        assertFalse(scroll.correct(busy = false))
+        assertTrue(before === scroll.plan)
+        scroll.show(card, 2)
+        val plan = scroll.plan!!
+        assertEquals(1.2f, plan.width(seen[4]) / plan.heights[seen[4]].toFloat(), 0.01f)
+    }
+
+    @Test
+    fun `cycling through the columns comes back to the same row`() {
+        val card = card()
+        val scroll = MasonryScroll().apply { show(card, 3); scrollBy(20_000) }
+        val before = scroll.scroll
+        for (columns in listOf(2, 1, 3)) scroll.show(card, columns)
+        assertTrue("from $before to ${scroll.scroll}", abs(before - scroll.scroll) <= 1080 / 3)
     }
 
     @Test
@@ -90,7 +142,7 @@ class MasonryTest {
     @Test
     fun `correcting a photo on screen waits for the finger and changes no columns`() {
         val card = card()
-        val scroll = MasonryScroll().apply { show(card, 3); scrollBy(20_000) }
+        val scroll = MasonryScroll().apply { show(card, 2); scrollBy(20_000) }
         val seen = scroll.visible()
         val lanes = seen.map { scroll.plan!!.lanes[it] }
         val changed = seen[seen.size / 2]

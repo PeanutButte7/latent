@@ -56,6 +56,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.R
 import dev.rangefinder.link.LinkState
+import dev.rangefinder.ui.common.displayName
 import dev.rangefinder.ui.common.rememberImportStarter
 import dev.rangefinder.ui.common.sharePhotos
 import dev.rangefinder.ui.nav.ViewerSource
@@ -86,7 +87,7 @@ fun HomeScreen(
     val status by model.status.collectAsStateWithLifecycle()
     val importable by model.importable.collectAsStateWithLifecycle()
     val paired by graph.link.paired.collectAsStateWithLifecycle()
-    val cameraName = paired?.name.orEmpty()
+    val cameraName = paired?.displayName.orEmpty()
 
     val savedColumns by model.savedColumns.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -171,9 +172,10 @@ fun HomeScreen(
             ),
         ) {
             val current = status
-            val cameraPageHasAction = tab == ViewerSource.Camera && library.items.isEmpty()
+            val showsConnectionPage = tab == ViewerSource.Camera && library.items.isEmpty() && !library.indexed
             if (current != null) {
-                StatusRows(current, cameraName, showAction = !cameraPageHasAction, onStatusAction, media.imports)
+                val pageHasAction = showsConnectionPage && current.pageAction != null
+                StatusRows(current, cameraName, showAction = !pageHasAction, onStatusAction, media.imports)
             }
             PrimaryTabRow(tab.ordinal) {
                 Tab(
@@ -188,8 +190,8 @@ fun HomeScreen(
                 )
             }
             Box(Modifier.fillMaxSize()) {
-                // Room to scroll the last row clear of the buttons.
-                val gridPadding = navigationBar + 128.dp
+                // Room to scroll the last row, or the end of a message, clear of the buttons.
+                val gridPadding = navigationBar + CAMERA_BUTTON_ROOM
                 when (tab) {
                     ViewerSource.Camera -> when {
                         library.items.isNotEmpty() -> if (columns != null) {
@@ -203,16 +205,17 @@ fun HomeScreen(
                                 selection = selection,
                                 bottomPadding = gridPadding,
                                 onOpen = { onOpenViewer(ViewerSource.Camera, it.id) },
-                            ) { item ->
-                                CameraCell(item, media.camera, importedIndex, media.imageLoader)
+                            ) { item, square ->
+                                CameraCell(item, media.camera, importedIndex, media.imageLoader, square)
                             }
                         }
                         library.indexed -> MessagePage(
                             R.drawable.ic_library_photos,
                             stringResource(R.string.library_camera_empty),
                             stringResource(R.string.library_camera_empty_hint),
+                            gridPadding,
                         )
-                        current != null -> ConnectionPage(current, cameraName, onStatusAction)
+                        current != null -> ConnectionPage(current, gridPadding, onStatusAction)
                     }
                     ViewerSource.Imported -> {
                         val items = importedItems
@@ -222,6 +225,7 @@ fun HomeScreen(
                                 R.drawable.ic_library_photos,
                                 stringResource(R.string.library_imported_empty),
                                 stringResource(R.string.library_imported_empty_hint),
+                                gridPadding,
                                 stringResource(R.string.library_action_browse_camera),
                                 { tab = ViewerSource.Camera },
                             )
@@ -235,7 +239,7 @@ fun HomeScreen(
                                 selection = selection,
                                 bottomPadding = gridPadding,
                                 onOpen = { onOpenViewer(ViewerSource.Imported, it.id) },
-                            ) { item -> ImportedCell(item, media.imageLoader) }
+                            ) { item, square -> ImportedCell(item, media.imageLoader, square) }
                         }
                     }
                 }
@@ -245,12 +249,16 @@ fun HomeScreen(
                     onClick = { startImport(importable) },
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(start = 16.dp, bottom = navigationBar + 16.dp),
+                        // With large text it grows upwards instead of under the camera button.
+                        .padding(start = 16.dp, end = CAMERA_BUTTON_ROOM, bottom = navigationBar + 16.dp),
                 )
             }
         }
     }
 }
+
+/** Size of the large floating action button, its margin to the edge, and as much space again. */
+private val CAMERA_BUTTON_ROOM = 128.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

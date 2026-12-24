@@ -146,7 +146,7 @@ internal class MasonryState(restored: MasonryAnchor? = null) : ScrollableState {
 internal fun rememberMasonryState() = rememberSaveable(saver = MasonryState.Saver) { MasonryState() }
 
 /**
- * A lazy grid whose photos keep their aspect ratio.
+ * A lazy grid whose photos keep their aspect ratio, or are all square: see [isSquareLayout].
  *
  * Not `LazyVerticalStaggeredGrid`, because the shape of a photo is often only learned after it is
  * on screen. That grid then distributes everything below over the columns again, and shifts whole
