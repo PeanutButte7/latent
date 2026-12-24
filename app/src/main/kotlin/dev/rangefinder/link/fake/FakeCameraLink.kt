@@ -34,7 +34,12 @@ import java.net.Socket
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-/** Demo-mode link. Remembers nothing between launches; [startPaired] decides how it begins. */
+/**
+ * Demo-mode link. Remembers nothing between launches; [startPaired] decides how it begins.
+ *
+ * To try the unhappy paths of pairing, two more cameras turn up after the X100V: [NOT_READY] is
+ * not in pairing mode, and [FAULTY] fails once with each of [PAIRING_ERRORS] before it pairs.
+ */
 class FakeCameraLink(
     private val connector: CameraConnector,
     private val scope: CoroutineScope,
@@ -53,6 +58,7 @@ class FakeCameraLink(
     /** Held while the Wi-Fi link is being brought up or torn down. */
     private val wifi = Mutex()
     private var search: Job? = null
+    private val remainingErrors = ArrayDeque(PAIRING_ERRORS)
 
     init {
         if (startPaired) startSearching()
@@ -62,18 +68,29 @@ class FakeCameraLink(
     override fun discover(): Flow<List<DiscoveredCamera>> = flow {
         emit(emptyList())
         delay(1500.milliseconds)
-        emit(listOf(DiscoveredCamera(X100V.address, X100V.name, rssi = -52, inPairingMode = true)))
+        val x100v = DiscoveredCamera(X100V.address, X100V.name, rssi = -52, inPairingMode = true)
+        emit(listOf(x100v))
+        delay(1500.milliseconds)
+        emit(listOf(x100v, NOT_READY, FAULTY))
         awaitCancellation()
     }
 
     override suspend fun pair(camera: DiscoveredCamera) {
-        if (!camera.inPairingMode) {
-            _state.value = LinkState.Failed(LinkError.CameraNotInPairingMode)
-            throw LinkException(LinkError.CameraNotInPairingMode)
-        }
+        if (!camera.inPairingMode) failPairing(LinkError.CameraNotInPairingMode)
         delay(2.seconds)
+        if (camera.address == FAULTY.address) remainingErrors.removeFirstOrNull()?.let(::failPairing)
         _paired.value = PairedCamera(camera.address, camera.name, model = X100V.model)
         startSearching()
+    }
+
+    private fun failPairing(error: LinkError): Nothing {
+        val failed = LinkState.Failed(error)
+        _state.value = failed
+        scope.launch {
+            delay(1.seconds)
+            _state.compareAndSet(failed, LinkState.Unpaired)
+        }
+        throw LinkException(error)
     }
 
     override suspend fun forget() = wifi.withLock {
@@ -169,8 +186,17 @@ class FakeCameraLink(
     private fun LinkState.isLinkUp() =
         this is LinkState.Bluetooth || this is LinkState.WifiStarting || this is LinkState.Wifi
 
-    private companion object {
-        val X100V = PairedCamera(address = "02:00:00:01:00:56", name = "X100V", model = "X100V")
-        val BLUETOOTH = LinkState.Bluetooth(batteryPercent = 78)
+    companion object {
+        private val X100V = PairedCamera(address = "02:00:00:01:00:56", name = "X100V", model = "X100V")
+        private val BLUETOOTH = LinkState.Bluetooth(batteryPercent = 78)
+
+        val NOT_READY = DiscoveredCamera("02:00:00:01:00:57", "Demo: not ready", rssi = -71, inPairingMode = false)
+        val FAULTY = DiscoveredCamera("02:00:00:01:00:58", "Demo: faulty", rssi = -88, inPairingMode = true)
+        val PAIRING_ERRORS = listOf(
+            LinkError.PairingRejected,
+            LinkError.BluetoothLost,
+            LinkError.CameraBusy,
+            LinkError.Timeout,
+        )
     }
 }

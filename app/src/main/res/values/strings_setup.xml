@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pairing flow and Settings -->
+<resources>
+    <string name="setup_back">Back</string>
+    <string name="setup_open_app_settings">Open app settings</string>
+
+    <!-- Pairing: welcome -->
+    <string name="setup_welcome_title">Connect your X100V</string>
+    <string name="setup_welcome_body">Rangefinder shows the photos on your camera, imports them to this phone, works as a remote control with live view, and adds your location to new photos.</string>
+    <string name="setup_welcome_next">Pairing takes about a minute. Have the camera next to you, switched on.</string>
+    <string name="setup_welcome_start">Get started</string>
+
+    <!-- Pairing: access -->
+    <string name="setup_access_title">Allow nearby devices</string>
+    <string name="setup_access_body">Android asks once for permission to find and connect to nearby devices. Rangefinder uses it only for your camera.</string>
+    <string name="setup_access_blocked">Nearby devices access is turned off for Rangefinder, and Android no longer asks. In app settings, open Permissions, then Nearby devices, and choose Allow.</string>
+    <string name="setup_access_bluetooth">Bluetooth</string>
+    <string name="setup_access_bluetooth_reason">Finds the camera, pairs with it and stays connected.</string>
+    <string name="setup_access_wifi">Wi-Fi</string>
+    <string name="setup_access_wifi_reason">Joins the camera\'s own network for photos and live view.</string>
+    <string name="setup_access_allow">Allow access</string>
+    <string name="setup_bluetooth_off_title">Bluetooth is off</string>
+    <string name="setup_bluetooth_off_body">Rangefinder finds and pairs with the camera over Bluetooth.</string>
+    <string name="setup_bluetooth_turn_on">Turn on Bluetooth</string>
+
+    <!-- Pairing: camera steps. Menu names match the camera\'s English menus. -->
+    <string name="setup_prepare_title">Put the camera in pairing mode</string>
+    <string name="setup_prepare_body">On the camera:</string>
+    <string-array name="setup_prepare_steps">
+        <item>Press MENU/OK</item>
+        <item>Open the set up tab, marked with a wrench</item>
+        <item>Choose Connection Setting</item>
+        <item>Choose Bluetooth Settings</item>
+        <item>Choose Pairing Registration</item>
+    </string-array>
+    <string name="setup_prepare_step_number">%1$d</string>
+    <string name="setup_prepare_old_pairing">Was the camera paired with another phone or with Fujifilm\'s app? Delete that pairing in Bluetooth Settings on the camera first.</string>
+    <string name="setup_prepare_next">Find camera</string>
+
+    <!-- Pairing: search -->
+    <string name="setup_find_title">Find your camera</string>
+    <string name="setup_find_searching">Searching for cameras nearby</string>
+    <string name="setup_find_choose">Choose your camera to pair it</string>
+    <string name="setup_find_slow">No camera found yet. Check that it is on, within a few metres, and still shows Pairing Registration. The search continues.</string>
+    <string name="setup_find_slow_not_ready">No camera is ready to pair yet. Open Pairing Registration on the camera. The search continues.</string>
+    <string name="setup_show_steps">Show camera steps</string>
+    <string name="setup_camera_ready">Ready to pair</string>
+    <string name="setup_camera_not_ready">Not in pairing mode. Open Pairing Registration on the camera.</string>
+    <string name="setup_signal_strong">Strong signal</string>
+    <string name="setup_signal_medium">Medium signal</string>
+    <string name="setup_signal_weak">Weak signal</string>
+
+    <!-- Pairing: in progress and done -->
+    <string name="setup_pairing_title">Pairing with %1$s</string>
+    <string name="setup_pairing_progress">Pairing</string>
+    <string name="setup_pairing_confirm_on_camera">Keep the camera close. If it asks you to confirm on its screen, press MENU/OK. If this phone asks to pair, accept.</string>
+    <string name="setup_pairing_cancel">Cancel</string>
+    <string name="setup_paired_title">%1$s is paired</string>
+    <string name="setup_paired_body">From now on, the phone connects on its own when the camera is on and nearby.</string>
+    <string name="setup_paired_continue">Open library</string>
+
+    <!-- Pairing: failures -->
+    <string name="setup_failed_title">Pairing did not work</string>
+    <string name="setup_failed_search_title">Search did not work</string>
+    <string name="setup_try_again">Try again</string>
+    <string name="setup_search_again">Search again</string>
+    <string name="setup_error_rejected">The camera declined the pairing. Delete old pairings in Bluetooth Settings on the camera, then open Pairing Registration again.</string>
+    <string name="setup_error_not_in_pairing_mode">The camera is not in pairing mode. Open Pairing Registration on the camera.</string>
+    <string name="setup_error_bluetooth_lost">The Bluetooth connection dropped. Move the phone closer to the camera and check that the camera is on.</string>
+    <string name="setup_error_busy">The camera is busy. Wait until it has finished writing photos and close any other camera app.</string>
+    <string name="setup_error_wifi_declined">The phone did not join the camera\'s Wi-Fi network. Accept the network when Android asks.</string>
+    <string name="setup_error_wifi_failed">The phone could not join the camera\'s Wi-Fi network. Move it closer to the camera.</string>
+    <string name="setup_error_refused">The camera refused the connection. Turn the camera off and on, then open Pairing Registration again.</string>
+    <string name="setup_error_timeout">The camera did not answer in time. Check that it is on and still shows Pairing Registration.</string>
+    <string name="setup_error_unknown">Something went wrong between the phone and the camera. Turn the camera off and on, then open Pairing Registration again.</string>
+
+    <!-- Settings: camera -->
+    <string name="settings_cancel">Cancel</string>
+    <string name="settings_camera">Camera</string>
+    <string name="settings_link_unpaired">Not paired</string>
+    <string name="settings_link_bluetooth_off">Bluetooth is off. Tap to turn it on.</string>
+    <string name="settings_link_missing_permission">A permission is missing. Tap to open app settings.</string>
+    <string name="settings_link_location_off">Location is off on this phone. Tap to turn it on.</string>
+    <string name="settings_link_searching">Camera is off or out of range</string>
+    <string name="settings_link_bluetooth">Connected over Bluetooth</string>
+    <string name="settings_link_bluetooth_battery">Connected over Bluetooth, battery %1$d%%</string>
+    <string name="settings_link_wifi_starting">Connecting over Wi-Fi</string>
+    <string name="settings_link_wifi">Connected over Wi-Fi</string>
+    <string name="settings_link_failed">The last connection attempt failed</string>
+    <string name="settings_forget">Forget camera</string>
+    <string name="settings_forget_title">Forget %1$s?</string>
+    <string name="settings_forget_text">Imported photos stay on this phone. To use the camera again, pair it again.</string>
+    <string name="settings_forget_confirm">Forget</string>
+
+    <!-- Settings: geotagging -->
+    <string name="settings_geotagging">Geotagging</string>
+    <string name="settings_geotagging_switch">Add location to photos</string>
+    <string name="settings_geotagging_off">Off. When on, this phone sends its location to the camera over Bluetooth.</string>
+    <string name="settings_geotagging_starting">Starting</string>
+    <string name="settings_geotagging_no_location">Paused. Location is off on this phone.</string>
+    <string name="settings_geotagging_waiting_camera">Waiting for the camera</string>
+    <string name="settings_geotagging_waiting_fix">Waiting for the phone\'s location</string>
+    <string name="settings_geotagging_active">Location last sent to the camera: %1$s</string>
+    <string name="settings_open_app_settings">Open app settings</string>
+    <string name="settings_missing_location">Geotagging needs access to your precise location. Allow it here, or turn the switch on to be asked again.</string>
+    <string name="settings_missing_background">Geotagging needs location access set to \"%1$s\". Allow it here, or turn the switch on to be asked again.</string>
+    <string name="settings_missing_notifications">Geotagging shows a notification while it runs. Allow notifications here, or turn the switch on to be asked again.</string>
+    <string name="settings_turn_on_location">Turn on location</string>
+    <string name="settings_turn_on_location_text">Opens the phone\'s location settings</string>
+    <string name="settings_background_title">Allow location in the background</string>
+    <string name="settings_background_text">Rangefinder reads this phone\'s location while the app is closed or not in use, to send it to the camera as you shoot with the phone in your pocket. It does this only while geotagging is on.\n\nOn the next page, choose \"%1$s\".</string>
+    <string name="settings_background_confirm">Continue</string>
+    <string name="settings_background_dismiss">Not now</string>
+
+    <!-- Settings: import and remote -->
+    <string name="settings_import">Import</string>
+    <string name="settings_auto_import">Import new photos automatically</string>
+    <string name="settings_auto_import_text">Copies photos you have not imported yet when the camera connects over Wi-Fi</string>
+    <string name="settings_volume_shutter">Volume keys as shutter</string>
+    <string name="settings_volume_shutter_text">Press a volume key on the Remote screen to take a photo</string>
+    <string name="settings_grid_overlay">Grid overlay</string>
+    <string name="settings_grid_overlay_text">Shows grid lines over the live view</string>
+
+    <!-- Settings: troubleshooting -->
+    <string name="settings_troubleshooting">Troubleshooting</string>
+    <string name="settings_share_log">Share diagnostics log</string>
+    <string name="settings_share_log_text">Contains the Bluetooth, Wi-Fi and camera events since the app started, the app and Android versions, and the phone model</string>
+    <string name="settings_clear_log">Clear log</string>
+    <string name="settings_log_subject">Rangefinder diagnostics log</string>
+    <string name="settings_log_cleared">Log cleared</string>
+    <string name="settings_demo">Demo camera</string>
+    <string name="settings_demo_text">Uses a simulated camera instead of a real one</string>
+    <string name="settings_restart">Restart app</string>
+    <string name="settings_restart_demo_on">The demo camera is used after a restart</string>
+    <string name="settings_restart_demo_off">The real camera is used after a restart</string>
+
+    <!-- Settings: about -->
+    <string name="settings_about">About</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_credits">Credits</string>
+    <string name="settings_credits_text">Camera protocol knowledge comes from the open-source projects Fudge/libfuji, furble and fuji-cam-wifi-tool.</string>
+</resources>
