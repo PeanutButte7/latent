@@ -16,4 +16,6 @@ dependencies {
 tasks.test {
     // AwtJpegEncoder uses java.awt; keep it from opening a window server connection.
     systemProperty("java.awt.headless", "true")
+    // The tests against the fake camera server wait on real time, so run test classes side by side.
+    maxParallelForks = 4
 }
