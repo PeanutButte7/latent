@@ -10,6 +10,7 @@ import dev.rangefinder.link.CameraLink
 import dev.rangefinder.link.fake.AndroidJpegEncoder
 import dev.rangefinder.link.fake.FakeCameraLink
 import dev.rangefinder.link.real.RealCameraLink
+import dev.rangefinder.media.MediaGraph
 import dev.rangefinder.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +56,9 @@ class AppGraph(
 
     /** Blocks briefly: the start screen depends on which link there is. */
     private fun readDemoMode(): Boolean = runBlocking { settings.demoMode.first() }
+
+    /** Photos on the camera and on the phone, and importing from one to the other. */
+    val media = MediaGraph(appContext, link, settings, diagnostics, scope)
 
     private fun createFakeLink(): CameraLink = FakeCameraLink(
         connector = FakeCameraConnector(AndroidJpegEncoder),
