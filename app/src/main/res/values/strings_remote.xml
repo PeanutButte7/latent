@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Top bar -->
+    <string name="remote_back">Back</string>
+    <string name="remote_battery_value">%1$d%%</string>
+    <string name="remote_battery_description">Camera battery %1$d%%</string>
+    <plurals name="remote_shots_description">
+        <item quantity="one">%1$d shot left</item>
+        <item quantity="other">%1$d shots left</item>
+    </plurals>
+    <string name="remote_grid">Grid lines</string>
+    <string name="remote_more_settings">More camera settings</string>
+
+    <!-- Settings: full names -->
+    <string name="remote_setting_iso">ISO</string>
+    <string name="remote_setting_shutter_speed">Shutter speed</string>
+    <string name="remote_setting_aperture">Aperture</string>
+    <string name="remote_setting_exposure_compensation">Exposure compensation</string>
+    <string name="remote_setting_white_balance">White balance</string>
+    <string name="remote_setting_film_simulation">Film simulation</string>
+    <string name="remote_setting_flash">Flash</string>
+    <string name="remote_setting_self_timer">Self-timer</string>
+    <string name="remote_setting_focus_mode">Focus mode</string>
+    <string name="remote_setting_exposure_mode">Exposure mode</string>
+    <string name="remote_setting_image_quality">Image quality</string>
+    <string name="remote_setting_image_size">Image size</string>
+    <string name="remote_setting_dynamic_range">Dynamic range</string>
+    <string name="remote_setting_drive_mode">Drive mode</string>
+
+    <!-- Settings: captions in the strip -->
+    <string name="remote_caption_shutter_speed">Shutter</string>
+    <string name="remote_caption_aperture">Aperture</string>
+    <string name="remote_caption_iso">ISO</string>
+    <string name="remote_caption_exposure_compensation">EV</string>
+    <string name="remote_caption_white_balance">WB</string>
+    <string name="remote_caption_film_simulation">Film</string>
+
+    <string name="remote_value_unknown">–</string>
+    <string name="remote_value_unknown_description">Unknown</string>
+    <string name="remote_value_locked">%1$s, set on the camera</string>
+
+    <!-- Live view -->
+    <string name="remote_live_view">Live view</string>
+    <string name="remote_action_focus_centre">Focus on the centre</string>
+    <string name="remote_magnified">Preview magnified %1$s×</string>
+    <string name="remote_magnified_description">Preview magnified %1$s times. The photo is not cropped.</string>
+    <string name="remote_action_reset_zoom">Show the whole frame</string>
+    <string name="remote_recording_description">Recording, %1$s</string>
+
+    <!-- Bringing the link up -->
+    <string name="remote_step_searching">Looking for the camera</string>
+    <string name="remote_step_searching_detail">Check that it is on and nearby</string>
+    <string name="remote_step_asking">Turning on the camera’s Wi-Fi</string>
+    <string name="remote_step_joining">Joining the camera’s Wi-Fi</string>
+    <string name="remote_step_confirm">Press OK on the camera</string>
+    <string name="remote_step_configuring">Setting up the connection</string>
+    <string name="remote_step_starting">Starting live view</string>
+    <string name="remote_blind">Shutter works over Bluetooth</string>
+
+    <!-- Problems -->
+    <string name="remote_lost">Lost the connection to the camera</string>
+    <string name="remote_paused">Live view is paused while the camera sends photos</string>
+    <string name="remote_reconnect">Reconnect</string>
+    <string name="remote_resume">Resume live view</string>
+    <string name="remote_open_settings">Open settings</string>
+    <string name="remote_blocked_bluetooth">Turn on Bluetooth to reach the camera</string>
+    <string name="remote_blocked_permission">Allow nearby devices to connect to the camera</string>
+    <string name="remote_blocked_location">Turn on location to reach the camera</string>
+    <string name="remote_error_bluetooth_lost">The camera is off or out of range</string>
+    <string name="remote_error_busy">The camera is busy</string>
+    <string name="remote_error_wifi_declined">This phone did not join the camera’s Wi-Fi</string>
+    <string name="remote_error_wifi_failed">Could not join the camera’s Wi-Fi</string>
+    <string name="remote_error_refused">The camera refused the connection</string>
+    <string name="remote_error_timeout">The camera did not answer</string>
+    <string name="remote_error_unknown">Could not connect to the camera</string>
+
+    <!-- Bottom controls -->
+    <string name="remote_take_photo">Take photo</string>
+    <string name="remote_start_recording">Start recording</string>
+    <string name="remote_stop_recording">Stop recording</string>
+    <string name="remote_state_busy">Busy</string>
+    <string name="remote_state_bluetooth">Over Bluetooth, without live view</string>
+    <string name="remote_mode_photo">Photo</string>
+    <string name="remote_mode_video">Video</string>
+    <string name="remote_last_shot">Open last photo</string>
+    <string name="remote_no_last_shot">No photos taken yet</string>
+
+    <!-- Short messages -->
+    <string name="remote_message_refused">%1$s: the camera refused %2$s</string>
+    <string name="remote_message_capture_failed">The camera did not take the photo</string>
+    <string name="remote_message_bluetooth_shutter_failed">The camera did not get the shutter press</string>
+    <string name="remote_message_movie_failed">The camera did not switch recording</string>
+    <string name="remote_message_movie_unsupported">This camera cannot record video from the phone</string>
+</resources>
