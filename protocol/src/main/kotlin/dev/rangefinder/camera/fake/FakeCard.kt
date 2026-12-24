@@ -9,13 +9,38 @@ import java.time.Instant
 import java.time.ZoneId
 import kotlin.random.Random
 
-internal class FakeFile(val info: MediaInfo, val scene: Scene)
+/** How the pixels of a portrait photo are stored. */
+internal enum class Storage {
+    /** The way they are looked at. Always the case for landscape photos. */
+    Upright,
+
+    /** Lying on their side, with an EXIF orientation in every rendition. */
+    Turned,
+
+    /**
+     * Lying on their side, and the thumbnail does not say so. This is how the X100V appears to do
+     * it: its thumbnails showed sideways in a decoder that obeys EXIF, its previews did not.
+     */
+    TurnedSilently,
+}
+
+internal class FakeFile(
+    val info: MediaInfo,
+    val scene: Scene,
+    val portrait: Boolean = false,
+    val storage: Storage = Storage.Upright,
+) {
+    /** EXIF: 6 is the camera held with the grip up, 8 with the grip down. */
+    val orientation: Int
+        get() = if (storage == Storage.Upright) 1 else if (scene.seed % 2 == 0) 6 else 8
+}
 
 /** The memory card. Outlives a connection, so photos taken in one session are there in the next. */
 internal class FakeCard(itemCount: Int, private val clock: () -> Long) {
     private val files = LinkedHashMap<MediaHandle, FakeFile>()
     private var nextHandle = 1
     private var nextFileNumber = 4127
+    private var portraits = 0
     private val random = Random(100)
 
     val added = MutableSharedFlow<MediaHandle>(extraBufferCapacity = 64)
@@ -23,18 +48,23 @@ internal class FakeCard(itemCount: Int, private val clock: () -> Long) {
     init {
         captureTimes(itemCount).forEachIndexed { index, time ->
             // Every 11th item is the RAW half of the JPEG shot just before it.
-            val pairedJpeg = files.values.lastOrNull()?.info
-                ?.takeIf { index % 11 == 10 && it.kind == MediaKind.Jpeg }
+            val pairedJpeg = files.values.lastOrNull()
+                ?.takeIf { index % 11 == 10 && it.info.kind == MediaKind.Jpeg }
             when {
                 pairedJpeg != null -> store(
                     MediaKind.Raw,
-                    files.getValue(pairedJpeg.handle).scene,
-                    pairedJpeg.capturedAtMillis ?: time,
-                    portrait = pairedJpeg.isPortrait(),
-                    baseName = pairedJpeg.fileName.substringBefore('.'),
+                    pairedJpeg.scene,
+                    pairedJpeg.info.capturedAtMillis ?: time,
+                    portrait = pairedJpeg.portrait,
+                    storage = pairedJpeg.storage,
+                    baseName = pairedJpeg.info.fileName.substringBefore('.'),
                 )
                 index % 40 == 25 -> store(MediaKind.Movie, Scene(nextHandle), time)
-                else -> store(MediaKind.Jpeg, Scene(nextHandle), time, portrait = random.nextInt(4) == 0)
+                else -> {
+                    val portrait = random.nextInt(4) == 0
+                    val storage = if (portrait) PORTRAIT_STORAGE[portraits++ % PORTRAIT_STORAGE.size] else Storage.Upright
+                    store(MediaKind.Jpeg, Scene(nextHandle), time, portrait, storage)
+                }
             }
         }
     }
@@ -56,6 +86,7 @@ internal class FakeCard(itemCount: Int, private val clock: () -> Long) {
         scene: Scene,
         capturedAt: Long,
         portrait: Boolean = false,
+        storage: Storage = Storage.Upright,
         baseName: String = "DSCF%04d".format(nextFileNumber++),
     ): MediaHandle {
         val handle = MediaHandle(nextHandle++)
@@ -65,16 +96,18 @@ internal class FakeCard(itemCount: Int, private val clock: () -> Long) {
             else -> "JPG" to random.nextLong(5_000_000, 8_500_000)
         }
         val (long, short) = if (kind == MediaKind.Movie) 3840 to 2160 else 6240 to 4160
+        // The camera describes the pixels as stored, not as looked at.
+        val tall = portrait && storage == Storage.Upright
         val info = MediaInfo(
             handle = handle,
             fileName = "$baseName.$extension",
             kind = kind,
             sizeBytes = size,
-            widthPx = if (portrait) short else long,
-            heightPx = if (portrait) long else short,
+            widthPx = if (tall) short else long,
+            heightPx = if (tall) long else short,
             capturedAtMillis = capturedAt,
         )
-        files[handle] = FakeFile(info, scene)
+        files[handle] = FakeFile(info, scene, portrait, storage)
         return handle
     }
 
@@ -90,6 +123,7 @@ internal class FakeCard(itemCount: Int, private val clock: () -> Long) {
     }
 
     private companion object {
+        val PORTRAIT_STORAGE = listOf(Storage.TurnedSilently, Storage.Turned, Storage.TurnedSilently, Storage.Upright)
         const val DAYS = 23
         const val DAYLIGHT_MILLIS = 10 * 60 * 60 * 1000L
     }

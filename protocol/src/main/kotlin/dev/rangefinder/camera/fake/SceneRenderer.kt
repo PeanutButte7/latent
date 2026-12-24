@@ -87,6 +87,17 @@ internal fun renderScene(scene: Scene, width: Int, height: Int, grain: Int): Int
     return pixels
 }
 
+/** Stores an upright picture the way a camera held on its side does, for EXIF [orientation] 6 or 8. */
+internal fun layOnSide(pixels: IntArray, width: Int, height: Int, orientation: Int): IntArray {
+    val stored = IntArray(pixels.size)
+    for (y in 0 until height) for (x in 0 until width) {
+        // Stored rows are [height] long. 6 is undone by a clockwise quarter turn, 8 by the opposite.
+        val at = if (orientation == 6) (width - 1 - x) * height + y else x * height + (height - 1 - y)
+        stored[at] = pixels[y * width + x]
+    }
+    return stored
+}
+
 private const val RIDGES = 3
 
 private fun wave(turns: Float) = sin(turns * 2f * PI.toFloat())
