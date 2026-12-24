@@ -413,10 +413,6 @@ class LinkEngineTest {
         setup.wifi.beforeJoin = {}
         setup.body.rejectedWrites += Fuji.wifiTrigger
         expect(LinkError.CameraRefused)
-        setup.body.rejectedWrites.clear()
-        setup.body.exposed += Fuji.wifiAllowed
-        setup.body.values[Fuji.wifiAllowed] = byteArrayOf(0)
-        expect(LinkError.CameraBusy)
     }
 
     @Test

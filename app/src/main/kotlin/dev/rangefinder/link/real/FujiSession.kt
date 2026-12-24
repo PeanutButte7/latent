@@ -194,24 +194,23 @@ internal class FujiSession(
         return AccessPoint(ssid, password)
     }
 
-    /** Fudge's rule: anything but 1 means the camera is in a menu or otherwise occupied. */
+    /**
+     * Logged only. On an X100V (firmware 3.01) this reads 00 even while the camera goes on to
+     * start its access point, so it cannot be used to decide that the camera is busy.
+     */
     private suspend fun checkCameraIsFree() {
         if (!connection.has(Fuji.wifiAllowed)) return
-        // UNVERIFIED: Fudge reads once. We give the camera a moment to change its mind; check that
-        // this does not report "busy" while the camera shows live view.
-        repeat(BUSY_CHECKS) { attempt ->
-            if (attempt > 0) delay(500.milliseconds)
-            val value = readOptional(Fuji.wifiAllowed) ?: return
-            if (value.firstOrNull() == 1.toByte()) return
-        }
-        throw LinkException(LinkError.CameraBusy)
+        val value = readOptional(Fuji.wifiAllowed) ?: return
+        log.log(TAG_WIFI, "wifi-allowed reads ${value.firstOrNull()}")
     }
 
     /** Not fatal: the phone keeps looking for the network for a while anyway. */
     private suspend fun awaitAccessPoint() {
-        // UNVERIFIED: the meaning of the values (2 starting, 1 up) is a guess in Fudge's source.
-        // Check the order of "wifi-status" values in the log against when the network appears.
-        val up = withTimeoutOrNull(ACCESS_POINT_WAIT) { wifiStatus.first { it == WIFI_UP } }
+        // Seen on an X100V (firmware 3.01): the camera indicates 0x8001 about six seconds after
+        // the trigger, and 0x8000 when the access point goes away. Only the low byte is compared.
+        val up = withTimeoutOrNull(ACCESS_POINT_WAIT) {
+            wifiStatus.first { it != null && (it and 0xff) == WIFI_UP }
+        }
         log.log(TAG_WIFI, if (up == null) "No access point status; joining anyway" else "Access point is up")
     }
 
@@ -283,8 +282,7 @@ internal class FujiSession(
         private const val TAG_GEO = "geo"
         private const val TAG_WIFI = "wifi"
         private const val WIFI_UP = 1
-        private const val BUSY_CHECKS = 4
-        private val ACCESS_POINT_WAIT = 5.seconds
+        private val ACCESS_POINT_WAIT = 15.seconds
         private val TIME_SYNC_GUARD = 2.seconds
         private val DEFAULT_GEOTAG_INTERVAL = 10.seconds
     }
