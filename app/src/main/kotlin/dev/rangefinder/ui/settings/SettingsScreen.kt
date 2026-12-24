@@ -270,7 +270,14 @@ private fun geotagStateText(state: GeotagState, link: LinkState): String = when 
 
 @Composable
 private fun ImportSection(graph: AppGraph, values: SettingsValues) {
+    val autoConnect by graph.settings.autoConnectWifi.collectAsStateWithLifecycle(initialValue = true)
     SettingsGroup(stringResource(R.string.settings_import), buildList {
+        switch(
+            title = stringResource(R.string.settings_auto_connect),
+            supporting = stringResource(R.string.settings_auto_connect_text),
+            checked = autoConnect,
+            onCheckedChange = { graph.scope.launch { graph.settings.setAutoConnectWifi(it) } },
+        )
         switch(
             title = stringResource(R.string.settings_auto_import),
             supporting = stringResource(R.string.settings_auto_import_text),
