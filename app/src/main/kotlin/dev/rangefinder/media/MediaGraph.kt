@@ -32,6 +32,7 @@ class MediaGraph(
         shapes = PhotoShapes(File(context.cacheDir, "camera-photo-shapes.txt")),
         scope = scope,
         log = log,
+        timing = { diagnostics.log("timing", it) },
     )
 
     private val ledger = ImportLedger(File(context.filesDir, "imports.txt"))

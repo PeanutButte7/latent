@@ -26,13 +26,15 @@ import kotlin.time.TimeSource
 
 /**
  * Connects to a Fujifilm camera over its own Wi-Fi network.
- * [log] receives a trace of everything said on the wire, except image data.
+ * [log] receives a trace of everything said on the wire, except image data; [timing] one line for
+ * each step with how long it took.
  */
 class FujiCameraConnector internal constructor(
     private val config: FujiConfig,
     private val log: (String) -> Unit,
+    private val timing: (String) -> Unit = {},
 ) : CameraConnector {
-    constructor(log: (String) -> Unit = {}) : this(FujiConfig(), log)
+    constructor(log: (String) -> Unit = {}, timing: (String) -> Unit = {}) : this(FujiConfig(), log, timing)
 
     override suspend fun connect(
         sockets: SocketProvider,
@@ -43,7 +45,7 @@ class FujiCameraConnector internal constructor(
         val status = StatusReporter(onStatus)
         val opener = ConfiguredOpener(params.host, config.socketConnectTimeout, sockets::createSocket)
         val greeting = greet(opener, params, status)
-        val session = FujiSession(PtpConnection(greeting.socket, log), config, log)
+        val session = FujiSession(PtpConnection(greeting.socket, log), config, log, timing)
         // The handshake used its own connection object, so its reader must have consumed exactly
         // the packets it returned; [PacketReader] does not read ahead.
         try {
@@ -65,6 +67,7 @@ class FujiCameraConnector internal constructor(
         params: ConnectParams,
         status: StatusReporter,
     ): Camera {
+        val started = TimeSource.Monotonic.markNow()
         delay(config.openSessionPause)
         val opened = session.transact(Op.OPEN_SESSION, 1, abortable = true)
         if (opened.code != Rc.OK && opened.code != Rc.SESSION_ALREADY_OPEN) {
@@ -73,6 +76,7 @@ class FujiCameraConnector internal constructor(
         val streams = FujiStreams(session, opener)
         val modes = FujiModes(session, streams)
         modes.awaitAccess { status.report(ConnectStatus.WaitingForCameraConfirmation) }
+        val allowed = started.elapsedNow()
         status.report(ConnectStatus.ConfiguringSession)
         modes.setUp(params.viaBluetoothHandover) { step ->
             waitingFor(status, step)
@@ -87,6 +91,8 @@ class FujiCameraConnector internal constructor(
         )
         val camera = FujiCamera(info, session, streams, modes)
         camera.start()
+        val total = started.elapsedNow()
+        timing("session: open and allowed ${allowed.inWholeMilliseconds} ms, set up ${(total - allowed).inWholeMilliseconds} ms (${modes.dialect})")
         status.report(ConnectStatus.Ready)
         return camera
     }
@@ -118,12 +124,14 @@ class FujiCameraConnector internal constructor(
         var dropped = 0
         while (true) {
             status.report(ConnectStatus.OpeningSocket)
+            val attempt = TimeSource.Monotonic.markNow()
             val socket = try {
-                opener.openWithin(config.socketConnectWindow, config.commandPort, RETRY_PAUSE)
+                opener.openWithin(config.socketConnectWindow, config.commandPort, config.socketRetryPause)
             } catch (e: IOException) {
                 log("cannot open port ${config.commandPort}: $e")
                 throw CameraException.Io("Cannot reach the camera", e)
             }
+            val connected = attempt.elapsedNow()
             var accepted = false
             try {
                 status.report(ConnectStatus.Handshake)
@@ -131,6 +139,8 @@ class FujiCameraConnector internal constructor(
                     is Handshake.Reply.Accepted -> {
                         log("handshake: accepted")
                         accepted = true
+                        val total = attempt.elapsedNow()
+                        timing("socket ${connected.inWholeMilliseconds} ms, handshake ${(total - connected).inWholeMilliseconds} ms")
                         return Greeting(socket, reply.cameraName)
                     }
                     is Handshake.Reply.Failed -> {
@@ -162,7 +172,7 @@ class FujiCameraConnector internal constructor(
             } finally {
                 if (!accepted) socket.closeQuietly()
             }
-            delay(RETRY_PAUSE * 2)
+            delay(REFUSED_PAUSE)
         }
     }
 
@@ -197,7 +207,8 @@ class FujiCameraConnector internal constructor(
     }
 
     private companion object {
-        val RETRY_PAUSE = 500.milliseconds
+        /** After the camera answered but did not want us yet. */
+        val REFUSED_PAUSE = 1000.milliseconds
     }
 }
 

@@ -19,6 +19,7 @@ import org.junit.Test
 abstract class FujiCameraTestBase {
     protected val server = FakeFujiServer()
     protected val trace = CopyOnWriteArrayList<String>()
+    protected val timings = CopyOnWriteArrayList<String>()
     protected val statuses = CopyOnWriteArrayList<ConnectStatus>()
     protected val guid = ByteArray(16) { (it + 1).toByte() }
 
@@ -38,6 +39,10 @@ abstract class FujiCameraTestBase {
         focusPoll = 20.milliseconds,
         focusTimeout = 500.milliseconds,
         captureTimeout = 1.seconds,
+        nextCaptureWait = 500.milliseconds,
+        unlistedPoll = 100.milliseconds,
+        captureBusyWindow = 1.seconds,
+        captureDetailsTimeout = 600.milliseconds,
         closeTimeout = 1.seconds,
     )
 
@@ -54,7 +59,7 @@ abstract class FujiCameraTestBase {
     }
 
     protected suspend fun connect(bluetooth: Boolean = false, port: Int = server.commandPort): Camera =
-        FujiCameraConnector(config.copy(commandPort = port), trace::add).connect(
+        FujiCameraConnector(config.copy(commandPort = port), trace::add, timings::add).connect(
             sockets = { Socket() },
             params = ConnectParams("127.0.0.1", "Test phone", guid, bluetooth),
             onStatus = statuses::add,

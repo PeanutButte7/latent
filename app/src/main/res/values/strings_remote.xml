@@ -9,6 +9,11 @@
         <item quantity="other">%1$d shots left</item>
     </plurals>
     <string name="remote_grid">Grid lines</string>
+    <string name="remote_turn">Live view orientation</string>
+    <string name="remote_turn_auto">Automatic</string>
+    <string name="remote_turn_landscape">Landscape</string>
+    <string name="remote_turn_left">Portrait, shutter button at the top</string>
+    <string name="remote_turn_right">Portrait, shutter button at the bottom</string>
     <string name="remote_more_settings">More camera settings</string>
 
     <!-- Settings: full names -->
@@ -45,6 +50,7 @@
     <string name="remote_magnified">Preview magnified %1$s×</string>
     <string name="remote_magnified_description">Preview magnified %1$s times. The photo is not cropped.</string>
     <string name="remote_action_reset_zoom">Show the whole frame</string>
+    <string name="remote_saving">Saving photo</string>
     <string name="remote_recording_description">Recording, %1$s</string>
 
     <!-- Bringing the link up -->
@@ -55,6 +61,7 @@
     <string name="remote_step_confirm">Press OK on the camera</string>
     <string name="remote_step_configuring">Setting up the connection</string>
     <string name="remote_step_starting">Starting live view</string>
+    <string name="remote_reconnecting">The connection dropped. Reconnecting</string>
     <string name="remote_blind">Shutter works over Bluetooth</string>
 
     <!-- Problems -->

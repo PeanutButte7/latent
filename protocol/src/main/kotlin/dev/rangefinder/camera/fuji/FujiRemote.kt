@@ -14,7 +14,6 @@ import dev.rangefinder.camera.SettingId
 import dev.rangefinder.camera.SettingOption
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,7 +24,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
@@ -50,7 +48,8 @@ private val settingCodes = mapOf(
 internal class FujiRemote(
     private val session: FujiSession,
     private val streams: FujiStreams,
-    private val dialect: Dialect,
+    /** The gallery's handle for the file a camera event is about. */
+    nameFile: (CameraEvent) -> MediaHandle?,
     private val guard: ModeGuard,
     initialDescriptors: ByteArray?,
 ) : CameraRemote {
@@ -69,7 +68,21 @@ internal class FujiRemote(
     /** This body tells "locked" and "failed" apart from "working on it". */
     private var hasClearAfStatus = false
     private var movieTransaction: Int? = null
+
+    private val shots = ShotTracker(nameFile)
+    private val shotEvents = session.scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        streams.events.collect(shots::onEvent)
+    }
+    private val orientation = session.scope.launch {
+        streams.orientation.collect { turned -> _status.update { it.copy(orientation = turned) } }
+    }
+
+    /** The shot whose preview has yet to be fetched. Changed only with the lock held. */
+    @Volatile
+    private var owedPreview: Shot? = null
     private var lastPreview: ByteArray? = null
+    private var previewsIgnored = 0
+    private var previewsAnnounced = false
 
     private val _settings = MutableStateFlow<Map<SettingId, RemoteSetting>>(emptyMap())
     override val settings: StateFlow<Map<SettingId, RemoteSetting>> = _settings.asStateFlow()
@@ -89,6 +102,14 @@ internal class FujiRemote(
         refresh()
     }
 
+    /** Settings missing from everything the camera has listed so far, that it may still tell if asked. */
+    private val unlisted = mutableSetOf(Prop.SHUTTER_SPEED, Prop.F_NUMBER, Prop.DETECT_IMAGE_ROTATION).apply {
+        removeAll { it in session.props || it in descriptors }
+    }
+
+    /** Not at once: live view and the first photo come first. */
+    private var unlistedDue = TimeSource.Monotonic.markNow() + config.unlistedPoll
+
     // ---- State ----------------------------------------------------------------------------------
 
     /** Call when the camera has reported changes. */
@@ -103,6 +124,28 @@ internal class FujiRemote(
 
     /** Call regularly between other operations. */
     suspend fun tick() {
+        readUnlisted()
+        updateDescriptors()
+    }
+
+    /**
+     * UNVERIFIED: the X100V leaves shutter speed and aperture out of both its descriptors and its
+     * events. Other bodies list them there and no known client reads them one by one, so ask once
+     * and, if there is an answer, keep asking now and then. The first GetProp of 5007 and D240 shows it.
+     */
+    private suspend fun readUnlisted() {
+        if (unlisted.isEmpty() || unlistedDue.hasNotPassedNow()) return
+        unlistedDue = TimeSource.Monotonic.markNow() + config.unlistedPoll
+        unlisted.toList().forEach { code ->
+            session.polled += code
+            val value = session.getInt(code, idle = config.unlistedTimeout)
+            // The rotation is only read for the trace, where it shows if it follows the camera.
+            if (value == null || value == 0L && code != Prop.DETECT_IMAGE_ROTATION) unlisted -= code else session.props[code] = value
+        }
+        refresh()
+    }
+
+    private suspend fun updateDescriptors() {
         if (!descriptorsStale || !canReadDescriptorsAgain) return
         descriptorsStale = false
         // UNVERIFIED: reading descriptors while remote mode is running. The apps only seem to do so on
@@ -318,27 +361,67 @@ internal class FujiRemote(
 
     // ---- Shooting -------------------------------------------------------------------------------
 
-    override suspend fun capture(): CaptureResult = guard.run {
+    override suspend fun capture(): CaptureResult {
+        owedPreview?.let { awaitPreview(it, config.nextCaptureWait) }
+        val shot = try {
+            guard.run { takePhoto() }
+        } finally {
+            // Whatever became of our caller, the camera wants to be rid of the preview.
+            if (owedPreview != null) session.scope.launch { fetchPreview() }
+        }
+        return CaptureResult(shot.handle.takeIf { it.isCompleted }?.await())
+    }
+
+    private suspend fun takePhoto(): Shot {
         rejectWhileRecording()
         _status.update { it.copy(busy = true) }
-        val events = Channel<CameraEvent>(Channel.UNLIMITED)
-        val collector = session.scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            streams.events.collect { events.trySend(it) }
-        }
+        val started = TimeSource.Monotonic.markNow()
         try {
+            // UNVERIFIED: that a waiting preview keeps the camera from taking the next photo. No known
+            // client tries, and the one time we did the X100V took none and reported device error 4.
+            owedPreview?.let { settlePreview(it) }
             lastPreview = null
-            val patience = config.captureTimeout + shootingTime()
-            val shotsBefore = session.props[Prop.SHOTS_REMAINING]
-            // UNVERIFIED: InitiateCapture alone focuses first when nothing is held, as in fudge and
-            // fuji-cam-wifi-tool. If photos taken from the app are out of focus, this is why.
-            session.request(Op.INITIATE_CAPTURE, 0, 0, idle = config.replyTimeout + shootingTime())
-            val added = awaitCapture(events, shotsBefore, patience)
-            lastPreview = readPreview()
-            CaptureResult(added ?: laterHandle(events))
+            val shot = shots.begin(session.props[Prop.SHOTS_REMAINING], shootingTime())
+            // Before the request, since it may be cancelled after the camera has acted on it.
+            owedPreview = shot
+            val accepted: Duration
+            val sign: String?
+            try {
+                val errorBefore = session.props[Prop.DEVICE_ERROR]
+                release(started)
+                accepted = started.elapsedNow()
+                sign = awaitPhoto(shot, errorBefore)
+            } catch (e: CameraException) {
+                owedPreview = null
+                shots.discard(shot)
+                throw e
+            }
+            shots.finish(shot)
+            session.timing(
+                "capture: accepted after ${accepted.inWholeMilliseconds} ms, " +
+                    "done after ${started.elapsedNow().inWholeMilliseconds} ms (${sign ?: "no sign of it"})",
+            )
+            return shot
         } finally {
-            collector.cancel()
             withContext(NonCancellable) { releaseFocus() }
             _status.update { it.copy(busy = false) }
+        }
+    }
+
+    /** The full press. A camera still busy with the previous photo is asked again until it is not. */
+    private suspend fun release(started: TimeSource.Monotonic.ValueTimeMark) {
+        while (true) {
+            try {
+                // UNVERIFIED: InitiateCapture alone focuses first when nothing is held, as in fudge and
+                // fuji-cam-wifi-tool. If photos taken from the app are out of focus, this is why.
+                session.request(Op.INITIATE_CAPTURE, 0, 0, idle = config.replyTimeout + shootingTime())
+                return
+            } catch (e: CameraException.Rejected) {
+                val worthWaiting = e.responseCode == Rc.DEVICE_BUSY && shots.isBurst
+                if (!worthWaiting || started.elapsedNow() > config.captureBusyWindow) throw e
+            }
+            delay(config.focusPoll)
+            session.pollEvents()
         }
     }
 
@@ -349,47 +432,83 @@ internal class FujiRemote(
         return timer.seconds + (exposure * 2).coerceIn(0.0, 1800.0).seconds
     }
 
-    /** Waits for any sign that the photo was taken; returns the new file if the sign names it. */
-    private suspend fun awaitCapture(events: Channel<CameraEvent>, shotsBefore: Long?, patience: Duration): MediaHandle? {
+    /**
+     * Returns as soon as there is a sign that the photo was taken, and which it was; null if none came.
+     * What the camera still has to say about the photo is picked up later.
+     */
+    private suspend fun awaitPhoto(shot: Shot, errorBefore: Long?): String? {
         val started = TimeSource.Monotonic.markNow()
-        while (started.elapsedNow() < patience) {
-            while (true) {
-                val event = events.tryReceive().getOrNull() ?: break
-                when (event.code) {
-                    Ev.OBJECT_ADDED, Ev.FUJI_OBJECT_ADDED -> return handleOf(event)
-                    Ev.FUJI_PREVIEW_AVAILABLE, Ev.CAPTURE_COMPLETE -> return null
-                }
+        val patience = config.captureTimeout + shot.exposure
+        while (true) {
+            session.pollEvents(idle = config.replyTimeout + shot.exposure)
+            shots.onCounter(session.props[Prop.SHOTS_REMAINING])
+            if (shot.taken.isCompleted) return shot.taken.await()
+            // The camera accepts the capture and only then finds that it cannot take it, for example for
+            // want of focus. The error is gone again a moment later.
+            val error = session.props[Prop.DEVICE_ERROR] ?: 0
+            if (error != 0L && (errorBefore ?: 0L) == 0L) {
+                session.timing("capture: not taken, device error ${hex(error)}")
+                throw CameraException.Rejected(Rc.GENERAL_ERROR, "The camera did not take the photo (device error ${hex(error)})")
             }
-            session.pollEvents(idle = config.replyTimeout + shootingTime())
-            val shots = session.props[Prop.SHOTS_REMAINING]
-            if (shots != null && shotsBefore != null && shots < shotsBefore) return null
-            delay(config.focusPoll)
-        }
-        log("capture: no sign of a photo after $patience")
-        return null
-    }
-
-    /** The preview often comes before the file is written; give the file's event a moment. */
-    private suspend fun laterHandle(events: Channel<CameraEvent>): MediaHandle? {
-        // Legacy events do not say which file it is, so there is nothing to wait for.
-        if (dialect != Dialect.XApp) return null
-        return withTimeoutOrNull(1000.milliseconds) {
-            var event = events.receive()
-            while (event.code != Ev.OBJECT_ADDED && event.code != Ev.FUJI_OBJECT_ADDED) event = events.receive()
-            handleOf(event)
+            if (started.elapsedNow() > patience) return null
+            withTimeoutOrNull(config.focusPoll) { shot.taken.await() }?.let { return it }
         }
     }
 
-    // UNVERIFIED: that the event's parameter is the handle the gallery lists later. Compare the
-    // ObjectAdded event after a capture with the first entry of D621 in the trace.
-    private fun handleOf(event: CameraEvent): MediaHandle? =
-        event.params.firstOrNull()?.takeIf { it != 0 && dialect == Dialect.XApp }?.let(::MediaHandle)
+    /** Waits until the camera has announced the preview, for at most [limit] after the photo. Needs no lock. */
+    private suspend fun awaitPreview(shot: Shot, limit: Duration) {
+        withTimeoutOrNull(limit + shot.exposure - shot.latest.elapsedNow()) { shot.previewSize.await() }
+    }
+
+    /** Fetches the preview still owed, if any, once it is there. */
+    private suspend fun fetchPreview() {
+        val shot = owedPreview ?: return
+        // Without the lock, so that settings, focus and the next photo can go first.
+        awaitPreview(shot, config.captureDetailsTimeout)
+        try {
+            guard.run { settlePreview(shot) }
+        } catch (e: CameraException) {
+            log("capture preview: ${e.message}")
+        }
+    }
 
     /** Has to follow every capture: the camera holds on to the preview until it is fetched. */
-    private suspend fun readPreview(): ByteArray? =
-        session.attempt { session.request(Op.GET_CAPTURE_PREVIEW).data }?.let(::jpegFrom)
+    private suspend fun settlePreview(shot: Shot) {
+        if (owedPreview !== shot) return
+        owedPreview = null
+        if (previewsIgnored >= MAX_IGNORED_PREVIEWS) return
+        val started = TimeSource.Monotonic.markNow()
+        // Not lost if whoever asked has gone: it cannot be fetched twice.
+        withContext(NonCancellable) {
+            try {
+                val data = session.request(Op.GET_CAPTURE_PREVIEW, idle = config.optionalReplyTimeout).data
+                previewsIgnored = 0
+                val announced = if (shot.previewSize.isCompleted) shot.previewSize.await() else null
+                session.timing(
+                    "capture preview: ${started.elapsedNow().inWholeMilliseconds} ms, ${data.size} bytes, " +
+                        (announced?.let { "announced as $it" } ?: "not announced"),
+                )
+                // One that a camera sends without the announcement it usually makes is of an older photo.
+                if (announced != null) previewsAnnounced = true
+                if (announced != null || !previewsAnnounced) lastPreview = jpegFrom(data)
+            } catch (e: CameraException.Rejected) {
+                log("  going on without: ${e.message}")
+            } catch (e: CameraException.Unsupported) {
+                previewsIgnored++
+                log("  going on without: ${e.message}")
+            }
+        }
+    }
 
-    override suspend fun lastCapturePreview(): ByteArray? = guard.run { lastPreview }
+    override suspend fun lastCapturePreview(): ByteArray? {
+        fetchPreview()
+        return guard.run { lastPreview }
+    }
+
+    override suspend fun lastCaptureHandle(): MediaHandle? {
+        val shot = shots.last ?: return null
+        return withTimeoutOrNull(config.captureDetailsTimeout + shot.exposure) { shot.handle.await() }
+    }
 
     // UNVERIFIED: movie operations are known from libgphoto2's names and one trace. The X100V may
     // want its drive dial on movie first, in which case StartMovie is rejected.
@@ -421,6 +540,10 @@ internal class FujiRemote(
 
     /** Leaves nothing running or held, before the camera changes mode. */
     suspend fun leave() {
+        owedPreview?.let { settlePreview(it) }
+        shotEvents.cancel()
+        orientation.cancel()
+        shots.last?.handle?.complete(null)
         if (movieTransaction != null) session.attempt { finishMovie() }
         if (focusHeld) releaseFocus()
     }
@@ -428,6 +551,7 @@ internal class FujiRemote(
     private companion object {
         const val MAX_STEPS = 60
         const val AMBIGUOUS_POLLS = 5
+        const val MAX_IGNORED_PREVIEWS = 2
     }
 }
 

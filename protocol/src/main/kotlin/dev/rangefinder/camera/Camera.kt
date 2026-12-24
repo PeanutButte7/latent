@@ -177,6 +177,20 @@ data class RemoteSetting(
     val options: List<SettingOption>,
 )
 
+/** How the photographer holds the camera, seen from behind it. */
+enum class CameraOrientation(
+    /** How far to turn the camera's picture clockwise to show it upright. */
+    val degrees: Int,
+) {
+    Landscape(0),
+
+    /** A quarter turn counter-clockwise: the shutter button is at the top. */
+    TurnedLeft(270),
+
+    /** A quarter turn clockwise: the shutter button is at the bottom. */
+    TurnedRight(90),
+}
+
 enum class FocusState { Idle, Focusing, Locked, Failed }
 
 data class RemoteStatus(
@@ -185,9 +199,11 @@ data class RemoteStatus(
     val focus: FocusState = FocusState.Idle,
     val recordingMovie: Boolean = false,
     val busy: Boolean = false,
+    /** Null while the camera has not said. [CameraRemote.liveView] frames are never turned to match. */
+    val orientation: CameraOrientation? = null,
 )
 
-/** Result of a capture: the new file if the camera reported it before the timeout. */
+/** Result of a capture: the new file if the camera has already named it; see [CameraRemote.lastCaptureHandle]. */
 data class CaptureResult(val handle: MediaHandle?)
 
 interface CameraRemote {
@@ -214,7 +230,10 @@ interface CameraRemote {
     /** Releases a half-press without shooting. */
     suspend fun releaseHalfPress()
 
-    /** Full press. Focuses first unless a half-press is already held. */
+    /**
+     * Full press. Focuses first unless a half-press is already held. Returns as soon as the photo is
+     * taken, so that the next one can be; its preview and file may only be known later.
+     */
     suspend fun capture(): CaptureResult
 
     suspend fun startMovie()
@@ -222,6 +241,9 @@ interface CameraRemote {
 
     /** JPEG preview of the most recent capture, if the camera offers one. */
     suspend fun lastCapturePreview(): ByteArray?
+
+    /** The file of the most recent capture. Waits briefly for the camera to name it; null if it does not. */
+    suspend fun lastCaptureHandle(): MediaHandle? = null
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -31,35 +32,62 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.rangefinder.R
+import dev.rangefinder.camera.CameraOrientation
 import dev.rangefinder.camera.FocusState
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 
-/** The camera's picture with grid and focus ring, magnified by [zoom]. Fill it into a box of the frame's shape. */
+/**
+ * The camera's picture with grid and focus ring, turned to [orientation] and magnified by [zoom].
+ * Fill it into a box of the turned frame's shape.
+ *
+ * [focusPoint] and [onFocus] are in the camera's terms, see [toSensor]; all else here is as on screen.
+ * The picture dims for a moment each time [shots] goes up.
+ */
 @Composable
 internal fun LiveView(
     player: LiveFramePlayer,
     zoom: PreviewZoom,
+    orientation: CameraOrientation,
     focusPoint: FocusPoint?,
+    shots: Int,
     showGrid: Boolean,
     onFocus: (x: Float, y: Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val currentOnFocus by rememberUpdatedState(onFocus)
+
+    val dim = remember { Animatable(0f) }
+    val shotsBefore = remember { intArrayOf(shots) }
+    LaunchedEffect(shots) {
+        if (shots == shotsBefore[0]) return@LaunchedEffect
+        shotsBefore[0] = shots
+        dim.snapTo(CAPTURE_DIM)
+        dim.animateTo(0f, tween(150, easing = LinearOutSlowInEasing))
+    }
 
     // The last point stays while it fades out. A new one is there at once.
     var shownPoint by remember { mutableStateOf(focusPoint) }
@@ -101,22 +129,35 @@ internal fun LiveView(
                     },
                 )
             }
-            .pointerInput(zoom) { liveViewGestures(zoom) { x, y -> currentOnFocus(x, y) } },
+            .pointerInput(zoom, orientation) {
+                liveViewGestures(zoom) { x, y ->
+                    val at = orientation.toSensor(Offset(x, y))
+                    currentOnFocus(at.x, at.y)
+                }
+            },
     ) {
         val image = player.image ?: return@Canvas
+        player.onDrawn()
         val scale = zoom.scale
         val dx = zoom.offsetX
         val dy = zoom.offsetY
         withTransform({
             translate(dx, dy)
             scale(scale, scale, center)
+            rotate(orientation.degrees.toFloat(), center)
         }) {
-            drawImage(
-                image,
-                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                filterQuality = FilterQuality.Medium,
-            )
+            // The size before turning, around the same centre.
+            val width = if (orientation.isPortrait) size.height else size.width
+            val height = if (orientation.isPortrait) size.width else size.height
+            translate(center.x - width / 2f, center.y - height / 2f) {
+                drawImage(
+                    image,
+                    dstSize = IntSize(width.roundToInt(), height.roundToInt()),
+                    filterQuality = FilterQuality.Medium,
+                )
+            }
         }
+        if (dim.value > 0f) drawRect(colors.scrim, alpha = dim.value)
         // Overlays keep their line width but belong to the photo, so they move with it.
         fun frameX(x: Float) = center.x + (x - 0.5f) * size.width * scale + dx
         fun frameY(y: Float) = center.y + (y - 0.5f) * size.height * scale + dy
@@ -129,10 +170,13 @@ internal fun LiveView(
             }
         }
         shownPoint?.let {
-            focusRing(it.state, Offset(frameX(it.x), frameY(it.y)), ringColor, colors.scrim, ringAlpha.value)
+            val at = orientation.toScreen(Offset(it.x, it.y))
+            focusRing(it.state, Offset(frameX(at.x), frameY(at.y)), ringColor, colors.scrim, ringAlpha.value)
         }
     }
 }
+
+private const val CAPTURE_DIM = 0.7f
 
 private fun DrawScope.overlayLine(color: Color, shadow: Color, from: Offset, to: Offset) {
     drawLine(shadow, from, to, 2.dp.toPx(), alpha = 0.3f)
@@ -180,6 +224,39 @@ internal fun MagnifiedLabel(zoom: PreviewZoom, uprightAngle: () -> Float, modifi
             }
         },
     )
+}
+
+/** The camera stops sending pictures while it saves a photo. Says so if that takes long enough to notice. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@Composable
+internal fun SavingLabel(player: LiveFramePlayer, shots: Int, uprightAngle: () -> Float, modifier: Modifier = Modifier) {
+    val shotsBefore = remember { intArrayOf(shots) }
+    var saving by remember { mutableStateOf(false) }
+    LaunchedEffect(shots) {
+        saving = false
+        if (shots == shotsBefore[0]) return@LaunchedEffect
+        shotsBefore[0] = shots
+        // A frame or two may still be on their way when the shutter fires.
+        withTimeoutOrNull(3.seconds) {
+            snapshotFlow { player.frameCount }.mapLatest { delay(700.milliseconds) }.first()
+        } ?: return@LaunchedEffect
+        val last = player.frameCount
+        saving = true
+        withTimeoutOrNull(10.seconds) { snapshotFlow { player.frameCount }.first { it != last } }
+        saving = false
+    }
+    if (!saving) return
+    Surface(
+        modifier = modifier.uprightIn(uprightAngle).semantics { liveRegion = LiveRegionMode.Polite },
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Text(
+            stringResource(R.string.remote_saving),
+            Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.titleMedium,
+        )
+    }
 }
 
 @Composable

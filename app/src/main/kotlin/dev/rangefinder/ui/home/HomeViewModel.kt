@@ -72,10 +72,10 @@ internal class HomeViewModel(private val graph: AppGraph) : ViewModel() {
         wifiPermissionDenied.value = true
     }
 
-    /** Stops an attempt started here, or one another screen started. */
+    /** Stops an attempt started here, and any the app or another screen started. */
     fun cancelConnecting() {
-        val own = connecting?.takeIf { it.isActive }
-        if (own != null) own.cancel() else disconnect()
+        connecting?.cancel()
+        disconnect()
     }
 
     fun disconnect() {

@@ -1,7 +1,11 @@
 // Socket order and live-view header from petabyt/fudge (libfuji/lib/fuji.c, fujiptp.h).
 package dev.rangefinder.camera.fuji
 
+import dev.rangefinder.camera.CameraOrientation
+import dev.rangefinder.camera.FrameTally
 import dev.rangefinder.camera.LiveFrame
+import dev.rangefinder.camera.cameraOrientation
+import dev.rangefinder.camera.exifOrientation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
@@ -9,10 +13,15 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -45,7 +54,8 @@ internal class CameraEvent(val code: Int, val params: List<Int>)
 /**
  * The event and live-view sockets. They are opened the first time the camera enters remote mode
  * and stay open for the rest of the session, across mode switches, as in Fujifilm's apps.
- * Losing one costs live view or capture notifications, not the session.
+ * Losing one costs live view or capture notifications, not the session; in remote mode it is opened
+ * again once.
  */
 internal class FujiStreams(private val session: FujiSession, private val opener: SocketOpener) {
     private val config = session.config
@@ -69,10 +79,77 @@ internal class FujiStreams(private val session: FujiSession, private val opener:
         // Header: total length, zeros, a frame number, zeros; 18 bytes with the length field.
         val jpeg = jpegFrom(body)
         if (jpeg != null) {
+            noteFrame()
+            noteOrientation(jpeg, body)
             if (framesSeen++ == 0) log("live view: first frame, ${jpeg.size} bytes, header ${hexDump(body, body.size - jpeg.size)}")
             _frames.tryEmit(LiveFrame(jpeg, System.nanoTime()))
         } else if (framesSkipped++ < 5) {
             log("live view: packet without JPEG, ${body.size} bytes: ${hexDump(body, 32)}")
+        }
+    }
+
+    private val _orientation = MutableStateFlow<CameraOrientation?>(null)
+
+    /**
+     * UNVERIFIED: that live-view frames carry an EXIF orientation that follows the camera. Nothing in
+     * the events of an X100V looks like one. If "live view: EXIF orientation" never shows up when the
+     * camera is turned, see whether "live view: header" or property D109 changes instead.
+     */
+    val orientation: StateFlow<CameraOrientation?> = _orientation.asStateFlow()
+    private var exifSeen: Int? = null
+    private var headerSeen: String? = null
+    private var headersLogged = 0
+
+    private fun noteOrientation(jpeg: ByteArray, body: ByteArray) {
+        val exif = exifOrientation(jpeg)
+        if (exif != exifSeen) {
+            exifSeen = exif
+            log("live view: EXIF orientation $exif")
+            _orientation.value = cameraOrientation(exif)
+        }
+        if (headersLogged >= MAX_HEADERS_LOGGED) return
+        // Bytes 4 to 7 count frames.
+        val header = hexDump(body.copyOf(body.size - jpeg.size).also { if (it.size >= 8) it.fill(0, 4, 8) })
+        if (header != headerSeen) {
+            headerSeen = header
+            headersLogged++
+            log("live view: header $header")
+        }
+    }
+
+    /** When the wait for the next frame began; null outside remote mode, where none are due. */
+    @Volatile
+    private var waitingSince: TimeSource.Monotonic.ValueTimeMark? = null
+
+    @Volatile
+    private var firstFrameDue = false
+    private var tally = FrameTally()
+
+    val areOpen get() = eventStream.isOpen && liveViewStream.isOpen
+
+    fun onRemoteStarted() {
+        firstFrameDue = true
+        tally = FrameTally()
+        waitingSince = TimeSource.Monotonic.markNow()
+        eventStream.mayReopen = true
+        liveViewStream.mayReopen = true
+    }
+
+    fun onRemoteEnding() {
+        waitingSince = null
+        eventStream.mayReopen = false
+        liveViewStream.mayReopen = false
+    }
+
+    private fun noteFrame() {
+        val waited = waitingSince?.elapsedNow() ?: return
+        waitingSince = TimeSource.Monotonic.markNow()
+        tally.add(waited)?.let { session.timing("live view received: $it") }
+        if (firstFrameDue) {
+            firstFrameDue = false
+            session.timing("live view: first frame ${waited.inWholeMilliseconds} ms after remote mode started")
+        } else if (waited > config.slow) {
+            session.timing("live view: no frame for ${waited.inWholeMilliseconds} ms")
         }
     }
 
@@ -89,10 +166,19 @@ internal class FujiStreams(private val session: FujiSession, private val opener:
         private val onPacket: (ByteArray) -> Unit,
     ) {
         @Volatile
-        private var open = false
+        var isOpen = false
+            private set
 
-        suspend fun ensureOpen() {
-            if (open) return
+        /** Whether to open the port again if the camera drops the connection. */
+        @Volatile
+        var mayReopen = false
+
+        private val opening = Mutex()
+
+        suspend fun ensureOpen() = opening.withLock { open() }
+
+        private suspend fun open() {
+            if (isOpen) return
             val socket = try {
                 opener.openWithin(config.streamConnectWindow, port, config.streamRetryPause)
             } catch (e: IOException) {
@@ -101,7 +187,7 @@ internal class FujiStreams(private val session: FujiSession, private val opener:
             }
             log("$name: connected to port $port")
             session.adopt(socket)
-            open = true
+            isOpen = true
             session.scope.launch { drain(socket) }
         }
 
@@ -121,13 +207,19 @@ internal class FujiStreams(private val session: FujiSession, private val opener:
             } catch (e: Exception) {
                 if (session.disconnected.value == null) log("$name: closed: $e")
             } finally {
-                open = false
+                isOpen = false
                 session.release(socket)
+            }
+            if (mayReopen && session.disconnected.value == null) {
+                mayReopen = false
+                log("$name: opening it again")
+                session.scope.launch { ensureOpen() }
             }
         }
     }
 
     private companion object {
+        const val MAX_HEADERS_LOGGED = 40
         const val MAX_EVENT = 64 * 1024
         const val MAX_FRAME = 8 * 1024 * 1024
     }

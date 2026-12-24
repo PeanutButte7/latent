@@ -1,5 +1,6 @@
 package dev.rangefinder.ui.remote
 
+import dev.rangefinder.camera.CameraOrientation
 import dev.rangefinder.camera.FocusState
 import dev.rangefinder.camera.MediaHandle
 import dev.rangefinder.camera.RemoteSetting
@@ -8,6 +9,7 @@ import dev.rangefinder.camera.SettingId
 import dev.rangefinder.link.BlockReason
 import dev.rangefinder.link.LinkError
 import dev.rangefinder.link.LinkState
+import dev.rangefinder.settings.LiveViewTurn
 import kotlin.time.TimeMark
 
 /** Where the screen is on its way to live view. */
@@ -33,12 +35,17 @@ internal enum class ShootingMode { Photo, Video }
 /** A tapped focus point, 0..1 within the frame. [id] tells two taps on one spot apart. */
 internal data class FocusPoint(val x: Float, val y: Float, val state: FocusState, val id: Int)
 
-/** [preview] is a JPEG, or null if the camera offered none. */
-internal class LastShot(val handle: MediaHandle?, val preview: ByteArray?)
+/**
+ * [preview] is a JPEG, or null if the camera offered none. [handle] may follow later than the preview.
+ * [orientation] is how the live view was shown when it was taken.
+ */
+internal class LastShot(val handle: MediaHandle?, val preview: ByteArray?, val orientation: CameraOrientation)
 
 internal data class RemoteUiState(
     val link: LinkState,
     val phase: Phase = Phase.Connecting,
+    /** The connection dropped, and [phase] is on the way back by itself. */
+    val reconnecting: Boolean = false,
     /** What the camera reports, except that a value being sent to it already shows as current. */
     val settings: Map<SettingId, RemoteSetting> = emptyMap(),
     val status: RemoteStatus = RemoteStatus(),
@@ -52,7 +59,12 @@ internal data class RemoteUiState(
     val recordingSince: TimeMark? = null,
     val focusPoint: FocusPoint? = null,
     val lastShot: LastShot? = null,
+    /** Photos taken on this screen. Each one briefly dims the live view. */
+    val shots: Int = 0,
+    val turn: LiveViewTurn = LiveViewTurn.Auto,
 ) {
+    /** How the live view is shown. */
+    val orientation: CameraOrientation get() = shownOrientation(turn, status.orientation)
     val live: Boolean get() = phase == Phase.Live
     val recording: Boolean get() = live && status.recordingMovie
     val busy: Boolean get() = capturing || switchingMovie || (live && status.busy && !status.recordingMovie)

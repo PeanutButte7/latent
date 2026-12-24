@@ -174,14 +174,17 @@ internal class FujiModes(private val session: FujiSession, private val streams: 
         descriptors = session.attempt { session.request(Op.GET_PROPERTY_DESCRIPTORS).data }
         session.request(Op.INITIATE_OPEN_CAPTURE, 0, 0)
         openCapture = session.lastTransaction
+        streams.onRemoteStarted()
         session.pollEvents()
-        delay(50.milliseconds)
+        // Only a camera that has yet to open its ports needs the pause.
+        if (!streams.areOpen) delay(50.milliseconds)
         streams.ensureOpen()
     }
 
     suspend fun leaveRemote() {
         val transaction = openCapture ?: return
         openCapture = null
+        streams.onRemoteEnding()
         session.pollEvents()
         session.attempt { session.request(Op.TERMINATE_OPEN_CAPTURE, transaction) }
     }

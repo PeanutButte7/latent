@@ -63,6 +63,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.R
 import dev.rangefinder.link.LinkPermissions
+import dev.rangefinder.settings.LiveViewTurn
 import dev.rangefinder.ui.common.rememberReduceMotion
 import dev.rangefinder.ui.nav.ViewerSource
 import kotlinx.coroutines.launch
@@ -92,7 +93,7 @@ fun RemoteScreen(
     Events(controller, snackbars)
 
     val scope = rememberCoroutineScope()
-    val player = remember { LiveFramePlayer() }
+    val player = remember { LiveFramePlayer(model.timing) }
     val zoom = remember { PreviewZoom(scope) }
     SideEffect { zoom.reduceMotion = reduceMotion }
     LaunchedEffect(state.live) {
@@ -104,6 +105,9 @@ fun RemoteScreen(
         }
     }
 
+    // What was magnified is somewhere else now.
+    LaunchedEffect(state.orientation) { zoom.clear() }
+
     RemoteContent(
         state = state,
         controller = controller,
@@ -113,6 +117,7 @@ fun RemoteScreen(
         gridOverlay = gridOverlay,
         reduceMotion = reduceMotion,
         onToggleGrid = model::setGridOverlay,
+        onTurn = model::setTurn,
         onBack = { if (state.recording) controller.toggleMovie() else onBack() },
         onOpenLastShot = { shot ->
             shot.handle?.let {
@@ -134,6 +139,7 @@ private fun RemoteContent(
     gridOverlay: Boolean,
     reduceMotion: Boolean,
     onToggleGrid: (Boolean) -> Unit,
+    onTurn: (LiveViewTurn) -> Unit,
     onBack: () -> Unit,
     onOpenLastShot: (LastShot) -> Unit,
 ) {
@@ -154,6 +160,7 @@ private fun RemoteContent(
                 onBack = onBack,
                 onSet = controller::set,
                 onToggleGrid = onToggleGrid,
+                onTurn = onTurn,
                 onOpenSheet = { sheetOpen = true },
                 windowInsets = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout),
             )
@@ -198,8 +205,11 @@ private fun Viewfinder(
         ConnectionMessage(state, uprightAngle, onReconnect = controller::connect)
         return
     }
-    Box(Modifier.aspectRatio(player.aspectRatio)) {
-        LiveView(player, zoom, state.focusPoint, gridOverlay, controller::focusAt)
+    Box(Modifier.aspectRatio(state.orientation.shownRatio(player.aspectRatio))) {
+        LiveView(
+            player, zoom, state.orientation, state.focusPoint, state.shots, gridOverlay, controller::focusAt,
+        )
+        SavingLabel(player, state.shots, uprightAngle, Modifier.align(Alignment.TopCenter).padding(24.dp))
         MagnifiedLabel(zoom, uprightAngle, Modifier.align(Alignment.BottomCenter).padding(4.dp))
         state.recordingSince?.takeIf { state.recording }?.let {
             RecordingTime(it, uprightAngle, Modifier.align(Alignment.TopCenter).padding(24.dp))

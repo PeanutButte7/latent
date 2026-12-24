@@ -29,7 +29,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * One file on the card. The object stays the same while its [file] info arrives, so the list
@@ -115,6 +118,7 @@ class CameraLibrary(
     private val shapes: PhotoShapes,
     private val scope: CoroutineScope,
     private val log: (String) -> Unit = {},
+    private val timing: (String) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(CameraLibraryState())
     val state: StateFlow<CameraLibraryState> = _state.asStateFlow()
@@ -140,6 +144,9 @@ class CameraLibrary(
     /** Seen a thumbnail that says it is turned. Then one that says it is not can be believed. */
     @Volatile
     private var thumbnailsMarkTurned = false
+    /** When the gallery was asked for, until its first thumbnail has come. */
+    @Volatile
+    private var opened: TimeMark? = null
 
     private val screens = MutableStateFlow(0)
     private val retries = Channel<Unit>(Channel.CONFLATED)
@@ -290,6 +297,8 @@ class CameraLibrary(
                 item.file.value?.takeIf { item.confirmedIn === session } ?: readInfo(item, session)
             try {
                 val jpeg = session.gallery.thumbnail(item.handle)
+                opened?.let { timing("gallery: first new thumbnail after ${it.elapsedNow().inWholeMilliseconds} ms") }
+                opened = null
                 thumbnails.put(describe().key, jpeg)
                 jpeg
             } catch (e: CameraException.Unsupported) {
@@ -369,6 +378,12 @@ class CameraLibrary(
                 failures = 0
             } catch (e: CameraException) {
                 log("Opening the gallery failed: $e")
+                // Once may be bad luck, and is not worth a message that then goes away by itself.
+                if (failures == 0 && camera.disconnected.value == null) {
+                    failures++
+                    delay(FIRST_RETRY)
+                    continue
+                }
                 setPhase(LibraryPhase.OpenFailed)
                 withTimeoutOrNull((1 shl failures++.coerceAtMost(4)).seconds) { retries.receive() }
             }
@@ -378,6 +393,7 @@ class CameraLibrary(
     /** Opens the gallery and keeps the list current until something else takes the camera. */
     private suspend fun browse(camera: Camera) = coroutineScope {
         shapes.load()
+        val started = TimeSource.Monotonic.markNow()
         val gallery = camera.openGallery()
         val session = GallerySession(gallery) {
             camera.disconnected.value == null && camera.mode.value == CameraMode.Gallery
@@ -395,6 +411,8 @@ class CameraLibrary(
             CameraLibraryState(LibraryPhase.Live, handles.map { known[it] ?: CameraItem(it) }, indexed = false)
         }
         log("Gallery open with ${handles.size} files")
+        opened = started
+        timing("gallery: ${handles.size} files listed after ${started.elapsedNow().inWholeMilliseconds} ms")
 
         launch {
             for (handle in added) {
@@ -494,5 +512,6 @@ class CameraLibrary(
         const val MAX_PREFETCHED_PREVIEWS = 60
         val QUIET_FOR_PREVIEWS = 3.seconds
         val SNAPSHOT_INTERVAL = 10.seconds
+        val FIRST_RETRY = 250.milliseconds
     }
 }

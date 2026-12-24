@@ -101,7 +101,10 @@ class FakeCameraLink(
     }
 
     override suspend fun openWifi(): Camera = wifi.withLock {
-        (_state.value as? LinkState.Wifi)?.let { return it.camera }
+        (_state.value as? LinkState.Wifi)?.let {
+            if (it.camera.disconnected.value == null) return it.camera
+            _state.value = BLUETOOTH
+        }
         if (_paired.value == null) throw LinkException(LinkError.Unknown)
         _state.first { it is LinkState.Bluetooth }
 

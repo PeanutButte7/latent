@@ -1,24 +1,35 @@
 package dev.rangefinder
 
+import android.Manifest
+import android.app.Application
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.rangefinder.camera.CameraConnector
 import dev.rangefinder.camera.fake.FakeCameraConnector
 import dev.rangefinder.camera.fuji.FujiCameraConnector
 import dev.rangefinder.diag.DiagnosticsLog
 import dev.rangefinder.link.CameraLink
+import dev.rangefinder.link.WifiKeeper
 import dev.rangefinder.link.fake.AndroidJpegEncoder
 import dev.rangefinder.link.fake.FakeCameraLink
+import dev.rangefinder.link.real.AndroidReleaseAlarm
 import dev.rangefinder.link.real.RealCameraLink
+import dev.rangefinder.media.ImportPhase
 import dev.rangefinder.media.MediaGraph
 import dev.rangefinder.settings.AppSettings
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Process-wide dependencies, created once by [RangefinderApp].
@@ -45,8 +56,12 @@ class AppGraph(
     /** Link and protocol trace for troubleshooting; shared from Settings. */
     val diagnostics = DiagnosticsLog()
 
+    private val timing: (String) -> Unit = { diagnostics.log("timing", it) }
+
     private val realConnector: CameraConnector =
-        realConnector ?: FujiCameraConnector { diagnostics.log("ptp", it) }
+        realConnector ?: FujiCameraConnector(log = { diagnostics.log("ptp", it) }, timing = timing)
+
+    private val foreground = AppForeground(appContext as Application) { diagnostics.log("app", it) }
 
     val link: CameraLink =
         if (demoMode ?: readDemoMode()) createFakeLink() else createRealLink()
@@ -66,8 +81,22 @@ class AppGraph(
     /** Photos on the camera and on the phone, and importing from one to the other. */
     val media = MediaGraph(appContext, link, settings, diagnostics, scope)
 
+    val wifiKeeper = WifiKeeper(
+        link = link,
+        visible = foreground.visible,
+        enabled = settings.autoConnectWifi,
+        busy = media.imports.phase.map { it == ImportPhase.Running }.stateIn(scope, SharingStarted.Eagerly, false),
+        permitted = ::mayJoinWifi,
+        alarm = AndroidReleaseAlarm(appContext),
+        scope = scope,
+        log = { diagnostics.log("wifi", it) },
+    )
+
+    private fun mayJoinWifi() = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        appContext.checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
+
     private fun createFakeLink(): CameraLink = FakeCameraLink(
-        connector = FakeCameraConnector(AndroidJpegEncoder),
+        connector = FakeCameraConnector(AndroidJpegEncoder, turnEvery = 20.seconds),
         scope = scope,
         startPaired = false,
     )
@@ -77,6 +106,7 @@ class AppGraph(
         scope = scope,
         connector = realConnector,
         diagnostics = diagnostics,
+        visible = foreground.visible,
     )
 }
 

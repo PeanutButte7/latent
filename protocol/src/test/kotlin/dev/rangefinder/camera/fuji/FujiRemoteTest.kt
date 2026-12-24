@@ -2,9 +2,14 @@ package dev.rangefinder.camera.fuji
 
 import dev.rangefinder.camera.CameraException
 import dev.rangefinder.camera.CameraMode
+import dev.rangefinder.camera.CameraOrientation
 import dev.rangefinder.camera.CameraRemote
 import dev.rangefinder.camera.FocusState
 import dev.rangefinder.camera.SettingId
+import dev.rangefinder.camera.jpegTurned
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -138,14 +143,13 @@ class FujiRemoteTest : FujiCameraTestBase() {
         val remote = camera.openRemote()
         assertNull(remote.lastCapturePreview())
         remote.halfPress()
-        val result = remote.capture()
+        val handle = remote.capture().handle ?: remote.lastCaptureHandle()
         assertNull("focus is let go", server.focusLocked)
         assertFalse(remote.status.value.busy)
         assertArrayEquals(FakeFujiServer.jpeg(3000, 9), remote.lastCapturePreview())
         remote.status.first { it.shotsRemaining == 411 }
         val newest = camera.openGallery().handles().first()
-        // Numbered objects are not named in the event, so the handle is unknown there.
-        assertEquals(if (bluetooth) newest else null, result.handle)
+        assertEquals(newest, handle)
         assertEquals("DSCF0002.JPG", camera.openGallery().info(newest).fileName)
     }
 
@@ -156,6 +160,25 @@ class FujiRemoteTest : FujiCameraTestBase() {
     fun `captures in XApp`() = captures(bluetooth = true)
 
     @Test
+    fun `captures on a camera that numbers its files in XApp`() {
+        server.numbersFiles = true
+        captures(bluetooth = true)
+    }
+
+    @Test
+    fun `a capture the camera accepts but does not take is reported at once`() = test {
+        val remote = connect(bluetooth = true).openRemote()
+        server.failingCaptures = 1
+        val started = TimeSource.Monotonic.markNow()
+        assertThrows<CameraException.Rejected> { remote.capture() }
+        assertTrue("took ${started.elapsedNow()}", started.elapsedNow() < 500.milliseconds)
+        assertFalse(remote.status.value.busy)
+        assertNull(remote.lastCapturePreview())
+        remote.capture()
+        assertArrayEquals(FakeFujiServer.jpeg(3000, 9), remote.lastCapturePreview())
+    }
+
+    @Test
     fun `a capture the camera refuses is reported and the next one works`() = test {
         val remote = connect().openRemote()
         server.focusResult = 3
@@ -163,6 +186,111 @@ class FujiRemoteTest : FujiCameraTestBase() {
         assertFalse(remote.status.value.busy)
         server.focusResult = 2
         remote.capture()
+    }
+
+    @Test
+    fun `a capture returns before the camera has written the photo`() = test {
+        val remote = connect(bluetooth = true).openRemote()
+        // What was measured on an X100V: the preview comes 850 ms after the photo.
+        server.writeTimeMs = 850
+        val started = TimeSource.Monotonic.markNow()
+        remote.capture()
+        assertTrue("took ${started.elapsedNow()}", started.elapsedNow() < 400.milliseconds)
+        assertFalse(remote.status.value.busy)
+        remote.liveView.take(5).toList()
+        remote.set(SettingId.Iso, remote.option(SettingId.Iso, "800"))
+        assertTrue("live view and settings go on: ${started.elapsedNow()}", started.elapsedNow() < 800.milliseconds)
+        assertEquals("not asked for before it is there", 0, server.sent(Op.GET_CAPTURE_PREVIEW))
+    }
+
+    @Test
+    fun `the next photo waits for the preview of the last and no longer`() = test {
+        addPhotos(1)
+        val remote = connect(bluetooth = true).openRemote()
+        server.writeTimeMs = 300
+        val started = TimeSource.Monotonic.markNow()
+        val handles = List(3) { remote.capture().handle ?: remote.lastCaptureHandle() }
+        assertTrue("took ${started.elapsedNow()}", started.elapsedNow() < 1500.milliseconds)
+        assertEquals(server.files.drop(1).map { it.id }, handles.map { it?.value })
+        assertEquals(0, server.clashes)
+        assertArrayEquals(FakeFujiServer.jpeg(3000, 9), remote.lastCapturePreview())
+        assertEquals("each preview is fetched once", 3, server.sent(Op.GET_CAPTURE_PREVIEW))
+    }
+
+    @Test
+    fun `a busy camera is asked again after a photo`() = test {
+        val remote = connect().openRemote()
+        remote.capture()
+        server.busyAnswers = 2
+        remote.capture()
+        assertEquals(2, server.files.size)
+    }
+
+    @Test
+    fun `shutter speed and aperture are read one by one if the camera does not list them`() = test {
+        server.unlisted += listOf(Prop.SHUTTER_SPEED, Prop.F_NUMBER)
+        val remote = connect().openRemote()
+        assertFalse(SettingId.Aperture in remote.settings.value)
+        val settings = remote.settings.first { SettingId.Aperture in it && SettingId.ShutterSpeed in it }
+        assertEquals("f/2.8", settings.getValue(SettingId.Aperture).current?.label)
+        assertTrue("read-only", settings.getValue(SettingId.Aperture).options.isEmpty())
+        server.turnDial(Prop.F_NUMBER, 400)
+        remote.settings.first { it[SettingId.Aperture]?.current?.label == "f/4" }
+    }
+
+    @Test
+    fun `a camera that never sends previews is not asked for ever`() = test {
+        server.ignored += Op.GET_CAPTURE_PREVIEW
+        val remote = connect().openRemote()
+        repeat(4) {
+            remote.capture()
+            assertNull(remote.lastCapturePreview())
+        }
+        assertEquals(2, server.sent(Op.GET_CAPTURE_PREVIEW))
+    }
+
+    @Test
+    fun `the shots remaining will do when events are missing`() = test {
+        server.announcesPreview = false
+        server.announcesFile = false
+        val remote = connect().openRemote()
+        val started = TimeSource.Monotonic.markNow()
+        remote.capture()
+        assertTrue(started.elapsedNow() < 700.milliseconds)
+        assertTrue(timings.any { "shots remaining" in it })
+    }
+
+    @Test
+    fun `a camera that gives no sign at all holds nothing up for long`() = test {
+        server.announcesPreview = false
+        server.announcesFile = false
+        server.countsShots = false
+        val remote = connect().openRemote()
+        val started = TimeSource.Monotonic.markNow()
+        remote.capture()
+        assertTrue("took ${started.elapsedNow()}", started.elapsedNow() < 1500.milliseconds)
+    }
+
+    @Test
+    fun `live view comes back when its connection drops`() = test {
+        val camera = connect()
+        val remote = camera.openRemote()
+        remote.liveView.first()
+        server.dropLiveView()
+        while (trace.count { it.startsWith("live view: connected") } < 2) delay(10)
+        remote.liveView.first()
+        assertNull(camera.disconnected.value)
+    }
+
+    @Test
+    fun `frames that say how the camera is held set the orientation`() = test {
+        val remote = connect().openRemote()
+        remote.liveView.first()
+        assertNull(remote.status.value.orientation)
+        server.frameExif = jpegTurned(8)
+        remote.status.first { it.orientation == CameraOrientation.TurnedLeft }
+        server.frameExif = jpegTurned(1)
+        remote.status.first { it.orientation == CameraOrientation.Landscape }
     }
 
     @Test

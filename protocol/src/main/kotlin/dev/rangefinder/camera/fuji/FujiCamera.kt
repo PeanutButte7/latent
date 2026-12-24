@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.TimeSource
 
 /** A connected camera. Create through [FujiCameraConnector]. */
 internal class FujiCamera(
@@ -78,7 +79,7 @@ internal class FujiCamera(
         if (!info.supportsRemote) throw CameraException.Unsupported("This camera has no remote control")
         remote ?: switch(CameraMode.Remote) {
             modes.enterRemote()
-            FujiRemote(session, streams, modes.dialect, guard(), modes.descriptors).also {
+            FujiRemote(session, streams, catalog::nameNewFile, guard(), modes.descriptors).also {
                 remote = it
                 setMode(CameraMode.Remote)
             }
@@ -96,6 +97,8 @@ internal class FujiCamera(
      */
     private suspend fun <T> switch(target: CameraMode, enter: suspend () -> T): T {
         session.log("mode: ${mode.value} -> $target")
+        val from = mode.value
+        val started = TimeSource.Monotonic.markNow()
         val previous = remote
         stay++
         gallery = null
@@ -105,7 +108,11 @@ internal class FujiCamera(
         return withContext(NonCancellable) {
             previous?.leave()
             modes.leaveRemote()
-            enter()
+            val left = started.elapsedNow()
+            enter().also {
+                val total = started.elapsedNow()
+                session.timing("mode $from -> $target: ${total.inWholeMilliseconds} ms, leaving ${left.inWholeMilliseconds} ms of it")
+            }
         }
     }
 

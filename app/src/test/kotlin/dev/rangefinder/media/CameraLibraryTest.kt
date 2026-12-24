@@ -9,6 +9,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
@@ -38,6 +39,22 @@ class CameraLibraryTest {
         assertEquals(state.items.sortedByDescending { it.id }, state.items)
         runCurrent()
         assertEquals(media.files().map { it.info }, media.snapshots.saved.values.single())
+    }
+
+    @Test
+    fun `a gallery refused once opens without a message, refused twice says so`() = runTest {
+        for ((refusals, message) in listOf(1 to false, 2 to true)) {
+            val media = MediaHarness(this, folder.newFile())
+            media.galleryRefusals = refusals
+            val phases = mutableListOf<LibraryPhase>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                media.library.state.collect { phases += it.phase }
+            }
+            media.library.onScreenResumed()
+            media.link.openWifi()
+            media.library.state.first { it.phase == LibraryPhase.Live }
+            assertEquals(message, LibraryPhase.OpenFailed in phases)
+        }
     }
 
     @Test

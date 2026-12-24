@@ -61,6 +61,7 @@ internal object Op {
 /** Response codes. */
 internal object Rc {
     const val OK = 0x2001
+    const val GENERAL_ERROR = 0x2002
     const val OPERATION_NOT_SUPPORTED = 0x2005
     const val INVALID_OBJECT_HANDLE = 0x2009
     const val ACCESS_DENIED = 0x200F
@@ -72,7 +73,7 @@ internal object Rc {
 
     fun name(code: Int): String = when (code) {
         OK -> "OK"
-        0x2002 -> "GeneralError"
+        GENERAL_ERROR -> "GeneralError"
         0x2003 -> "SessionNotOpen"
         OPERATION_NOT_SUPPORTED -> "OperationNotSupported"
         0x2006 -> "ParameterNotSupported"
@@ -113,6 +114,7 @@ internal object Prop {
     const val DYNAMIC_RANGE = 0xD007
     const val IMAGE_QUALITY = 0xD018
     const val ISO = 0xD02A
+    const val DETECT_IMAGE_ROTATION = 0xD109
     const val FOCUS_POINT = 0xD17C
     const val RELEASE_MODE = 0xD201
     const val AF_STATUS = 0xD209

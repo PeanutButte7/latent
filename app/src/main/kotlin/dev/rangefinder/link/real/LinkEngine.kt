@@ -5,6 +5,7 @@ import dev.rangefinder.camera.CameraConnector
 import dev.rangefinder.camera.CameraException
 import dev.rangefinder.camera.ConnectParams
 import dev.rangefinder.camera.ConnectStatus
+import dev.rangefinder.camera.DisconnectReason
 import dev.rangefinder.link.CameraLink
 import dev.rangefinder.link.DiscoveredCamera
 import dev.rangefinder.link.GeotagState
@@ -16,12 +17,15 @@ import dev.rangefinder.link.ShutterAction
 import dev.rangefinder.link.WifiStep
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -69,6 +73,8 @@ internal class LinkEngine(
     phoneName: String,
     private val log: LinkLog,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Whether somebody is there to benefit from bringing back a Wi-Fi link that was lost. */
+    private val wantsReconnect: () -> Boolean = { false },
 ) : CameraLink {
     private val phoneName = FujiCodec.phoneName(phoneName)
     private val dispatcher = requireNotNull(scope.coroutineContext[ContinuationInterceptor])
@@ -114,7 +120,22 @@ internal class LinkEngine(
     private class WifiLink {
         var lease: WifiLease? = null
         var camera: Camera? = null
+        var upSince = 0L
+
+        /** Brought up by [reconnect] after an earlier one was lost. */
+        var isSecondChance = false
+
+        /** Ends after the link did, and after the attempt to bring it back; gives why that failed. */
+        var watcher: Deferred<LinkException?>? = null
+
+        val isLost get() = camera?.disconnected?.value != null || lease?.lost?.value == true
     }
+
+    /** The attempt to bring a lost link back, while there is one. */
+    private var comeback: Deferred<LinkException?>? = null
+
+    /** Somebody is looking: try the camera now rather than when Android gets round to it. */
+    private val urgent = Channel<Unit>(Channel.CONFLATED)
 
     init {
         log.log(TAG, "Start: ${_state.value}, paired=${_paired.value}")
@@ -237,6 +258,7 @@ internal class LinkEngine(
                 val session = connectForPairing(seen)
                 try {
                     session.handshake(seen.advertisement.token, phoneName, pairing = true)
+                    session.prepareGeotagging()
                     val name = seen.name ?: camera.name
                     val record = PairingRecord(
                         address = session.address,
@@ -306,13 +328,20 @@ internal class LinkEngine(
 
     // ---- Background connection ----
 
+    /** The app has come to the front, so a camera in range should be connected without delay. */
+    fun hurry() {
+        if (session.value == null) urgent.trySend(Unit)
+    }
+
     private suspend fun keepConnected(record: PairingRecord) {
         var failures = 0
         var toldAboutRejection = false
+        var direct = false
         while (true) {
             val startedAt = clock()
+            var held = false
             try {
-                connectionOwner.withLock { holdConnection(record) }
+                connectionOwner.withLock { holdConnection(record, direct) { held = true } }
             } catch (e: BleException) {
                 log.log(TAG, "Connection failed (${e.kind}): ${e.message}")
                 if (e.kind == BleException.Kind.PairingRejected && !toldAboutRejection) {
@@ -322,28 +351,39 @@ internal class LinkEngine(
                 }
             }
             // A connection that lasted was fine; one that keeps dying must not drain the battery.
-            failures = if (clock() - startedAt > STABLE_AFTER.inWholeMilliseconds) 0 else failures + 1
-            delay(RECONNECT_DELAYS[failures.coerceAtMost(RECONNECT_DELAYS.lastIndex)])
+            val lasted = clock() - startedAt > STABLE_AFTER.inWholeMilliseconds
+            failures = if (lasted) 0 else failures + 1
+            // The camera drops Bluetooth for a moment when its Wi-Fi starts or stops, and is right back.
+            val hurried = withTimeoutOrNull(RECONNECT_DELAYS[failures.coerceAtMost(RECONNECT_DELAYS.lastIndex)]) {
+                urgent.receive()
+            } != null
+            direct = held || hurried
         }
     }
 
-    /** Connects, admits the phone and returns when the connection is gone. */
-    private suspend fun holdConnection(record: PairingRecord) {
+    /**
+     * Connects, admits the phone and returns when the connection is gone. [direct] first tries the
+     * quick way, which only works for a camera that is there. [onHeld] is called once connected.
+     */
+    private suspend fun holdConnection(record: PairingRecord, direct: Boolean, onHeld: () -> Unit) {
         val ready = handover
         handover = null
-        val session = ready
-            ?: open(record.address, record.name, whenAvailable = true, WAIT_FOR_CAMERA)
+        val session = ready ?: reach(record, direct)
         try {
+            val connectedAt = clock()
             if (ready == null) {
                 withTimeoutOrNull(HANDSHAKE_TIMEOUT) {
                     session.handshake(record.token, phoneName, pairing = false)
                 } ?: throw BleException(BleException.Kind.Timeout, "Handshake timed out")
             }
+            onHeld()
             update { it.copy(session = session, battery = session.battery.value) }
+            log.log(TAG_TIMING, "bluetooth: handshake ${clock() - connectedAt} ms")
             coroutineScope {
                 launch {
                     session.battery.collect { level -> update { it.copy(battery = level) } }
                 }
+                if (ready == null) launch { session.prepareGeotagging() }
                 session.awaitClosed()
                 log.log(TAG, "Connection closed")
                 coroutineContext.job.cancelChildren()
@@ -351,6 +391,41 @@ internal class LinkEngine(
         } finally {
             session.close()
             update { if (it.session === session) it.copy(session = null, battery = null) else it }
+        }
+    }
+
+    private suspend fun reach(record: PairingRecord, direct: Boolean): FujiSession {
+        var tryDirect = direct
+        while (true) {
+            if (tryDirect) {
+                try {
+                    return open(record.address, record.name, whenAvailable = false, DIRECT_TIMEOUT)
+                } catch (e: BleException) {
+                    if (e.kind == BleException.Kind.Unavailable) throw e
+                    log.log(TAG, "Not there right now: ${e.message}")
+                }
+            }
+            // What was urgent before has just been tried.
+            urgent.tryReceive()
+            openWhenAvailable(record)?.let { return it }
+            tryDirect = true
+        }
+    }
+
+    /** Waits for the camera to turn up, however long that takes; null if it became [urgent]. */
+    private suspend fun openWhenAvailable(record: PairingRecord): FujiSession? = coroutineScope {
+        val opening = async { open(record.address, record.name, whenAvailable = true, WAIT_FOR_CAMERA) }
+        val interrupt = launch {
+            urgent.receive()
+            opening.cancel()
+        }
+        try {
+            opening.await()
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        } finally {
+            interrupt.cancel()
         }
     }
 
@@ -369,7 +444,13 @@ internal class LinkEngine(
     override suspend fun openWifi(): Camera {
         val link = WifiLink()
         try {
-            return onEngine { wifiTurn.withLock { currentCamera() ?: bringUpWifi(link) } }
+            return onEngine {
+                // A lost link may be on its way back. That is this caller's attempt too, and if it
+                // fails there is no point in silently going through the same again.
+                val returning = comeback ?: wifiLink?.takeIf { it.isLost }?.watcher
+                returning?.await()?.let { throw it }
+                wifiTurn.withLock { currentCamera() ?: bringUpWifi(link) }
+            }
         } catch (e: CancellationException) {
             // Cancelled in the instant it succeeded: the caller never got the camera.
             withContext(NonCancellable + dispatcher) { wifiTurn.withLock { takeDown(link) } }
@@ -389,10 +470,7 @@ internal class LinkEngine(
                 wifiAttempt = coroutineContext.job
                 connectWifi(link)
             }
-            wifiLink = link
-            failureTimer?.cancel()
-            update { it.copy(wifi = WifiPhase.Up(camera), failure = null) }
-            watch(link, camera)
+            settle(link, camera)
             return camera
         } catch (e: Throwable) {
             withContext(NonCancellable) { release(link) }
@@ -416,17 +494,39 @@ internal class LinkEngine(
         }
     }
 
+    private fun settle(link: WifiLink, camera: Camera) {
+        link.upSince = clock()
+        wifiLink = link
+        failureTimer?.cancel()
+        update { it.copy(wifi = WifiPhase.Up(camera), failure = null) }
+        watch(link, camera)
+    }
+
     private suspend fun connectWifi(link: WifiLink): Camera = coroutineScope {
+        val started = clock()
         val session = awaitSession()
+        val found = clock()
         failureTimer?.cancel()
         update { it.copy(failure = null, wifi = WifiPhase.Starting(WifiStep.AskingCamera)) }
         val accessPoint = withTimeoutOrNull(ASK_TIMEOUT) { session.startAccessPoint() }
             ?: throw LinkException(LinkError.Timeout)
 
         showStep(WifiStep.JoiningNetwork)
+        val asked = clock()
         val lease = wifi.join(accessPoint)
         link.lease = lease
+        val joined = clock()
+        connectCamera(link, lease).also {
+            val now = clock()
+            log.log(
+                TAG_TIMING,
+                "wifi: up after ${now - started} ms: waiting for bluetooth ${found - started}, camera ${asked - found}, " +
+                    "joining ${joined - asked}, connecting ${now - joined}",
+            )
+        }
+    }
 
+    private suspend fun connectCamera(link: WifiLink, lease: WifiLease): Camera = coroutineScope {
         val networkLoss = launch {
             lease.lost.first { it }
             log.log(TAG_WIFI, "Network lost while connecting")
@@ -436,6 +536,7 @@ internal class LinkEngine(
             connector.connect(
                 sockets = lease.sockets,
                 params = ConnectParams(
+                    host = lease.host,
                     clientName = phoneName,
                     clientGuid = store.clientGuid(),
                     viaBluetoothHandover = true,
@@ -471,12 +572,86 @@ internal class LinkEngine(
     private fun watch(link: WifiLink, camera: Camera) {
         // Read now: by the time the coroutine runs the link may have been released.
         val networkLost = link.lease?.lost ?: return
-        scope.launch {
+        link.watcher = scope.async {
             combine(camera.disconnected, networkLost, ::Pair).first { (reason, lost) ->
                 if (reason != null || lost) log.log(TAG_WIFI, "Wi-Fi ended: $reason, network lost=$lost")
                 reason != null || lost
             }
-            wifiTurn.withLock { takeDown(link) }
+            wifiTurn.withLock {
+                if (wifiLink !== link) return@withLock null
+                val meant = camera.disconnected.value == DisconnectReason.ClosedByApp
+                // One that breaks again at once would only go on doing so.
+                val futile = link.isSecondChance && clock() - link.upSince < STABLE_AFTER.inWholeMilliseconds
+                if (!meant && !futile && wantsReconnect()) {
+                    comeback = link.watcher
+                    try {
+                        reconnect(link, camera)
+                    } finally {
+                        comeback = null
+                    }
+                } else {
+                    takeDown(link)
+                    null
+                }
+            }
+        }
+    }
+
+    /**
+     * Brings a lost link back, once, going straight from [LinkState.Wifi] to the steps of connecting.
+     * Callers of [openWifi] wait for it like for any other attempt, and [closeWifi] ends it.
+     * Returns why it failed, or null if it did not.
+     */
+    private suspend fun reconnect(lost: WifiLink, camera: Camera): LinkException? {
+        val lease = lost.lease
+        val reusable = lease != null && !lease.lost.value && camera.disconnected.value is DisconnectReason.Failed
+        log.log(TAG_WIFI, "Reconnecting, ${if (reusable) "still on the camera's network" else "from the start"}")
+        wifiLink = null
+        lost.camera = null
+        lost.lease = null
+        // Without Bluetooth the next step is to find the camera, and the state should say so.
+        val next = when {
+            reusable -> WifiPhase.Starting(WifiStep.Configuring)
+            session.value != null -> WifiPhase.Starting(WifiStep.AskingCamera)
+            else -> null
+        }
+        update { it.copy(wifi = next) }
+        // Saying goodbye to a camera that is not listening takes time nobody has.
+        scope.launch { camera.closeQuietly() }
+
+        val link = WifiLink().apply { isSecondChance = true }
+        if (reusable) {
+            link.lease = lease
+            val again = try {
+                coroutineScope {
+                    wifiAttempt = coroutineContext.job
+                    withTimeoutOrNull(REUSE_TIMEOUT) { connectCamera(link, lease) }
+                }
+            } catch (e: CancellationException) {
+                release(link)
+                update { it.copy(wifi = null) }
+                // From closeWifi() or forget(); nobody else is waiting for this.
+                return LinkException(LinkError.Unknown, e)
+            } catch (e: Exception) {
+                log.log(TAG_WIFI, "Not on this network: ${e.message}")
+                null
+            } finally {
+                wifiAttempt = null
+            }
+            if (again != null) {
+                settle(link, again)
+                return null
+            }
+            release(link)
+        } else {
+            lease?.release()
+        }
+        try {
+            bringUpWifi(link)
+            return null
+        } catch (e: LinkException) {
+            log.log(TAG_WIFI, "Reconnecting failed: ${e.error}")
+            return e
         }
     }
 
@@ -498,17 +673,22 @@ internal class LinkEngine(
     }
 
     private suspend fun release(link: WifiLink) {
-        link.camera?.let { camera ->
-            try {
-                withTimeoutOrNull(CLOSE_TIMEOUT) { camera.close() }
-                    ?: log.log(TAG_WIFI, "Closing the session timed out")
-            } catch (e: Exception) {
-                log.log(TAG_WIFI, "Closing the session failed: ${e.message}")
-            }
-        }
-        link.lease?.release()
+        val lease = link.lease
+        // On a network that is gone nobody hears the goodbye, but Android may still hold on to it.
+        if (lease?.lost?.value == true) lease.release()
+        link.camera?.closeQuietly()
+        lease?.release()
         link.camera = null
         link.lease = null
+    }
+
+    private suspend fun Camera.closeQuietly() {
+        try {
+            withTimeoutOrNull(CLOSE_TIMEOUT) { close() } ?: log.log(TAG_WIFI, "Closing the session timed out")
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            log.log(TAG_WIFI, "Closing the session failed: ${e.message}")
+        }
     }
 
     // ---- Geotagging ----
@@ -561,6 +741,7 @@ internal class LinkEngine(
         const val TAG = "ble"
         const val TAG_WIFI = "wifi"
         const val TAG_GEO = "geo"
+        const val TAG_TIMING = "timing"
 
         const val CONNECT_ATTEMPTS = 3
         val FAILURE_SHOWN = 3.seconds
@@ -573,7 +754,13 @@ internal class LinkEngine(
         val WAIT_FOR_CAMERA = 15.minutes
         val HANDSHAKE_TIMEOUT = 90.seconds
         val STABLE_AFTER = 30.seconds
-        val RECONNECT_DELAYS = listOf(1, 2, 5, 15, 30, 60).map { it.seconds }
+        val RECONNECT_DELAYS = listOf(0.3, 1.0, 2.0, 5.0, 15.0, 30.0, 60.0).map { it.seconds }
+
+        /** How long a camera that is there may take to answer. */
+        val DIRECT_TIMEOUT = 8.seconds
+
+        /** For a new session on a network that is still up. */
+        val REUSE_TIMEOUT = 6.seconds
 
         val SESSION_WAIT = 15.seconds
         val ASK_TIMEOUT = 30.seconds
