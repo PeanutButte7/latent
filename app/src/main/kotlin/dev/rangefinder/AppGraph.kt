@@ -12,6 +12,7 @@ import dev.rangefinder.link.fake.FakeCameraLink
 import dev.rangefinder.link.real.RealCameraLink
 import dev.rangefinder.media.MediaGraph
 import dev.rangefinder.settings.AppSettings
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -55,7 +56,12 @@ class AppGraph(
     }
 
     /** Blocks briefly: the start screen depends on which link there is. */
-    private fun readDemoMode(): Boolean = runBlocking { settings.demoMode.first() }
+    private fun readDemoMode(): Boolean {
+        // Debug builds only: `adb shell run-as dev.rangefinder touch files/demo` forces the demo
+        // camera, so the app can be driven on an emulator that has no Bluetooth.
+        if (BuildConfig.DEBUG && File(appContext.filesDir, "demo").exists()) return true
+        return runBlocking { settings.demoMode.first() }
+    }
 
     /** Photos on the camera and on the phone, and importing from one to the other. */
     val media = MediaGraph(appContext, link, settings, diagnostics, scope)
