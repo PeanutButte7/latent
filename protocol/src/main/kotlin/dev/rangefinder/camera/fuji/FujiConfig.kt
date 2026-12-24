@@ -28,18 +28,40 @@ internal data class FujiConfig(
     /** Silence after which we assume the camera is showing its OK prompt. */
     val confirmationHint: Duration = 1.seconds,
 
-    /** Fuji bodies need at least 50 ms between the handshake and OpenSession. */
-    val openSessionPause: Duration = 250.milliseconds,
-    val accessPoll: Duration = 200.milliseconds,
+    /** Pause between attempts at the command port, which refuses at once until it is open. */
+    val socketRetryPause: Duration = 250.milliseconds,
+
+    /** Fuji bodies need at least 50 ms between the handshake and OpenSession. This is twice that. */
+    val openSessionPause: Duration = 100.milliseconds,
+    val accessPoll: Duration = 100.milliseconds,
     val galleryPoll: Duration = 1.seconds,
     val remotePoll: Duration = 250.milliseconds,
+    /** For values the camera does not list among its changes. */
+    val unlistedPoll: Duration = 1.seconds,
+    val unlistedTimeout: Duration = 1.seconds,
     val focusPoll: Duration = 100.milliseconds,
     val focusTimeout: Duration = 4.seconds,
 
-    /** How long to wait for a sign that a capture finished, on top of exposure and self-timer. */
-    val captureTimeout: Duration = 8.seconds,
+    /**
+     * How long to look for a sign that a photo was taken, on top of exposure and self-timer. The X100V
+     * lowers its shots remaining within 100 ms of accepting the capture.
+     */
+    val captureTimeout: Duration = 1.seconds,
+
+    /** How long the next photo waits for the preview of the last, on top of its exposure. An X100V takes 850 ms. */
+    val nextCaptureWait: Duration = 1500.milliseconds,
+
+    /** How long to keep asking for a photo while the camera is busy with the one before. */
+    val captureBusyWindow: Duration = 3.seconds,
+
+    /** How long the camera gets to announce a preview or name a file after a photo. */
+    val captureDetailsTimeout: Duration = 3.seconds,
+
     /** How long to keep trying the event and live-view ports, which open a moment after remote mode. */
     val streamConnectWindow: Duration = 3.seconds,
     val streamRetryPause: Duration = 100.milliseconds,
     val closeTimeout: Duration = 3.seconds,
+
+    /** Anything slower than this gets a timing line of its own. */
+    val slow: Duration = 500.milliseconds,
 )

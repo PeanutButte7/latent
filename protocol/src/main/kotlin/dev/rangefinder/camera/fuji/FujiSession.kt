@@ -24,6 +24,7 @@ import java.net.SocketException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration
+import kotlin.time.TimeSource
 
 /**
  * An open command connection: operations, properties and the event list.
@@ -35,6 +36,7 @@ internal class FujiSession(
     private val connection: PtpConnection,
     val config: FujiConfig,
     val log: (String) -> Unit,
+    val timing: (String) -> Unit = {},
 ) {
     private val mutex = Mutex()
 
@@ -55,6 +57,10 @@ internal class FujiSession(
     var onEnd: () -> Unit = {}
 
     private var lastBatch: List<PropChange>? = null
+
+    /** Properties that are read regularly. */
+    val polled: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+    private val lastReads = HashMap<Int, String>()
 
     private val sockets = CopyOnWriteArrayList<Socket>()
 
@@ -102,6 +108,14 @@ internal class FujiSession(
         ensureOpen()
         currentCoroutineContext().ensureActive()
         val list = params.toList()
+        if (isPoll(op, list)) {
+            // One ignored poll is no reason to give up a session that took this long to set up.
+            val reply = sendOnce(op, list, data, idle, abortable, onBytes)
+                ?: sendOnce(op, list, data, config.optionalReplyTimeout, abortable, onBytes)
+                ?: throw fatal(IOException("The camera stopped answering"))
+            currentCoroutineContext().ensureActive()
+            return reply
+        }
         val reply = sendOnce(op, list, data, idle, abortable, onBytes)
             // Newer bodies silently ignore an operation now and then. Reading the event list both
             // tells whether the camera is still there and gets it to listen again.
@@ -150,13 +164,13 @@ internal class FujiSession(
             }
         }
         val description = describe(op, params, data)
-        val isPoll = op == Op.GET_PROP && params.first() == Prop.EVENTS
+        val isPoll = isPoll(op, params)
+        val started = TimeSource.Monotonic.markNow()
         val reply = withContext(Dispatchers.IO + NonCancellable) {
             try {
                 connection.transact(op, params, data, idle, { abortable && !job.isActive }, guarded)
             } catch (e: NoReply) {
                 log("$description -> no reply")
-                if (isPoll) throw fatal(IOException("The camera stopped answering", e))
                 null
             } catch (e: ReadAborted) {
                 end(DisconnectReason.ClosedByApp)
@@ -169,14 +183,24 @@ internal class FujiSession(
                 throw fatal(e)
             }
         }
+        val took = started.elapsedNow()
+        // File transfers take as long as the files are big.
+        if (took > config.slow && op != Op.GET_PARTIAL_OBJECT) {
+            timing("slow: $description took ${took.inWholeMilliseconds} ms${if (reply == null) ", no reply" else ""}")
+        }
         job.ensureActive()
         // Event polls are logged by pollEvents, and only when they bring something new.
         if (reply != null && (!isPoll || reply.code != Rc.OK)) {
-            log("$description -> ${Rc.name(reply.code)}${describeReply(op, reply)}")
+            val line = "$description -> ${Rc.name(reply.code)}${describeReply(op, reply)}"
+            // Nor are values that are read over and over worth more than a line per change.
+            val repeated = op == Op.GET_PROP && lastReads.put(params.first(), line) == line && params.first() in polled
+            if (!repeated) log(line)
         }
         callbackFailure?.let { throw it }
         return reply
     }
+
+    private fun isPoll(op: Int, params: List<Int>) = op == Op.GET_PROP && params.first() == Prop.EVENTS
 
     private fun describe(op: Int, params: List<Int>, data: ByteArray?): String {
         val isProperty = op == Op.GET_PROP || op == Op.SET_PROP
@@ -235,12 +259,12 @@ internal class FujiSession(
 
     // ---- Properties -----------------------------------------------------------------------------
 
-    suspend fun getProp(code: Int): ByteArray = request(Op.GET_PROP, code).data
+    suspend fun getProp(code: Int, idle: Duration = config.replyTimeout): ByteArray = request(Op.GET_PROP, code, idle = idle).data
 
     /** An integer property, or null when the camera does not have it. */
-    suspend fun getInt(code: Int): Long? = try {
+    suspend fun getInt(code: Int, idle: Duration = config.replyTimeout): Long? = try {
         // Bodies answer OK with no data for properties they do not know.
-        getProp(code).let { if (it.size in setOf(1, 2, 4)) LeReader(it).unsigned(it.size) else null }
+        getProp(code, idle).let { if (it.size in setOf(1, 2, 4)) LeReader(it).unsigned(it.size) else null }
     } catch (_: CameraException.Rejected) {
         null
     } catch (_: CameraException.Unsupported) {

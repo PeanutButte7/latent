@@ -7,6 +7,7 @@ import dev.rangefinder.camera.SocketProvider
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
@@ -17,6 +18,7 @@ import kotlin.time.TimeSource
  * @param dispatcher runs rendering, encoding and callbacks. Tests pass a test dispatcher.
  * @param timeSource measures work already done, so that it counts towards the simulated latency.
  * @param focusFailureRate 0..1, how often autofocus gives up.
+ * @param turnEvery how often the imaginary photographer turns the camera while live view runs; null for never.
  */
 class FakeCameraConnector(
     private val encoder: JpegEncoder,
@@ -25,6 +27,7 @@ class FakeCameraConnector(
     private val focusFailureRate: Float = 0.08f,
     itemCount: Int = 240,
     clock: () -> Long = System::currentTimeMillis,
+    private val turnEvery: Duration? = null,
 ) : CameraConnector {
     private val card by lazy { FakeCard(itemCount, clock) }
 
@@ -41,7 +44,7 @@ class FakeCameraConnector(
         delay(700.milliseconds)
         onStatus(ConnectStatus.ConfiguringSession)
         delay(400.milliseconds)
-        val camera = FakeCamera(card, encoder, dispatcher, timeSource, focusFailureRate)
+        val camera = FakeCamera(card, encoder, dispatcher, timeSource, focusFailureRate, turnEvery)
         onStatus(ConnectStatus.Ready)
         return camera
     }

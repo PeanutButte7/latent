@@ -36,14 +36,49 @@ class FakeFujiServer(
 
     /** Operation -> response code to refuse it with. */
     val refusals = ConcurrentHashMap<Int, Int>()
+    /** Properties missing from the events and descriptors. */
+    val unlisted: MutableSet<Int> = ConcurrentHashMap.newKeySet()
     val propRefusals = ConcurrentHashMap<Int, Int>()
 
     /** Operations that are swallowed without any answer. */
     val ignored: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+
+    /** Operation -> how many more times to swallow it. */
+    val ignoredOnce = ConcurrentHashMap<Int, Int>()
+
+    /** Which events a capture sends; see [capture]. */
+    var announcesPreview = true
+    var announcesFile = true
+
+    /** Whether a capture lowers the shots remaining. */
+    var countsShots = true
+
+    /** How long after a capture its events come. */
+    var writeTimeMs = 0L
+
+    /** Captures still to be answered with "busy". */
+    var busyAnswers = 0
+
+    /** Captures that are accepted but fail, as an X100V does when it finds no focus. */
+    var failingCaptures = 0
+
+    /** Photos taken while the preview of the one before was still waiting, which no client should try. */
+    var clashes = 0
+        private set
+
+    /** In XApp, list files as 1..n with the newest first, as an X100V does, rather than by handle. */
+    var numbersFiles = false
+
+    /** How long the preview of a capture takes to send. */
+    var previewDelayMs = 0L
+
+    /** Put before the image data of live-view frames; see `jpegTurned`. */
+    @Volatile
+    var frameExif = ByteArray(0)
+
     var clientStateDelayMs = 0L
     var focusResult = 2
     var chunkDelayMs = 0L
-    var xappEventHandles = true
     var oldestFirst = false
 
     var clientState = 0
@@ -70,7 +105,14 @@ class FakeFujiServer(
     private var lastInfo = 0
     private var openCaptureId = 0
     private var movieId = 0
+    @Volatile
     private var previewReady = false
+
+    @Volatile
+    private var writing = false
+
+    @Volatile
+    private var liveViewSocket: Socket? = null
 
     @Volatile
     private var closed = false
@@ -98,6 +140,7 @@ class FakeFujiServer(
         prop(Prop.EXPOSURE_MODE, 2, 3)
         prop(Prop.FOCUS_POINT, 4, 0x03020705)
         prop(Prop.AF_STATUS, 2, 0)
+        prop(Prop.DEVICE_ERROR, 2, 0)
         thread(isDaemon = true, name = "fake-fuji") { acceptCommands() }
     }
 
@@ -128,6 +171,8 @@ class FakeFujiServer(
             // Already gone.
         }
     }
+
+    fun dropLiveView() = liveViewSocket!!.close()
 
     fun sent(op: Int) = operations.count { it.startsWith(hex(op)) }
 
@@ -192,6 +237,11 @@ class FakeFujiServer(
             operations += "${hex(command.code)} ${params.joinToString(",") { hex(it) }}" +
                 data?.let { " = ${hex(LeReader(it).unsigned(it.size))}/${it.size}" }.orEmpty()
             if (command.code in ignored) continue
+            val swallow = ignoredOnce[command.code] ?: 0
+            if (swallow > 0) {
+                ignoredOnce[command.code] = swallow - 1
+                continue
+            }
             val refusal = refusals[command.code]
             val answer = (if (refusal != null) Answer(refusal) else handle(command.code, params, data, command.transaction)) ?: continue
             val output = socket.getOutputStream()
@@ -238,7 +288,10 @@ class FakeFujiServer(
                 Answer()
             }
             Op.INITIATE_CAPTURE -> capture()
-            Op.GET_CAPTURE_PREVIEW -> if (previewReady) Answer(data = jpeg(3000, 9)).also { previewReady = false } else Answer(0x2002)
+            Op.GET_CAPTURE_PREVIEW -> {
+                Thread.sleep(previewDelayMs)
+                if (previewReady) Answer(data = jpeg(3000, 9)).also { previewReady = false } else Answer()
+            }
             Op.START_MOVIE -> Answer().also { recording = true; movieId = id }
             Op.STOP_MOVIE -> if (params == listOf(movieId)) Answer().also { recording = false } else Answer(0x201D)
             Op.STEP_F_NUMBER -> {
@@ -273,7 +326,8 @@ class FakeFujiServer(
             listOf(
                 Prop.SHOTS_REMAINING, Prop.BATTERY, Prop.ISO, Prop.SHUTTER_SPEED, Prop.F_NUMBER, Prop.EXPOSURE_BIAS,
                 Prop.WHITE_BALANCE, Prop.FILM_SIMULATION, Prop.FOCUS_MODE, Prop.EXPOSURE_MODE, Prop.FOCUS_POINT, Prop.AF_STATUS,
-            ).associateWith(::value)
+                Prop.DEVICE_ERROR,
+            ).filter { it !in unlisted }.associateWith(::value).also { turnDial(Prop.DEVICE_ERROR, 0) }
         } else {
             emptyMap()
         }
@@ -286,7 +340,7 @@ class FakeFujiServer(
     private fun getProp(code: Int): Answer = when (code) {
         Prop.REMOTE_VERSION -> remoteVersion?.let { Answer(data = LeWriter().unsigned(it, 4).toByteArray()) } ?: Answer(data = ByteArray(0))
         Prop.FILTERED_COUNT -> Answer(data = LeWriter().i32(files.size).toByteArray())
-        Prop.FILTERED_HANDLES -> Answer(data = LeWriter().i32(files.size).apply { files.reversed().forEach { i32(it.id) } }.toByteArray())
+        Prop.FILTERED_HANDLES -> Answer(data = LeWriter().i32(files.size).apply { files.reversed().forEachIndexed { i, it -> i32(if (numbersFiles) i + 1 else it.id) } }.toByteArray())
         else -> props[code]?.let { (size, value) -> Answer(data = LeWriter().unsigned(value, size).toByteArray()) } ?: Answer(0x200A)
     }
 
@@ -320,10 +374,10 @@ class FakeFujiServer(
             u8(2).u16(values.size)
             values.forEach { unsigned(it, size) }
         }
-        val entries = listOf(
+        val entries = listOfNotNull(
             list(Prop.ISO, 6, *isos.toLongArray()),
             // In shutter priority the ring no longer decides the aperture.
-            list(Prop.F_NUMBER, 4, *(if (value(Prop.EXPOSURE_MODE) == 4L) longArrayOf() else apertures.toLongArray())),
+            if (Prop.F_NUMBER in unlisted) null else list(Prop.F_NUMBER, 4, *(if (value(Prop.EXPOSURE_MODE) == 4L) longArrayOf() else apertures.toLongArray())),
             list(Prop.EXPOSURE_BIAS, 3, 0),
             list(Prop.WHITE_BALANCE, 4, 2, 4, 0x8006, 0x8007),
             list(Prop.FILM_SIMULATION, 4, 1, 2, 3, 11, 6, 7),
@@ -338,7 +392,7 @@ class FakeFujiServer(
     // ---- Files ----------------------------------------------------------------------------------
 
     private fun file(wire: Int): File? = when {
-        xapp -> files.find { it.id == wire }
+        xapp && !numbersFiles -> files.find { it.id == wire }
         oldestFirst -> files.getOrNull(wire - 1)
         else -> files.getOrNull(files.size - wire)
     }
@@ -364,19 +418,35 @@ class FakeFujiServer(
 
     // ---- Remote ---------------------------------------------------------------------------------
 
+    /** As an X100V does it: accept, count the shot, name the file, and offer the preview last. */
     private fun capture(): Answer {
+        if (busyAnswers-- > 0) return Answer(Rc.DEVICE_BUSY)
         if (focusLocked == null && focusResult == 3) return Answer(0x2002)
+        if (failingCaptures-- > 0) {
+            turnDial(Prop.DEVICE_ERROR, 4)
+            return Answer()
+        }
+        if (previewReady || writing) clashes++
         val file = addFile("DSCF%04d.JPG".format(files.size + 1), 20_000)
-        turnDial(Prop.SHOTS_REMAINING, value(Prop.SHOTS_REMAINING) - 1)
-        previewReady = true
-        event(Ev.FUJI_PREVIEW_AVAILABLE, 0)
-        event(Ev.OBJECT_ADDED, if (xapp && xappEventHandles) file.id else 0)
+        if (countsShots) turnDial(Prop.SHOTS_REMAINING, value(Prop.SHOTS_REMAINING) - 1)
+        writing = true
+        fun finish() {
+            if (announcesFile) event(Ev.FUJI_OBJECT_ADDED, if (xapp && !numbersFiles) file.id else 0x149)
+            previewReady = true
+            writing = false
+            if (announcesPreview) event(Ev.FUJI_PREVIEW_AVAILABLE, 0x14B, 0x14B, 3000, 0)
+        }
+        if (writeTimeMs == 0L) finish() else thread(isDaemon = true) { Thread.sleep(writeTimeMs); finish() }
         return Answer()
     }
 
-    private fun event(code: Int, param: Int) {
-        eventSocket?.getOutputStream()
-            ?.write(PtpContainer(PtpContainer.EVENT, code, 0, LeWriter().i32(param).toByteArray()).encode())
+    private fun event(code: Int, vararg params: Int) {
+        try {
+            eventSocket?.getOutputStream()
+                ?.write(PtpContainer(PtpContainer.EVENT, code, 0, LeWriter().apply { params.forEach { i32(it) } }.toByteArray()).encode())
+        } catch (_: IOException) {
+            // The client has gone.
+        }
     }
 
     private fun openSidePorts() {
@@ -386,14 +456,21 @@ class FakeFujiServer(
             val video = ServerSocket(liveViewPort, 1, InetAddress.getLoopbackAddress()).also { sockets += it }
             try {
                 eventSocket = events.accept().also { sockets += it }
-                val socket = video.accept().also { sockets += it }
                 var frame = 0
                 while (!closed) {
-                    Thread.sleep(20)
-                    if (!remoteOpen) continue
-                    val jpeg = jpeg(2000, frame)
-                    val packet = LeWriter().i32(18 + jpeg.size).i32(0).i32(frame++).i32(0).u16(0).bytes(jpeg).toByteArray()
-                    socket.getOutputStream().write(packet)
+                    val socket = video.accept().also { sockets += it }
+                    liveViewSocket = socket
+                    try {
+                        while (!closed) {
+                            Thread.sleep(20)
+                            if (!remoteOpen) continue
+                            val jpeg = frameExif + jpeg(2000 - frameExif.size, frame)
+                            val packet = LeWriter().i32(18 + jpeg.size).i32(0).i32(frame++).i32(0).u16(0).bytes(jpeg).toByteArray()
+                            socket.getOutputStream().write(packet)
+                        }
+                    } catch (_: IOException) {
+                        // Dropped; the client may come back.
+                    }
                 }
             } catch (_: IOException) {
                 // Closed.

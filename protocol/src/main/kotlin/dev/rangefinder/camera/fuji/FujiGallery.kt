@@ -21,6 +21,7 @@ import java.time.DateTimeException
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicInteger
 
 /** One stay in gallery mode. The files themselves are in [FujiCatalog], which outlives it. */
 internal class FujiGallery(private val catalog: FujiCatalog, private val guard: ModeGuard) : CameraGallery {
@@ -47,18 +48,27 @@ internal interface ModeGuard {
 /**
  * The files on the card. All functions need the session's lock and the camera in gallery mode.
  *
- * In the legacy dialect the camera numbers files by position, with 1 the newest, so every number
- * shifts when a photo is taken. A [MediaHandle] there counts from the oldest file instead, which
- * keeps it stable while files are added. In XApp the camera's own handles are used unchanged.
+ * In the legacy dialect, and on an X100V also in XApp, the camera numbers files by position, with 1
+ * the newest, so every number shifts when a photo is taken. A [MediaHandle] there counts from the
+ * oldest file instead, which keeps it stable while files are added. If XApp lists handles of the
+ * camera's own, those are used unchanged.
  */
 internal class FujiCatalog(private val session: FujiSession, private val dialect: Dialect) {
     private val log = session.log
     private val xapp get() = dialect == Dialect.XApp
 
-    /** Files in the order the camera lists them. For legacy only the size matters. */
+    /** Files in the order the camera lists them. When they are [numbered] only the size matters. */
+    @Volatile
     private var wireIds: List<Int> = emptyList()
     private var count = -1L
     private var newestFirst: Boolean? = null
+
+    /** The camera's ids are positions in its list, not names. */
+    @Volatile
+    private var numbered = !xapp
+
+    /** Files announced since the card was last listed. */
+    private val announced = AtomicInteger()
 
     private val infos = HashMap<MediaHandle, MediaInfo>()
     private val sizes = HashMap<MediaHandle, Long>()
@@ -84,13 +94,16 @@ internal class FujiCatalog(private val session: FujiSession, private val dialect
         if (reported == count) return
         val before = wireIds
         val ids = (if (xapp) readHandles() else null) ?: (1..reported.toInt().coerceIn(0, MAX_OBJECTS)).toList()
+        val wasNumbered = numbered
         count = reported
         wireIds = ids
-        val fresh = if (xapp) ids - before.toSet() else (before.size + 1..ids.size).toList()
-        val gone = if (xapp) !ids.containsAll(before) else ids.size < before.size
+        numbered = !xapp || ids == (1..ids.size).toList()
+        announced.set(0)
+        val fresh = if (numbered) (before.size + 1..ids.size).toList() else ids - before.toSet()
+        val gone = numbered != wasNumbered || if (numbered) ids.size < before.size else !ids.containsAll(before)
         log("card: ${ids.size} files, ${fresh.size} new")
         if (gone) {
-            // Deleted on the camera. Legacy positions no longer say which file is which.
+            // Deleted on the camera. Positions no longer say which file is which.
             infos.clear()
             sizes.clear()
         }
@@ -112,11 +125,11 @@ internal class FujiCatalog(private val session: FujiSession, private val dialect
 
     suspend fun handles(): List<MediaHandle> {
         sync()
-        val inCameraOrder = if (xapp) wireIds.map(::MediaHandle) else wireIds.asReversed().map(::MediaHandle)
-        // For legacy the ordinals above already assume newest first; a camera that counts the other
+        val inCameraOrder = (if (numbered) wireIds.asReversed() else wireIds).map(::MediaHandle)
+        // For numbered files the ordinals above already assume newest first; a camera that counts the other
         // way round only changes which file each ordinal stands for, see [wireId].
         val newestFirst = isNewestFirst()
-        return if (xapp && !newestFirst) inCameraOrder.asReversed() else inCameraOrder
+        return if (!numbered && !newestFirst) inCameraOrder.asReversed() else inCameraOrder
     }
 
     /**
@@ -131,13 +144,34 @@ internal class FujiCatalog(private val session: FujiSession, private val dialect
         if (first == null || last == null) return true
         val order = compareValuesBy(first, last, { it.dateCreated }, { it.fileName })
         log("card order: first ${first.fileName} ${first.dateCreated}, last ${last.fileName} ${last.dateCreated}")
-        return (order >= 0).also { newestFirst = it }
+        val newestFirst = order >= 0
+        this.newestFirst = newestFirst
+        // These cost a round trip each, so do not read them again for the grid.
+        remember(handleAt(0, newestFirst), first)
+        remember(handleAt(wireIds.lastIndex, newestFirst), last)
+        return newestFirst
+    }
+
+    private fun handleAt(index: Int, newestFirst: Boolean) =
+        MediaHandle(if (numbered && newestFirst) wireIds.size - index else wireIds[index])
+
+    /**
+     * The handle a file will have once the card is listed again, from the event that announces it.
+     *
+     * UNVERIFIED: for numbered files the event carries some other id (149 on a card of 1631), so the
+     * new file is taken to be the next in line. If "Open last photo" shows the wrong one, this is why.
+     */
+    fun nameNewFile(event: CameraEvent): MediaHandle? = when {
+        !numbered -> event.params.firstOrNull()?.takeIf { it != 0 }?.let(::MediaHandle)
+        // An empty card does not show which kind of camera this is.
+        wireIds.isEmpty() -> null
+        else -> MediaHandle(wireIds.size + announced.incrementAndGet())
     }
 
     private suspend fun wireId(handle: MediaHandle): Int {
-        val known = if (xapp) handle.value in wireIds else handle.value in 1..wireIds.size
+        val known = if (numbered) handle.value in 1..wireIds.size else handle.value in wireIds
         if (!known) throw CameraException.Rejected(Rc.INVALID_OBJECT_HANDLE, "No such file on the card")
-        return if (xapp || !isNewestFirst()) handle.value else wireIds.size - handle.value + 1
+        return if (!numbered || !isNewestFirst()) handle.value else wireIds.size - handle.value + 1
     }
 
     // ---- Info and thumbnails --------------------------------------------------------------------

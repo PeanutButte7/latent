@@ -112,6 +112,17 @@ class FujiLifecycleTest : FujiCameraTestBase() {
     }
 
     @Test
+    fun `one unanswered request does not end the session`() = test {
+        addPhotos(1)
+        val camera = connect()
+        val gallery = camera.openGallery()
+        server.ignoredOnce[Op.GET_PROP] = 1
+        while (server.ignoredOnce[Op.GET_PROP] != 0) delay(10)
+        assertEquals(1, gallery.handles().size)
+        assertNull(camera.disconnected.value)
+    }
+
+    @Test
     fun `losing the connection interrupts a capture`() = test {
         val camera = connect()
         val remote = camera.openRemote()
