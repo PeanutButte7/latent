@@ -7,6 +7,8 @@ import dev.rangefinder.camera.CameraOrientation.TurnedLeft
 import dev.rangefinder.camera.CameraOrientation.TurnedRight
 import dev.rangefinder.settings.LiveViewTurn
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.cos
 import kotlin.math.sin
@@ -59,12 +61,39 @@ class ViewTurnTest {
     }
 
     @Test
-    fun `the button goes round, with automatic only if the camera says how it is held`() {
-        fun round(automatic: Boolean) = generateSequence(LiveViewTurn.Landscape) { it.next(automatic) }.take(5).toList()
-        val portraits = listOf(LiveViewTurn.Landscape, LiveViewTurn.TurnedLeft, LiveViewTurn.TurnedRight)
-        assertEquals(portraits + LiveViewTurn.Auto + LiveViewTurn.Landscape, round(automatic = true))
-        // Here automatic is shown as landscape.
-        assertEquals(portraits + LiveViewTurn.Auto + LiveViewTurn.TurnedLeft, round(automatic = false))
+    fun `the button goes from automatic through the fixed choices and back`() {
+        assertEquals(
+            listOf(
+                LiveViewTurn.Auto, LiveViewTurn.Landscape, LiveViewTurn.TurnedLeft, LiveViewTurn.TurnedRight, LiveViewTurn.Auto,
+            ),
+            generateSequence(LiveViewTurn.Auto) { it.next() }.take(5).toList(),
+        )
+    }
+
+    @Test
+    fun `the frame starts turning from where it was`() {
+        val turn = FrameTurn(Landscape)
+        assertEquals(0f to 1f, turn.at(1f, 1080f))
+        assertFalse(turn.turnTo(Landscape))
+
+        // Landscape is 1080 wide, portrait 1350 high; on screen nothing has moved yet.
+        assertTrue(turn.turnTo(TurnedLeft))
+        assertEquals(90f to 0.8f, turn.at(0f, 1350f))
+        assertEquals(45f to 0.9f, turn.at(0.5f, 1350f))
+
+        // Turned on halfway, it goes on from there. The other portrait is half a turn away.
+        assertTrue(turn.turnTo(TurnedRight))
+        val (degrees, scale) = turn.at(0f, 1350f)
+        assertEquals(-135f, degrees, 0f)
+        assertEquals(0.9f, scale, 1e-6f)
+        val (atRest, full) = turn.at(1f, 1350f)
+        assertEquals(0f, atRest, 1e-6f)
+        assertEquals(1f, full, 0f)
+    }
+
+    @Test
+    fun `a frame that has not been drawn does not move`() {
+        assertFalse(FrameTurn(Landscape).turnTo(TurnedRight))
     }
 
     @Test

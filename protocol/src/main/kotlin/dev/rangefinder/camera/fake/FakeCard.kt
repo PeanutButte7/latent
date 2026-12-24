@@ -29,11 +29,9 @@ internal class FakeFile(
     val scene: Scene,
     val portrait: Boolean = false,
     val storage: Storage = Storage.Upright,
-) {
-    /** EXIF: 6 is the camera held with the grip up, 8 with the grip down. */
-    val orientation: Int
-        get() = if (storage == Storage.Upright) 1 else if (scene.seed % 2 == 0) 6 else 8
-}
+    /** EXIF: 6 is the camera held with the shutter button at the bottom, 8 at the top. */
+    val orientation: Int = if (storage == Storage.Upright) 1 else if (scene.seed % 2 == 0) 6 else 8,
+)
 
 /** The memory card. Outlives a connection, so photos taken in one session are there in the next. */
 internal class FakeCard(itemCount: Int, private val clock: () -> Long) {
@@ -76,9 +74,13 @@ internal class FakeCard(itemCount: Int, private val clock: () -> Long) {
     fun file(handle: MediaHandle): FakeFile = files[handle]
         ?: throw CameraException.Rejected(PtpCode.INVALID_OBJECT_HANDLE, "No file with handle ${handle.value}")
 
-    /** Records a new shot and announces it on [added]. */
-    fun addCapture(kind: MediaKind, scene: Scene): MediaHandle =
-        store(kind, scene, clock()).also { added.tryEmit(it) }
+    /** Records a new shot with its EXIF [orientation], 1, 6 or 8, and announces it on [added]. */
+    fun addCapture(kind: MediaKind, scene: Scene, orientation: Int = 1): MediaHandle {
+        val turned = orientation != 1
+        return store(
+            kind, scene, clock(), turned, if (turned) Storage.Turned else Storage.Upright, orientation = orientation,
+        ).also { added.tryEmit(it) }
+    }
 
     @Synchronized
     private fun store(
@@ -88,6 +90,7 @@ internal class FakeCard(itemCount: Int, private val clock: () -> Long) {
         portrait: Boolean = false,
         storage: Storage = Storage.Upright,
         baseName: String = "DSCF%04d".format(nextFileNumber++),
+        orientation: Int? = null,
     ): MediaHandle {
         val handle = MediaHandle(nextHandle++)
         val (extension, size) = when (kind) {
@@ -107,7 +110,9 @@ internal class FakeCard(itemCount: Int, private val clock: () -> Long) {
             heightPx = if (tall) long else short,
             capturedAtMillis = capturedAt,
         )
-        files[handle] = FakeFile(info, scene, portrait, storage)
+        files[handle] =
+            if (orientation == null) FakeFile(info, scene, portrait, storage)
+            else FakeFile(info, scene, portrait, storage, orientation)
         return handle
     }
 

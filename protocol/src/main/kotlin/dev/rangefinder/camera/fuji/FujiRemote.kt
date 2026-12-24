@@ -3,6 +3,7 @@
 package dev.rangefinder.camera.fuji
 
 import dev.rangefinder.camera.CameraException
+import dev.rangefinder.camera.CameraOrientation
 import dev.rangefinder.camera.CameraRemote
 import dev.rangefinder.camera.CaptureResult
 import dev.rangefinder.camera.FocusState
@@ -12,6 +13,8 @@ import dev.rangefinder.camera.RemoteSetting
 import dev.rangefinder.camera.RemoteStatus
 import dev.rangefinder.camera.SettingId
 import dev.rangefinder.camera.SettingOption
+import dev.rangefinder.camera.cameraOrientation
+import dev.rangefinder.camera.exifOrientation
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -23,7 +26,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
@@ -42,6 +48,15 @@ private val settingCodes = mapOf(
     SettingId.ImageSize to Prop.IMAGE_SIZE,
     SettingId.DynamicRange to Prop.DYNAMIC_RANGE,
     SettingId.DriveMode to Prop.RELEASE_MODE,
+)
+
+/**
+ * Other places where bodies keep the shutter speed and aperture, in formats of their own, tried in
+ * this order. They are only shown: setting goes by [settingCodes].
+ */
+private val alternatives = mapOf(
+    SettingId.ShutterSpeed to listOf(Prop.EXPOSURE_TIME to FujiLabels::exposureTime, Prop.SHUTTER_STEPS to FujiLabels::shutterSteps),
+    SettingId.Aperture to listOf(Prop.APERTURE_STEPS to FujiLabels::apertureSteps),
 )
 
 /** One stay in remote mode. Functions without [guard] are for [FujiCamera], which holds the lock. */
@@ -74,7 +89,7 @@ internal class FujiRemote(
         streams.events.collect(shots::onEvent)
     }
     private val orientation = session.scope.launch {
-        streams.orientation.collect { turned -> _status.update { it.copy(orientation = turned) } }
+        streams.orientation.orientation.collect { turned -> _status.update { it.copy(orientation = turned) } }
     }
 
     /** The shot whose preview has yet to be fetched. Changed only with the lock held. */
@@ -102,10 +117,17 @@ internal class FujiRemote(
         refresh()
     }
 
-    /** Settings missing from everything the camera has listed so far, that it may still tell if asked. */
-    private val unlisted = mutableSetOf(Prop.SHUTTER_SPEED, Prop.F_NUMBER, Prop.DETECT_IMAGE_ROTATION).apply {
-        removeAll { it in session.props || it in descriptors }
-    }
+    /**
+     * Values missing from everything the camera has listed so far, that it may still tell if asked.
+     * Each entry has the codes to try, one after the other until one is answered.
+     */
+    private val unlisted: MutableList<List<Int>> = buildList {
+        for ((id, others) in alternatives) add(listOf(settingCodes.getValue(id)) + others.map { it.first })
+        OrientationWatch.POLLED.forEach { add(listOf(it)) }
+    }.filterTo(mutableListOf()) { codes -> codes.none { it in session.props || it in descriptors } }
+
+    /** Those of [unlisted] still to be read in this round. */
+    private val unread = ArrayDeque<List<Int>>()
 
     /** Not at once: live view and the first photo come first. */
     private var unlistedDue = TimeSource.Monotonic.markNow() + config.unlistedPoll
@@ -119,6 +141,7 @@ internal class FujiRemote(
             exposureMode = mode
             descriptorsStale = true
         }
+        streams.orientation.onProperties(session.props)
         refresh()
     }
 
@@ -132,16 +155,29 @@ internal class FujiRemote(
      * UNVERIFIED: the X100V leaves shutter speed and aperture out of both its descriptors and its
      * events. Other bodies list them there and no known client reads them one by one, so ask once
      * and, if there is an answer, keep asking now and then. The first GetProp of 5007 and D240 shows it.
+     *
+     * One value at a time and never while focus is held or a photo is on its way: a camera that ignores
+     * the question keeps the connection for a second. It is asked nothing twice that it did not answer.
      */
     private suspend fun readUnlisted() {
-        if (unlisted.isEmpty() || unlistedDue.hasNotPassedNow()) return
-        unlistedDue = TimeSource.Monotonic.markNow() + config.unlistedPoll
-        unlisted.toList().forEach { code ->
-            session.polled += code
-            val value = session.getInt(code, idle = config.unlistedTimeout)
-            // The rotation is only read for the trace, where it shows if it follows the camera.
-            if (value == null || value == 0L && code != Prop.DETECT_IMAGE_ROTATION) unlisted -= code else session.props[code] = value
+        if (unlisted.isEmpty() || focusHeld || owedPreview != null) return
+        if (unread.isEmpty()) {
+            if (unlistedDue.hasNotPassedNow()) return
+            unlistedDue = TimeSource.Monotonic.markNow() + config.unlistedPoll
+            unread += unlisted
         }
+        val codes = unread.removeFirst()
+        val code = codes.first()
+        session.polled += code
+        val value = session.getInt(code, idle = config.unlistedTimeout, patient = false)
+        // Zero is no exposure, but may well be a rotation.
+        if (value == null || value == 0L && code !in OrientationWatch.POLLED) {
+            val at = unlisted.indexOf(codes)
+            if (codes.size > 1) unlisted[at] = codes.drop(1) else unlisted.removeAt(at)
+            return
+        }
+        session.props[code] = value
+        streams.orientation.onProperties(mapOf(code to value))
         refresh()
     }
 
@@ -171,7 +207,9 @@ internal class FujiRemote(
     }
 
     private fun refresh() {
-        _settings.value = settingCodes.mapNotNull { (id, code) -> describe(id, code)?.let { id to it } }.toMap()
+        _settings.value = settingCodes.mapNotNull { (id, code) ->
+            (describe(id, code) ?: describeAlternative(id))?.let { id to it }
+        }.toMap()
         _status.update {
             it.copy(
                 batteryPercent = session.props[Prop.BATTERY]?.let(FujiLabels::batteryPercent),
@@ -193,6 +231,14 @@ internal class FujiRemote(
             current = option(current),
             options = if (selectable) values.distinct().mapNotNull(::option) else emptyList(),
         )
+    }
+
+    private fun describeAlternative(id: SettingId): RemoteSetting? {
+        for ((code, label) in alternatives[id].orEmpty()) {
+            val raw = session.props[code] ?: continue
+            return RemoteSetting(id, label(raw)?.let { SettingOption(raw, it) }, options = emptyList())
+        }
+        return null
     }
 
     private fun mask(size: Int) = if (size >= 8) -1L else (1L shl (8 * size)) - 1
@@ -427,7 +473,8 @@ internal class FujiRemote(
 
     private fun shootingTime(): Duration {
         val timer = session.props[Prop.SELF_TIMER]?.let(FujiLabels::selfTimerSeconds) ?: 0
-        val exposure = session.props[Prop.SHUTTER_SPEED]?.let(FujiLabels::shutterSeconds) ?: 0.0
+        val exposure = session.props[Prop.SHUTTER_SPEED]?.let(FujiLabels::shutterSeconds)
+            ?: session.props[Prop.EXPOSURE_TIME]?.let { it / 1e6 } ?: 0.0
         // Twice the exposure, since long ones may be followed by a noise-reduction frame.
         return timer.seconds + (exposure * 2).coerceIn(0.0, 1800.0).seconds
     }
@@ -491,6 +538,7 @@ internal class FujiRemote(
                 // One that a camera sends without the announcement it usually makes is of an older photo.
                 if (announced != null) previewsAnnounced = true
                 if (announced != null || !previewsAnnounced) lastPreview = jpegFrom(data)
+                streams.orientation.onPhoto("preview EXIF", "${jpegFrom(data)?.let(::exifOrientation)}")
             } catch (e: CameraException.Rejected) {
                 log("  going on without: ${e.message}")
             } catch (e: CameraException.Unsupported) {
@@ -508,6 +556,42 @@ internal class FujiRemote(
     override suspend fun lastCaptureHandle(): MediaHandle? {
         val shot = shots.last ?: return null
         return withTimeoutOrNull(config.captureDetailsTimeout + shot.exposure) { shot.handle.await() }
+    }
+
+    private var canReadNewFile = true
+
+    /**
+     * UNVERIFIED: that files can be read in remote mode, which no known client does, and that the id in
+     * the event is one the camera knows here. It may be a position in its list, where it would stand for
+     * some old photo, so the file must have been made just now. The clock is set over Bluetooth.
+     */
+    override suspend fun lastCaptureOrientation(): CameraOrientation? {
+        val shot = shots.last ?: return null
+        lastCaptureHandle()
+        val id = shot.objectId ?: return null
+        return guard.run {
+            // Not worth keeping the next photo waiting.
+            if (!canReadNewFile || shots.last !== shot || focusHeld || owedPreview != null) return@run null
+            val exif = session.attempt { readOrientation(id) ?: UNKNOWN_ORIENTATION }
+            canReadNewFile = exif != null && exif != UNKNOWN_ORIENTATION
+            cameraOrientation(exif)
+        }
+    }
+
+    private suspend fun readOrientation(id: Int): Int? {
+        val payload = session.request(Op.GET_OBJECT_INFO, id, idle = config.unlistedTimeout, patient = false).data
+        val info = try {
+            parseObjectInfo(payload)
+        } catch (e: MalformedPacket) {
+            log("unreadable object info: ${hexDump(payload)}")
+            return null
+        }
+        val age = parseCameraDate(info.dateCreated)?.let { abs(System.currentTimeMillis() - it).milliseconds }
+        streams.orientation.onPhoto("keywords", "${info.keywords}, ${info.fileName}, $age away")
+        if (age == null || age > MAX_CLOCK_ERROR) return null
+        orientationKeyword(info.keywords)?.let { return it }
+        val start = session.request(Op.GET_PARTIAL_OBJECT, id, 0, FILE_START, idle = config.unlistedTimeout, patient = false).data
+        return exifOrientation(start).also { streams.orientation.onPhoto("file EXIF", "$it") }
     }
 
     // UNVERIFIED: movie operations are known from libgphoto2's names and one trace. The X100V may
@@ -552,6 +636,11 @@ internal class FujiRemote(
         const val MAX_STEPS = 60
         const val AMBIGUOUS_POLLS = 5
         const val MAX_IGNORED_PREVIEWS = 2
+        const val UNKNOWN_ORIENTATION = 0
+
+        /** Enough for the EXIF data at the start of a photo. */
+        const val FILE_START = 0x10000
+        val MAX_CLOCK_ERROR = 2.minutes
     }
 }
 

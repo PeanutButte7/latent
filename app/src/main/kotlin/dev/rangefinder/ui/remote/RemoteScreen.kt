@@ -167,7 +167,7 @@ private fun RemoteContent(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 // The dial has its own space, so opening it neither moves nor covers the picture.
                 Box(Modifier.fillMaxSize().padding(bottom = DIAL_HEIGHT), Alignment.Center) {
-                    Viewfinder(state, controller, player, zoom, gridOverlay, angle)
+                    Viewfinder(state, controller, player, zoom, gridOverlay, reduceMotion, angle)
                 }
                 Dial(state, controller, angle, reduceMotion, Modifier.align(Alignment.BottomCenter))
                 SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter))
@@ -197,6 +197,7 @@ private fun Viewfinder(
     player: LiveFramePlayer,
     zoom: PreviewZoom,
     gridOverlay: Boolean,
+    reduceMotion: Boolean,
     uprightAngle: () -> Float,
 ) {
     // Not the image itself: that would recompose for every frame.
@@ -208,6 +209,7 @@ private fun Viewfinder(
     Box(Modifier.aspectRatio(state.orientation.shownRatio(player.aspectRatio))) {
         LiveView(
             player, zoom, state.orientation, state.focusPoint, state.shots, gridOverlay, controller::focusAt,
+            Modifier.turningTo(state.orientation, reduceMotion),
         )
         SavingLabel(player, state.shots, uprightAngle, Modifier.align(Alignment.TopCenter).padding(24.dp))
         MagnifiedLabel(zoom, uprightAngle, Modifier.align(Alignment.BottomCenter).padding(4.dp))

@@ -107,6 +107,7 @@ internal object Prop {
     const val F_NUMBER = 0x5007
     const val FOCUS_MODE = 0x500A
     const val FLASH_MODE = 0x500C
+    const val EXPOSURE_TIME = 0x500D
     const val EXPOSURE_MODE = 0x500E
     const val EXPOSURE_BIAS = 0x5010
     const val SELF_TIMER = 0x5012
@@ -114,6 +115,8 @@ internal object Prop {
     const val DYNAMIC_RANGE = 0xD007
     const val IMAGE_QUALITY = 0xD018
     const val ISO = 0xD02A
+    const val MOVIE_ISO = 0xD02B
+    const val AUTO_IMAGE_ROTATION = 0xD108
     const val DETECT_IMAGE_ROTATION = 0xD109
     const val FOCUS_POINT = 0xD17C
     const val RELEASE_MODE = 0xD201
@@ -121,6 +124,8 @@ internal object Prop {
 
     /** Pseudo-property: reading it returns every property that changed since the last read. */
     const val EVENTS = 0xD212
+    const val APERTURE_STEPS = 0xD218
+    const val SHUTTER_STEPS = 0xD219
     const val DEVICE_ERROR = 0xD21B
     const val OBJECT_COUNT = 0xD222
 
@@ -130,11 +135,13 @@ internal object Prop {
     /** 0 (default) makes object info report a capped size; 1 reports the real one but is slow. */
     const val CORRECT_FILE_SIZE = 0xD227
     const val SHOTS_REMAINING = 0xD229
+    const val MOVIE_TIME_REMAINING = 0xD22A
     const val UNKNOWN_D22B = 0xD22B
     const val SHUTTER_SPEED = 0xD240
     const val IMAGE_SIZE = 0xD241
     const val BATTERY = 0xD242
     const val STORAGE_ID = 0xD244
+    const val EVF_AUTO_ROTATE = 0xD358
     const val OBJECT_COUNT_2 = 0xD401
     const val FILTERED_COUNT = 0xD620
     const val FILTERED_HANDLES = 0xD621

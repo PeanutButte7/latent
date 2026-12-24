@@ -64,9 +64,10 @@ Layout, top to bottom, portrait:
 - **Top bar** (over the black letterbox): back, battery, shots remaining, then quick toggles for
   flash, self-timer, live view orientation and grid overlay.
 - **Live view**: 3:2 frame, fitted to width. When the camera itself is held upright the picture
-  turns with it and becomes a 2:3 portrait frame; a top-bar button sets this by hand (landscape,
-  portrait with the shutter button at the top or at the bottom, and automatic if the camera says how
-  it is held). Tap to focus shows a focus ring at the tap point.
+  turns with it and becomes a 2:3 portrait frame. This is automatic: the frame follows the camera if it
+  says how it is held, and otherwise each photo taken, one photo late. It turns in one short movement
+  without bounce. A top-bar button goes on to fixed choices (landscape, portrait with the shutter
+  button at the top or at the bottom), which hold until it is back at automatic. Tap to focus shows a focus ring at the tap point.
   Pinch magnifies the preview on the phone only (it does not change the photo).
 - **Settings strip**: one row of compact values, in this order: shutter speed, aperture, ISO,
   exposure compensation, white balance, film simulation. Tapping a value opens the dial for that

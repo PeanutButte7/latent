@@ -2,6 +2,7 @@ package dev.rangefinder.camera.fake
 
 import dev.rangefinder.camera.CameraException
 import dev.rangefinder.camera.CameraMode
+import dev.rangefinder.camera.CameraOrientation
 import dev.rangefinder.camera.ConnectParams
 import dev.rangefinder.camera.ConnectStatus
 import dev.rangefinder.camera.DisconnectReason
@@ -144,6 +145,25 @@ class FakeCameraTest {
                 assertEquals(upright[y * 20 + x], stored[storedY * 30 + storedX])
             }
         }
+    }
+
+    @Test
+    fun `a photo taken with the camera on its side is stored that way and says so`() = runTest {
+        val camera = connector().open()
+        val remote = camera.openRemote()
+        for ((held, exif) in listOf(CameraOrientation.TurnedRight to 6, CameraOrientation.TurnedLeft to 8)) {
+            remote.turn(held)
+            val handle = remote.capture().handle!!
+            val preview = remote.lastCapturePreview()!!
+            assertEquals(exif, readJpegHeader(preview)!!.orientation)
+            assertEquals(1600 to 1067, decode(preview).let { it.width to it.height })
+            // The same photo from the library.
+            assertEquals(exif, readJpegHeader(camera.openGallery().preview(handle))!!.orientation)
+            camera.openRemote()
+        }
+        remote.turn(CameraOrientation.Landscape)
+        remote.capture()
+        assertNull(readJpegHeader(remote.lastCapturePreview()!!)!!.orientation?.takeIf { it != 1 })
     }
 
     @Test

@@ -101,7 +101,12 @@ class AppGraph(
         appContext.checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
 
     private fun createFakeLink(): CameraLink = FakeCameraLink(
-        connector = FakeCameraConnector(AndroidJpegEncoder, turnEvery = 20.seconds),
+        connector = FakeCameraConnector(
+            AndroidJpegEncoder,
+            turnEvery = 20.seconds,
+            // Like files/demo: with files/demo-photos-tell only its photos show how the camera is held.
+            reportsTurns = !(BuildConfig.DEBUG && File(appContext.filesDir, "demo-photos-tell").exists()),
+        ),
         scope = scope,
         startPaired = false,
     )

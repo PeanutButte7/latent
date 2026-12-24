@@ -38,6 +38,8 @@ class FujiCameraConnector internal constructor(
 ) : CameraConnector {
     constructor(log: (String) -> Unit = {}, timing: (String) -> Unit = {}) : this(FujiConfig(), log, timing)
 
+    private val orientationTrust = OrientationWatch.Trust()
+
     override suspend fun connect(
         sockets: SocketProvider,
         params: ConnectParams,
@@ -79,7 +81,7 @@ class FujiCameraConnector internal constructor(
         if (opened.code != Rc.OK && opened.code != Rc.SESSION_ALREADY_OPEN) {
             throw session.rejected(Op.OPEN_SESSION, opened.code)
         }
-        val streams = FujiStreams(session, opener)
+        val streams = FujiStreams(session, opener, OrientationWatch(log, orientationTrust))
         val modes = FujiModes(session, streams)
         modes.awaitAccess { status.report(ConnectStatus.WaitingForCameraConfirmation) }
         val allowed = started.elapsedNow()

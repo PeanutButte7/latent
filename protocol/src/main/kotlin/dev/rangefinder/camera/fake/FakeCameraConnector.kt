@@ -19,6 +19,7 @@ import kotlin.time.TimeSource
  * @param timeSource measures work already done, so that it counts towards the simulated latency.
  * @param focusFailureRate 0..1, how often autofocus gives up.
  * @param turnEvery how often the imaginary photographer turns the camera while live view runs; null for never.
+ * @param reportsTurns whether the camera says so while it happens, or only in the photos taken.
  */
 class FakeCameraConnector(
     private val encoder: JpegEncoder,
@@ -28,6 +29,7 @@ class FakeCameraConnector(
     itemCount: Int = 240,
     clock: () -> Long = System::currentTimeMillis,
     private val turnEvery: Duration? = null,
+    private val reportsTurns: Boolean = true,
 ) : CameraConnector {
     private val card by lazy { FakeCard(itemCount, clock) }
 
@@ -44,7 +46,7 @@ class FakeCameraConnector(
         delay(700.milliseconds)
         onStatus(ConnectStatus.ConfiguringSession)
         delay(400.milliseconds)
-        val camera = FakeCamera(card, encoder, dispatcher, timeSource, focusFailureRate, turnEvery)
+        val camera = FakeCamera(card, encoder, dispatcher, timeSource, focusFailureRate, turnEvery, reportsTurns)
         onStatus(ConnectStatus.Ready)
         return camera
     }

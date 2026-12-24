@@ -1,11 +1,8 @@
 // Socket order and live-view header from petabyt/fudge (libfuji/lib/fuji.c, fujiptp.h).
 package dev.rangefinder.camera.fuji
 
-import dev.rangefinder.camera.CameraOrientation
 import dev.rangefinder.camera.FrameTally
 import dev.rangefinder.camera.LiveFrame
-import dev.rangefinder.camera.cameraOrientation
-import dev.rangefinder.camera.exifOrientation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
@@ -13,11 +10,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -57,7 +51,11 @@ internal class CameraEvent(val code: Int, val params: List<Int>)
  * Losing one costs live view or capture notifications, not the session; in remote mode it is opened
  * again once.
  */
-internal class FujiStreams(private val session: FujiSession, private val opener: SocketOpener) {
+internal class FujiStreams(
+    private val session: FujiSession,
+    private val opener: SocketOpener,
+    val orientation: OrientationWatch,
+) {
     private val config = session.config
     private val log = session.log
 
@@ -80,40 +78,11 @@ internal class FujiStreams(private val session: FujiSession, private val opener:
         val jpeg = jpegFrom(body)
         if (jpeg != null) {
             noteFrame()
-            noteOrientation(jpeg, body)
+            orientation.onFrame(jpeg, body)
             if (framesSeen++ == 0) log("live view: first frame, ${jpeg.size} bytes, header ${hexDump(body, body.size - jpeg.size)}")
             _frames.tryEmit(LiveFrame(jpeg, System.nanoTime()))
         } else if (framesSkipped++ < 5) {
             log("live view: packet without JPEG, ${body.size} bytes: ${hexDump(body, 32)}")
-        }
-    }
-
-    private val _orientation = MutableStateFlow<CameraOrientation?>(null)
-
-    /**
-     * UNVERIFIED: that live-view frames carry an EXIF orientation that follows the camera. Nothing in
-     * the events of an X100V looks like one. If "live view: EXIF orientation" never shows up when the
-     * camera is turned, see whether "live view: header" or property D109 changes instead.
-     */
-    val orientation: StateFlow<CameraOrientation?> = _orientation.asStateFlow()
-    private var exifSeen: Int? = null
-    private var headerSeen: String? = null
-    private var headersLogged = 0
-
-    private fun noteOrientation(jpeg: ByteArray, body: ByteArray) {
-        val exif = exifOrientation(jpeg)
-        if (exif != exifSeen) {
-            exifSeen = exif
-            log("live view: EXIF orientation $exif")
-            _orientation.value = cameraOrientation(exif)
-        }
-        if (headersLogged >= MAX_HEADERS_LOGGED) return
-        // Bytes 4 to 7 count frames.
-        val header = hexDump(body.copyOf(body.size - jpeg.size).also { if (it.size >= 8) it.fill(0, 4, 8) })
-        if (header != headerSeen) {
-            headerSeen = header
-            headersLogged++
-            log("live view: header $header")
         }
     }
 
@@ -219,7 +188,6 @@ internal class FujiStreams(private val session: FujiSession, private val opener:
     }
 
     private companion object {
-        const val MAX_HEADERS_LOGGED = 40
         const val MAX_EVENT = 64 * 1024
         const val MAX_FRAME = 8 * 1024 * 1024
     }

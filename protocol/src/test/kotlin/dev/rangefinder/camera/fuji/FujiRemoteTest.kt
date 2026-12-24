@@ -6,7 +6,9 @@ import dev.rangefinder.camera.CameraOrientation
 import dev.rangefinder.camera.CameraRemote
 import dev.rangefinder.camera.FocusState
 import dev.rangefinder.camera.SettingId
+import dev.rangefinder.camera.exifOrientation
 import dev.rangefinder.camera.jpegTurned
+import java.time.LocalDateTime
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
@@ -282,15 +284,94 @@ class FujiRemoteTest : FujiCameraTestBase() {
         assertNull(camera.disconnected.value)
     }
 
+    private fun candidates(what: String) = trace.filter { it.startsWith("orientation candidate $what=") }.map { it.substringAfter('=') }
+
     @Test
-    fun `frames that say how the camera is held set the orientation`() = test {
+    fun `frames that say how the camera is held set the orientation, once they have said turned`() = test {
         val remote = connect().openRemote()
         remote.liveView.first()
-        assertNull(remote.status.value.orientation)
+        server.frameExif = jpegTurned(1)
+        while ("1" !in candidates("live-view EXIF")) delay(10)
+        assertNull("may be what it always says", remote.status.value.orientation)
         server.frameExif = jpegTurned(8)
         remote.status.first { it.orientation == CameraOrientation.TurnedLeft }
         server.frameExif = jpegTurned(1)
         remote.status.first { it.orientation == CameraOrientation.Landscape }
+        assertEquals(listOf("null", "1", "8", "1"), candidates("live-view EXIF"))
+    }
+
+    @Test
+    fun `a rotation the camera only tells when asked is followed, and each change is logged`() = test {
+        server.props[Prop.DETECT_IMAGE_ROTATION] = 2 to 1L
+        val remote = connect().openRemote()
+        while (candidates("D109").isEmpty()) delay(10)
+        assertNull(remote.status.value.orientation)
+        server.turnDial(Prop.DETECT_IMAGE_ROTATION, 6)
+        remote.status.first { it.orientation == CameraOrientation.TurnedRight }
+        server.turnDial(Prop.DETECT_IMAGE_ROTATION, 1)
+        remote.status.first { it.orientation == CameraOrientation.Landscape }
+        assertEquals(listOf("1", "6", "1"), candidates("D109"))
+        // Listed all the time and unexplained, so logged too; ISO is neither.
+        assertEquals(listOf("3020705"), candidates("D17C"))
+        assertTrue(candidates("D02A").isEmpty())
+    }
+
+    @Test
+    fun `a value the camera refuses or ignores is asked for once`() = test {
+        val remote = connect().openRemote()
+        remote.liveView.first()
+        delay(1_500)
+        for (code in OrientationWatch.POLLED) assertEquals(1, server.operations.count { it.startsWith("${hex(Op.GET_PROP)} ${hex(code)}") })
+    }
+
+    @Test
+    fun `shutter speed and aperture are found under their other codes`() = test {
+        server.unlisted += listOf(Prop.SHUTTER_SPEED, Prop.F_NUMBER)
+        server.props -= listOf(Prop.SHUTTER_SPEED, Prop.F_NUMBER)
+        server.props[Prop.EXPOSURE_TIME] = 4 to 7812L
+        server.props[Prop.APERTURE_STEPS] = 2 to 24L
+        val remote = connect().openRemote()
+        val settings = remote.settings.first { SettingId.Aperture in it && SettingId.ShutterSpeed in it }
+        assertEquals("1/125", settings.getValue(SettingId.ShutterSpeed).current?.label)
+        assertEquals("f/4", settings.getValue(SettingId.Aperture).current?.label)
+        assertTrue("read-only", settings.values.filter { it.id == SettingId.Aperture || it.id == SettingId.ShutterSpeed }.all { it.options.isEmpty() })
+    }
+
+    @Test
+    fun `the new file tells how the camera was held if its preview does not`() = test {
+        server.readsFilesInRemote = true
+        server.captureKeywords = "Orientation:6"
+        val remote = connect(bluetooth = true).openRemote()
+        remote.capture()
+        remote.lastCapturePreview()
+        assertEquals(CameraOrientation.TurnedRight, remote.lastCaptureOrientation())
+
+        server.captureKeywords = ""
+        remote.capture()
+        remote.lastCapturePreview()
+        assertEquals("from the start of the file", CameraOrientation.TurnedLeft, remote.lastCaptureOrientation())
+
+        // The id was that of some other file.
+        server.captureDate = LocalDateTime.now().minusDays(3)
+        server.captureKeywords = "Orientation:6"
+        remote.capture()
+        remote.lastCapturePreview()
+        assertNull(remote.lastCaptureOrientation())
+    }
+
+    @Test
+    fun `a camera that keeps its files to itself in remote mode is asked once`() = test {
+        val remote = connect(bluetooth = true).openRemote()
+        server.previewExif = jpegTurned(6)
+        val before = server.sent(Op.GET_OBJECT_INFO)
+        repeat(2) {
+            remote.capture()
+            assertEquals(6, exifOrientation(remote.lastCapturePreview()!!))
+            assertNull(remote.lastCaptureOrientation())
+        }
+        assertEquals(1, server.sent(Op.GET_OBJECT_INFO) - before)
+        assertEquals(listOf("6", "6"), candidates("photo preview EXIF"))
+        remote.halfPress()
     }
 
     @Test

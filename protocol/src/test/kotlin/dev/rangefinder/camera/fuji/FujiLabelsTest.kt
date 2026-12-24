@@ -27,6 +27,25 @@ class FujiLabelsTest {
     }
 
     @Test
+    fun `shutter speed in microseconds`() {
+        val names = mapOf(
+            30L to "1/32000", 244L to "1/4000", 3906L to "1/250", 7812L to "1/125", 15625L to "1/60", 314980L to "1/3",
+            396850L to "0.4 s", 500000L to "0.5 s", 1000000L to "1 s", 1259921L to "1.3 s", 32000000L to "30 s",
+            64000000L to "60 s", 0xFFFFFFFFL to "Bulb",
+        )
+        for ((raw, name) in names) assertEquals(name, FujiLabels.exposureTime(raw))
+        assertNull(FujiLabels.exposureTime(0))
+    }
+
+    @Test
+    fun `shutter speed and aperture in sixths of a stop`() {
+        val names = mapOf(72L to "1/4000", 42L to "1/125", 10L to "1/3", 6L to "0.5 s", 0L to "1 s", 0xFFFAL to "2 s", 0xFFE1L to "Bulb")
+        for ((raw, name) in names) assertEquals(name, FujiLabels.shutterSteps(raw))
+        assertEquals(listOf("f/2", "f/2.8", "f/4", "f/8", "f/16"), listOf(12L, 18L, 24L, 36L, 48L).map(FujiLabels::apertureSteps))
+        assertNull(FujiLabels.apertureSteps(0))
+    }
+
+    @Test
     fun aperture() {
         assertEquals("f/3.6", FujiLabels.aperture(0x168))
         assertEquals("f/2", FujiLabels.aperture(200))

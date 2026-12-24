@@ -5,6 +5,7 @@ package dev.rangefinder.camera.fuji
 import dev.rangefinder.camera.SettingId
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.log2
 import kotlin.math.roundToInt
 
 /** Turns the camera's raw values into text. Pure lookup, no protocol knowledge. */
@@ -75,6 +76,39 @@ internal object FujiLabels {
         val value = (raw and 0x0FFF_FFFFL) / 1000.0
         return if (raw == 0xFFFF_FFFFL || value == 0.0) null else if (raw and AUTO_FLAG != 0L) 1 / value else value
     }
+
+    /** Microseconds, rounded: the times double exactly from step to step, unlike their names. */
+    fun exposureTime(raw: Long): String? = when (raw) {
+        0L -> null
+        0xFFFF_FFFFL -> "Bulb"
+        else -> thirds((3 * log2(raw / 1e6)).roundToInt())
+    }
+
+    /** Sixths of a stop from one second, signed, in 16 bits; more is shorter. */
+    fun shutterSteps(raw: Long): String? = raw.toShort().let { if (it <= -31) "Bulb" else thirds((-it / 2.0).roundToInt()) }
+
+    /** The usual name of the exposure time this many thirds of a stop from one second. */
+    private fun thirds(steps: Int): String? = when (steps) {
+        in 0..18 -> "${longTimes[steps]} s"
+        in -4..-1 -> "${listOf("0.8", "0.6", "0.5", "0.4")[-steps - 1]} s"
+        in -45..-5 -> "1/${shortTimes[-steps - 5]}"
+        else -> null
+    }
+
+    private val longTimes =
+        listOf("1", "1.3", "1.6", "2", "2.5", "3", "4", "5", "6", "8", "10", "13", "15", "20", "25", "30", "40", "50", "60")
+    private val shortTimes = listOf(
+        3, 4, 5, 6, 8, 10, 13, 15, 20, 25, 30, 40, 50, 60, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250,
+        1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 13000, 16000, 20000, 25000, 32000,
+    )
+
+    /** Sixths of a stop from f/1, as libgphoto2 has it: 12 is f/2, 24 is f/4. */
+    fun apertureSteps(raw: Long): String? = apertureNames.getOrNull((raw / 2 - 5).toInt())?.let { "f/$it" }
+
+    private val apertureNames = listOf(
+        "1.8", "2", "2.2", "2.5", "2.8", "3.2", "3.5", "4", "4.5", "5", "5.6", "6.3", "7.1", "8", "9", "10", "11", "13", "14",
+        "16", "18", "20", "22",
+    )
 
     /** Hundredths of an f-stop. */
     fun aperture(raw: Long): String? = when (raw) {

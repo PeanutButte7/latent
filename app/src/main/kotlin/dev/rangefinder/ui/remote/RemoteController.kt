@@ -3,14 +3,16 @@ package dev.rangefinder.ui.remote
 import dev.rangefinder.camera.Camera
 import dev.rangefinder.camera.CameraException
 import dev.rangefinder.camera.CameraMode
+import dev.rangefinder.camera.CameraOrientation
 import dev.rangefinder.camera.CameraRemote
 import dev.rangefinder.camera.FocusState
 import dev.rangefinder.camera.LiveFrame
-import dev.rangefinder.camera.MediaHandle
 import dev.rangefinder.camera.RemoteSetting
 import dev.rangefinder.camera.RemoteStatus
 import dev.rangefinder.camera.SettingId
 import dev.rangefinder.camera.SettingOption
+import dev.rangefinder.camera.cameraOrientation
+import dev.rangefinder.camera.exifOrientation
 import dev.rangefinder.link.BlockReason
 import dev.rangefinder.link.CameraLink
 import dev.rangefinder.link.LinkException
@@ -58,6 +60,7 @@ import kotlin.time.TimeSource
  * @param scope lives as long as the screen's state.
  * @param commandScope outlives the screen, so that a photo being taken or a half-press being
  * released is not cut short when the user leaves.
+ * @param onHeld is told how the camera is held whenever that is learned anew, to [startFrom] next time.
  * @param timing gets a line for each thing the user had to wait for.
  */
 internal class RemoteController(
@@ -65,6 +68,7 @@ internal class RemoteController(
     private val scope: CoroutineScope,
     private val commandScope: CoroutineScope,
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    private val onHeld: (CameraOrientation) -> Unit = {},
     private val timing: (String) -> Unit = {},
 ) {
     /** A new instance each time remote mode is opened, even if the camera reuses its object. */
@@ -289,6 +293,7 @@ internal class RemoteController(
 
     private fun onStatus(status: RemoteStatus) {
         val before = _state.value
+        status.orientation?.let(::hold)
         _state.update {
             it.copy(
                 status = status,
@@ -310,6 +315,25 @@ internal class RemoteController(
 
     /** How to show the live view, whatever the camera says about it. */
     fun showTurned(turn: LiveViewTurn) = _state.update { it.copy(turn = turn) }
+
+    /** How the camera was held last time, until it is known how it is held now. */
+    fun startFrom(orientation: CameraOrientation) = _state.update { it.copy(held = it.held ?: orientation) }
+
+    private fun hold(orientation: CameraOrientation) {
+        if (_state.value.held == orientation) return
+        _state.update { it.copy(held = orientation) }
+        onHeld(orientation)
+    }
+
+    /** Learned from a photo, so late by one. A camera that says it all the time knows better. */
+    private fun holdAsIn(shot: RemoteUiState, orientation: CameraOrientation?) {
+        if (orientation == null || shot.shots < newestHeld || _state.value.status.orientation != null) return
+        newestHeld = shot.shots
+        hold(orientation)
+    }
+
+    /** Photos may tell in another order than they were taken. */
+    private var newestHeld = 0
 
     // -- Settings --------------------------------------------------------------------------------
 
@@ -507,12 +531,21 @@ internal class RemoteController(
         // The next photo does not wait for any of this.
         commandScope.launch {
             val preview = unlessRefused { remote.lastCapturePreview() }
+            val exif = preview?.let(::exifOrientation)
+            val told = cameraOrientation(exif)
+            // By hand the live view is turned for a camera that does not put it in its photos.
+            val orientation = told?.takeIf { shot.turn == LiveViewTurn.Auto } ?: shot.orientation
+            holdAsIn(shot, told)
             if (preview != null) {
                 timing("capture: preview ${pressed.elapsedNow().inWholeMilliseconds} ms after the press")
-                showShot(shot, taken.handle, preview)
+                showShot(shot, LastShot(taken.handle, preview, orientation))
             }
             if (taken.handle == null || preview == null) {
-                showShot(shot, taken.handle ?: unlessRefused { remote.lastCaptureHandle() }, preview)
+                val handle = taken.handle ?: unlessRefused { remote.lastCaptureHandle() }
+                showShot(shot, LastShot(handle, preview, orientation))
+            }
+            if (exif == null && _state.value.status.orientation == null) {
+                holdAsIn(shot, unlessRefused { remote.lastCaptureOrientation() })
             }
         }
     }
@@ -524,10 +557,10 @@ internal class RemoteController(
     }
 
     /** Until then the button goes on showing, and opening, the shot before. */
-    private fun showShot(taken: RemoteUiState, handle: MediaHandle?, preview: ByteArray?) {
+    private fun showShot(taken: RemoteUiState, details: LastShot) {
         if (taken.shots < newestShown) return
         newestShown = taken.shots
-        _state.update { it.copy(lastShot = LastShot(handle, preview, taken.orientation)) }
+        _state.update { it.copy(lastShot = details) }
     }
 
     /** Details of an earlier photo may arrive after those of a later one. */

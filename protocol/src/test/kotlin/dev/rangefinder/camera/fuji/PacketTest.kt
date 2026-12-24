@@ -67,7 +67,7 @@ class PacketTest {
                     "0000 00000000 00000000",
             ) + name,
         )
-        assertEquals(ObjectInfo(0x3801, 0x88168, 1776, 1184, "DSCF0591.JPG", "20160102T150136"), info)
+        assertEquals(ObjectInfo(0x3801, 0x88168, 1776, 1184, "DSCF0591.JPG", "20160102T150136", "Orientation:1"), info)
     }
 
     @Test
