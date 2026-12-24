@@ -1,10 +1,13 @@
 package dev.rangefinder.camera.fuji
 
+import dev.rangefinder.camera.jpegTurned
 import java.io.DataInputStream
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
@@ -21,7 +24,7 @@ class FakeFujiServer(
     /** Polls that report "waiting for access" before the photographer presses OK. */
     var pollsUntilAccess: Int = 0,
 ) : AutoCloseable {
-    class File(val id: Int, val name: String, val format: Int, val date: String, val content: ByteArray, val preview: ByteArray?)
+    class File(val id: Int, val name: String, val format: Int, val date: String, val content: ByteArray, val preview: ByteArray?, val keywords: String = "Orientation:1")
 
     /** Oldest first. */
     val files = CopyOnWriteArrayList<File>()
@@ -75,6 +78,14 @@ class FakeFujiServer(
     /** Put before the image data of live-view frames; see `jpegTurned`. */
     @Volatile
     var frameExif = ByteArray(0)
+
+    /** Put before the image data of capture previews. */
+    var previewExif = ByteArray(0)
+
+    /** Whether files can be read in remote mode, and what the info of new ones says besides. */
+    var readsFilesInRemote = false
+    var captureKeywords = ""
+    var captureDate: LocalDateTime = LocalDateTime.now()
 
     var clientStateDelayMs = 0L
     var focusResult = 2
@@ -259,7 +270,7 @@ class FakeFujiServer(
             Op.STEP_F_NUMBER, Op.STEP_EXPOSURE_BIAS, Op.STEP_SHUTTER_SPEED,
         )
         val objectOps = setOf(Op.GET_OBJECT_INFO, Op.GET_THUMB, Op.GET_PARTIAL_OBJECT)
-        if (op in remoteOps && !remoteOpen || op in objectOps && (!browsing || remoteOpen)) return Answer(0x2002)
+        if (op in remoteOps && !remoteOpen || op in objectOps && !(browsing && !remoteOpen || remoteOpen && readsFilesInRemote)) return Answer(0x2002)
         return when (op) {
             Op.OPEN_SESSION -> Answer(if (id == 1 && params == listOf(1)) Rc.OK else 0x2002)
             Op.CLOSE_SESSION -> Answer().also { sessionClosed = true }
@@ -290,7 +301,7 @@ class FakeFujiServer(
             Op.INITIATE_CAPTURE -> capture()
             Op.GET_CAPTURE_PREVIEW -> {
                 Thread.sleep(previewDelayMs)
-                if (previewReady) Answer(data = jpeg(3000, 9)).also { previewReady = false } else Answer()
+                if (previewReady) Answer(data = previewExif + jpeg(3000 - previewExif.size, 9)).also { previewReady = false } else Answer()
             }
             Op.START_MOVIE -> Answer().also { recording = true; movieId = id }
             Op.STOP_MOVIE -> if (params == listOf(movieId)) Answer().also { recording = false } else Answer(0x201D)
@@ -404,7 +415,7 @@ class FakeFujiServer(
         val exact = value(Prop.CORRECT_FILE_SIZE) == 1L || value(Prop.COMPRESS_SMALL) != 0L
         return LeWriter().i32(0x10000001).u16(file.format).u16(0).i32(if (exact) content(file).size else 0x18000)
             .u16(0x3808).i32(0).i32(160).i32(120).i32(6240).i32(4160).i32(0).i32(0).u16(0).i32(0).i32(0)
-            .string(file.name).string(file.date).string("").string("Orientation:1").toByteArray()
+            .string(file.name).string(file.date).string("").string(file.keywords).toByteArray()
     }
 
     private fun partial(params: List<Int>): Answer {
@@ -427,7 +438,11 @@ class FakeFujiServer(
             return Answer()
         }
         if (previewReady || writing) clashes++
-        val file = addFile("DSCF%04d.JPG".format(files.size + 1), 20_000)
+        val n = files.size + 1
+        val date = captureDate.format(DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss"))
+        val file = File(0x10000000 + n * 3, "DSCF%04d.JPG".format(n), 0x3801, date, jpegTurned(8) + jpeg(20_000, n), null, captureKeywords)
+        files += file
+        synchronized(pendingChanges) { pendingChanges[Prop.OBJECT_COUNT] = files.size.toLong() }
         if (countsShots) turnDial(Prop.SHOTS_REMAINING, value(Prop.SHOTS_REMAINING) - 1)
         writing = true
         fun finish() {

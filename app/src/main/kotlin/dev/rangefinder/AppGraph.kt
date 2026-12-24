@@ -92,11 +92,21 @@ class AppGraph(
         log = { diagnostics.log("wifi", it) },
     )
 
+    /** Left alone, the camera would stay in Wi-Fi mode, draining its battery and deaf to Bluetooth. */
+    fun onAppClosed() {
+        scope.launch { wifiKeeper.appClosed() }
+    }
+
     private fun mayJoinWifi() = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         appContext.checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
 
     private fun createFakeLink(): CameraLink = FakeCameraLink(
-        connector = FakeCameraConnector(AndroidJpegEncoder, turnEvery = 20.seconds),
+        connector = FakeCameraConnector(
+            AndroidJpegEncoder,
+            turnEvery = 20.seconds,
+            // Like files/demo: with files/demo-photos-tell only its photos show how the camera is held.
+            reportsTurns = !(BuildConfig.DEBUG && File(appContext.filesDir, "demo-photos-tell").exists()),
+        ),
         scope = scope,
         startPaired = false,
     )

@@ -32,6 +32,7 @@ class FakeCamera internal constructor(
     internal val timeSource: TimeSource,
     focusFailureRate: Float,
     turnEvery: Duration? = null,
+    reportsTurns: Boolean = true,
 ) : Camera {
     override val info = CameraInfo(
         name = "X100V",
@@ -51,7 +52,7 @@ class FakeCamera internal constructor(
     internal val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
     private val gallery = FakeCameraGallery(this)
-    private val remote = FakeCameraRemote(this, focusFailureRate, turnEvery)
+    private val remote = FakeCameraRemote(this, focusFailureRate, turnEvery, reportsTurns)
 
     override suspend fun openGallery(): CameraGallery {
         switchTo(CameraMode.Gallery)

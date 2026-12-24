@@ -13,6 +13,7 @@ import dev.rangefinder.camera.RemoteSetting
 import dev.rangefinder.camera.RemoteStatus
 import dev.rangefinder.camera.SettingId
 import dev.rangefinder.camera.SettingOption
+import dev.rangefinder.camera.withOrientation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -37,17 +38,20 @@ class FakeCameraRemote internal constructor(
     private val camera: FakeCamera,
     private val focusFailureRate: Float,
     private val turnEvery: Duration? = null,
+    private val reportsTurns: Boolean = true,
 ) : CameraRemote {
     private val _settings = MutableStateFlow(X100VSettings.initial)
     override val settings: StateFlow<Map<SettingId, RemoteSetting>> = _settings.asStateFlow()
 
-    private val _status = MutableStateFlow(RemoteStatus(batteryPercent = 78, shotsRemaining = 412, orientation = CameraOrientation.Landscape))
+    private val _status = MutableStateFlow(RemoteStatus(batteryPercent = 78, shotsRemaining = 412, orientation = CameraOrientation.Landscape.takeIf { reportsTurns }))
     override val status: StateFlow<RemoteStatus> = _status.asStateFlow()
 
     private val sceneStart = camera.timeSource.markNow()
     private var halfPressHeld = false
     private var lastCapture: MediaHandle? = null
-    private var lastCaptureTurned = false
+
+    @Volatile
+    private var held = CameraOrientation.Landscape
 
     /** Runs beside the command connection, as on the real camera, so commands never stall it. */
     override val liveView: Flow<LiveFrame> = flow {
@@ -70,26 +74,14 @@ class FakeCameraRemote internal constructor(
     )
 
     /** The frame as the sensor sees it, on its side when the camera is. */
-    private fun liveFrame(): ByteArray {
-        val orientation = _status.value.orientation ?: CameraOrientation.Landscape
-        if (orientation == CameraOrientation.Landscape) {
-            return camera.render(currentScene(), LIVE_WIDTH, LIVE_HEIGHT, grain = 5, quality = 70)
-        }
-        val upright = renderScene(currentScene(), LIVE_HEIGHT, LIVE_WIDTH, grain = 5)
-        val frame = IntArray(upright.size) { at ->
-            val x = at % LIVE_WIDTH
-            val y = at / LIVE_WIDTH
-            if (orientation == CameraOrientation.TurnedLeft) {
-                upright[(LIVE_WIDTH - 1 - x) * LIVE_HEIGHT + y]
-            } else {
-                upright[x * LIVE_HEIGHT + LIVE_HEIGHT - 1 - y]
-            }
-        }
-        return camera.encoder.encode(LIVE_WIDTH, LIVE_HEIGHT, frame, 70)
-    }
+    private fun liveFrame(): ByteArray =
+        camera.render(currentScene(), LIVE_WIDTH, LIVE_HEIGHT, grain = 5, quality = 70, held.exif)
 
-    /** Simulates the photographer turning the whole camera. */
-    fun turn(orientation: CameraOrientation) = _status.update { it.copy(orientation = orientation) }
+    /** Simulates the photographer turning the whole camera. Photos always tell; the status may not. */
+    fun turn(orientation: CameraOrientation) {
+        held = orientation
+        if (reportsTurns) _status.update { it.copy(orientation = orientation) }
+    }
 
     override suspend fun set(id: SettingId, option: SettingOption) = camera.transaction(CameraMode.Remote) {
         delay(60.milliseconds)
@@ -123,9 +115,8 @@ class FakeCameraRemote internal constructor(
             delay((_settings.value[SettingId.SelfTimer]?.current?.raw ?: 0L).seconds)
             if (!halfPressHeld) focus()
             delay(350.milliseconds)
-            val handle = camera.card.addCapture(MediaKind.Jpeg, currentScene())
+            val handle = camera.card.addCapture(MediaKind.Jpeg, currentScene(), held.exif)
             lastCapture = handle
-            lastCaptureTurned = _status.value.orientation != CameraOrientation.Landscape
             _status.update { it.copy(shotsRemaining = it.shotsRemaining?.minus(1)?.coerceAtLeast(0)) }
             CaptureResult(handle)
         } finally {
@@ -150,11 +141,9 @@ class FakeCameraRemote internal constructor(
     override suspend fun lastCapturePreview(): ByteArray? = camera.transaction(CameraMode.Remote) {
         lastCapture?.let { handle ->
             val started = camera.timeSource.markNow()
-            val upright = lastCaptureTurned
-            val jpeg = camera.render(
-                camera.card.file(handle).scene,
-                if (upright) 1067 else 1600, if (upright) 1600 else 1067, grain = 4, quality = 85,
-            )
+            val file = camera.card.file(handle)
+            val plain = camera.render(file.scene, 1600, 1067, grain = 4, quality = 85, file.orientation)
+            val jpeg = withOrientation(plain, file.orientation)
             started.delayUntil(350.milliseconds)
             jpeg
         }
@@ -210,6 +199,13 @@ class FakeCameraRemote internal constructor(
 
     private companion object {
         val TURNS = listOf(CameraOrientation.Landscape, CameraOrientation.TurnedLeft, CameraOrientation.TurnedRight)
+
+        val CameraOrientation.exif
+            get() = when (this) {
+                CameraOrientation.Landscape -> 1
+                CameraOrientation.TurnedRight -> 6
+                CameraOrientation.TurnedLeft -> 8
+            }
         const val LIVE_SEED = 7
         const val LIVE_WIDTH = 640
         const val LIVE_HEIGHT = 426

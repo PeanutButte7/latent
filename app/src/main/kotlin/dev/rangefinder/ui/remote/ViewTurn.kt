@@ -10,20 +10,17 @@ import dev.rangefinder.settings.LiveViewTurn
  * differ; both run 0..1 from the top left of their own picture.
  */
 
-/** How to show the picture: the user's [choice], or what the camera [reported]. */
-internal fun shownOrientation(choice: LiveViewTurn, reported: CameraOrientation?): CameraOrientation = when (choice) {
-    LiveViewTurn.Auto -> reported ?: CameraOrientation.Landscape
+/** How to show the picture: the user's [choice], or how the camera was last known to be [held]. */
+internal fun shownOrientation(choice: LiveViewTurn, held: CameraOrientation?): CameraOrientation = when (choice) {
+    LiveViewTurn.Auto -> held ?: CameraOrientation.Landscape
     LiveViewTurn.Landscape -> CameraOrientation.Landscape
     LiveViewTurn.TurnedLeft -> CameraOrientation.TurnedLeft
     LiveViewTurn.TurnedRight -> CameraOrientation.TurnedRight
 }
 
-/**
- * The next choice of the turn button. Without a camera that reports its orientation, automatic and
- * landscape look the same, so they are one stop.
- */
-internal fun LiveViewTurn.next(canBeAutomatic: Boolean): LiveViewTurn = when (this) {
-    LiveViewTurn.Auto -> if (canBeAutomatic) LiveViewTurn.Landscape else LiveViewTurn.TurnedLeft
+/** The next choice of the turn button. */
+internal fun LiveViewTurn.next(): LiveViewTurn = when (this) {
+    LiveViewTurn.Auto -> LiveViewTurn.Landscape
     LiveViewTurn.Landscape -> LiveViewTurn.TurnedLeft
     LiveViewTurn.TurnedLeft -> LiveViewTurn.TurnedRight
     LiveViewTurn.TurnedRight -> LiveViewTurn.Auto

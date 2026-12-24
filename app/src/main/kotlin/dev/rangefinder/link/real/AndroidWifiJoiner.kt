@@ -58,6 +58,24 @@ internal class AndroidWifiJoiner(context: Context, private val log: LinkLog) : W
         }
     }
 
+    override fun joinsQuietly(accessPoint: AccessPoint) = memory.load(accessPoint.ssid)?.proven == true
+
+    /** Not finding it says nothing about what is remembered of it, so nothing is forgotten. */
+    override suspend fun rejoin(accessPoint: AccessPoint, mayAsk: Boolean): WifiLease {
+        val known = memory.load(accessPoint.ssid)
+        val quiet = known?.proven == true
+        if (!wifi.isWifiEnabled || (!quiet && !mayAsk)) throw LinkException(LinkError.WifiJoinFailed)
+        val started = TimeSource.Monotonic.markNow()
+        val connection = Connection(request(accessPoint, known))
+        try {
+            connection.await(if (quiet) KNOWN_TIMEOUT else JOIN_TIMEOUT)
+            return connection.joinedAfter(started, "remembered")
+        } catch (e: Throwable) {
+            connection.release()
+            throw e
+        }
+    }
+
     private fun Connection.joinedAfter(started: TimeSource.Monotonic.ValueTimeMark, how: String): Connection {
         log.log("timing", "network: joined after ${started.elapsedNow().inWholeMilliseconds} ms ($how access point)")
         return this

@@ -11,6 +11,7 @@ import dev.rangefinder.camera.ConnectStatus
 import dev.rangefinder.camera.DisconnectReason
 import dev.rangefinder.camera.SocketProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -18,6 +19,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.EOFException
 import java.io.IOException
 import java.net.Socket
@@ -36,6 +38,8 @@ class FujiCameraConnector internal constructor(
 ) : CameraConnector {
     constructor(log: (String) -> Unit = {}, timing: (String) -> Unit = {}) : this(FujiConfig(), log, timing)
 
+    private val orientationTrust = OrientationWatch.Trust()
+
     override suspend fun connect(
         sockets: SocketProvider,
         params: ConnectParams,
@@ -52,6 +56,10 @@ class FujiCameraConnector internal constructor(
             setUp(session, opener, greeting.cameraName, params, status)
         } catch (e: Throwable) {
             val closedByCamera = session.disconnected.value == DisconnectReason.ClosedByCamera
+            // Given up halfway, the camera must still hear that it can stop its access point.
+            withContext(NonCancellable) {
+                withTimeoutOrNull(config.closeTimeout) { session.exclusiveToClose { session.closePolitely() } }
+            }
             session.end(DisconnectReason.ClosedByApp)
             if (closedByCamera && status.last == ConnectStatus.WaitingForCameraConfirmation) {
                 throw CameraException.Refused("The connection was declined on the camera")
@@ -73,7 +81,7 @@ class FujiCameraConnector internal constructor(
         if (opened.code != Rc.OK && opened.code != Rc.SESSION_ALREADY_OPEN) {
             throw session.rejected(Op.OPEN_SESSION, opened.code)
         }
-        val streams = FujiStreams(session, opener)
+        val streams = FujiStreams(session, opener, OrientationWatch(log, orientationTrust))
         val modes = FujiModes(session, streams)
         modes.awaitAccess { status.report(ConnectStatus.WaitingForCameraConfirmation) }
         val allowed = started.elapsedNow()

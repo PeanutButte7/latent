@@ -37,7 +37,7 @@ internal data class FocusPoint(val x: Float, val y: Float, val state: FocusState
 
 /**
  * [preview] is a JPEG, or null if the camera offered none. [handle] may follow later than the preview.
- * [orientation] is how the live view was shown when it was taken.
+ * [orientation] is how the camera was held, or else how the live view was shown, when it was taken.
  */
 internal class LastShot(val handle: MediaHandle?, val preview: ByteArray?, val orientation: CameraOrientation)
 
@@ -62,9 +62,14 @@ internal data class RemoteUiState(
     /** Photos taken on this screen. Each one briefly dims the live view. */
     val shots: Int = 0,
     val turn: LiveViewTurn = LiveViewTurn.Auto,
+    /**
+     * How the camera is held as far as we know: from the camera itself if it tells, else from the last
+     * photo, else from last time.
+     */
+    val held: CameraOrientation? = null,
 ) {
     /** How the live view is shown. */
-    val orientation: CameraOrientation get() = shownOrientation(turn, status.orientation)
+    val orientation: CameraOrientation get() = shownOrientation(turn, held)
     val live: Boolean get() = phase == Phase.Live
     val recording: Boolean get() = live && status.recordingMovie
     val busy: Boolean get() = capturing || switchingMovie || (live && status.busy && !status.recordingMovie)

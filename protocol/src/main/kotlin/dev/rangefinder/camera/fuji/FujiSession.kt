@@ -95,7 +95,8 @@ internal class FujiSession(
      *
      * A transaction that has started always runs to its end, because abandoning it would leave the
      * stream out of sync. Cancellation takes effect right after, except with [abortable], where it
-     * ends the whole session. Exceptions from [onBytes] are thrown after the transaction.
+     * ends the whole session. An operation that is only a try goes without being [patient]: it is not
+     * sent again if the camera ignores it. Exceptions from [onBytes] are thrown after the transaction.
      */
     suspend fun transact(
         op: Int,
@@ -103,6 +104,7 @@ internal class FujiSession(
         data: ByteArray? = null,
         idle: Duration = config.replyTimeout,
         abortable: Boolean = false,
+        patient: Boolean = true,
         onBytes: ((received: Int, total: Int) -> Unit)? = null,
     ): PtpReply {
         ensureOpen()
@@ -121,7 +123,7 @@ internal class FujiSession(
             // tells whether the camera is still there and gets it to listen again.
             ?: run {
                 pollEvents()
-                if (op in Op.repeatable) sendOnce(op, list, data, idle, abortable, onBytes) else null
+                if (patient && op in Op.repeatable) sendOnce(op, list, data, idle, abortable, onBytes) else null
             }
             ?: throw CameraException.Unsupported("The camera ignored ${Op.name(op)}")
         currentCoroutineContext().ensureActive()
@@ -134,8 +136,9 @@ internal class FujiSession(
         vararg params: Int,
         data: ByteArray? = null,
         idle: Duration = config.replyTimeout,
+        patient: Boolean = true,
         onBytes: ((received: Int, total: Int) -> Unit)? = null,
-    ): PtpReply = transact(op, *params, data = data, idle = idle, onBytes = onBytes)
+    ): PtpReply = transact(op, *params, data = data, idle = idle, patient = patient, onBytes = onBytes)
         .also { if (it.code != Rc.OK) throw rejected(op, it.code) }
 
     fun rejected(op: Int, code: Int) =
@@ -259,12 +262,13 @@ internal class FujiSession(
 
     // ---- Properties -----------------------------------------------------------------------------
 
-    suspend fun getProp(code: Int, idle: Duration = config.replyTimeout): ByteArray = request(Op.GET_PROP, code, idle = idle).data
+    suspend fun getProp(code: Int, idle: Duration = config.replyTimeout, patient: Boolean = true): ByteArray =
+        request(Op.GET_PROP, code, idle = idle, patient = patient).data
 
     /** An integer property, or null when the camera does not have it. */
-    suspend fun getInt(code: Int, idle: Duration = config.replyTimeout): Long? = try {
+    suspend fun getInt(code: Int, idle: Duration = config.replyTimeout, patient: Boolean = true): Long? = try {
         // Bodies answer OK with no data for properties they do not know.
-        getProp(code, idle).let { if (it.size in setOf(1, 2, 4)) LeReader(it).unsigned(it.size) else null }
+        getProp(code, idle, patient).let { if (it.size in setOf(1, 2, 4)) LeReader(it).unsigned(it.size) else null }
     } catch (_: CameraException.Rejected) {
         null
     } catch (_: CameraException.Unsupported) {

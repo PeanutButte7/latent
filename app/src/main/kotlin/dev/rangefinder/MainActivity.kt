@@ -21,4 +21,10 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // Swiped away or finished, as opposed to rotated or reclaimed by Android.
+        if (isFinishing) (application as RangefinderApp).graph.onAppClosed()
+    }
 }

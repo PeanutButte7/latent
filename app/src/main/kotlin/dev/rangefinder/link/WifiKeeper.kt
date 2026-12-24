@@ -63,6 +63,7 @@ class WifiKeeper(
      * over. Only a camera that worked and then was away for a while is connected again.
      */
     private suspend fun connect(scope: CoroutineScope) {
+        if (!recover()) return
         while (true) {
             link.state.first { it is LinkState.Bluetooth || it is LinkState.Wifi }
             if (link.state.value is LinkState.Bluetooth) {
@@ -84,6 +85,23 @@ class WifiKeeper(
         }
     }
 
+    /**
+     * Picks up a camera that an earlier life of the app left in Wi-Fi mode. Unlike other attempts
+     * this ends with the stay in the app: there is most likely no camera. False if it failed.
+     */
+    private suspend fun recover(): Boolean {
+        if (link.state.value !is LinkState.Searching || !permitted()) return true
+        try {
+            link.recoverWifi(mayAsk = false)
+            return true
+        } catch (e: LinkException) {
+            log("Picking up the camera failed: ${e.error}")
+        } catch (e: CameraException) {
+            log("Picking up the camera failed: ${e.message}")
+        }
+        return false
+    }
+
     /** Bluetooth also drops for a moment whenever the camera's access point stops. */
     private suspend fun awaitAbsence() {
         while (true) {
@@ -96,6 +114,13 @@ class WifiKeeper(
     suspend fun release() {
         // With work under way the process is awake, and the wait above sees to it.
         if (!visible.value && !busy.value) letGo()
+    }
+
+    /** The user has closed the app, as by swiping it away. Best effort: Android may not wait for it. */
+    suspend fun appClosed() {
+        if (busy.value || !link.state.value.usesWifi) return
+        log("Letting go of Wi-Fi: the app was closed")
+        link.closeWifi()
     }
 
     private suspend fun letGo() {

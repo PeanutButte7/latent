@@ -199,7 +199,7 @@ data class RemoteStatus(
     val focus: FocusState = FocusState.Idle,
     val recordingMovie: Boolean = false,
     val busy: Boolean = false,
-    /** Null while the camera has not said. [CameraRemote.liveView] frames are never turned to match. */
+    /** Null while the camera has not said, which may be always. [CameraRemote.liveView] frames are never turned to match. */
     val orientation: CameraOrientation? = null,
 )
 
@@ -244,6 +244,12 @@ interface CameraRemote {
 
     /** The file of the most recent capture. Waits briefly for the camera to name it; null if it does not. */
     suspend fun lastCaptureHandle(): MediaHandle? = null
+
+    /**
+     * How the camera was held for the most recent capture, as its file says; for when the EXIF data of
+     * [lastCapturePreview] does not. Null if the camera does not tell.
+     */
+    suspend fun lastCaptureOrientation(): CameraOrientation? = null
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -21,6 +21,10 @@ internal class Shot(var latest: TimeMark, val shotsBefore: Long?, val exposure: 
 
     /** The new file; null if the camera says there is one, but not which. */
     val handle = CompletableDeferred<MediaHandle?>()
+
+    /** What the camera itself calls the new file, once it has announced one. */
+    @Volatile
+    var objectId: Int? = null
 }
 
 /**
@@ -92,6 +96,8 @@ internal class ShotTracker(
             }
 
             Ev.OBJECT_ADDED, Ev.FUJI_OBJECT_ADDED -> {
+                val owner = before?.takeIf { !it.handle.isCompleted } ?: shot
+                if (owner.objectId == null) owner.objectId = event.params.firstOrNull()?.takeIf { it != 0 }
                 if (before?.handle?.complete(handle) == true) return
                 shot.handle.complete(handle)
                 // Raw and JPEG are two files. On a camera that announces previews, the second file

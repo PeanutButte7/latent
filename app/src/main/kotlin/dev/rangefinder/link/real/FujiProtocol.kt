@@ -155,11 +155,13 @@ internal data class FujiAdvertisement(
     }
 }
 
-/** A byte string with value equality. */
+/** A byte string with value equality. Prints only its length: tokens and serials must not reach the log. */
 internal class Bytes(val array: ByteArray) {
+    val hex get() = array.toHex()
+
     override fun equals(other: Any?) = other is Bytes && array.contentEquals(other.array)
     override fun hashCode() = array.contentHashCode()
-    override fun toString() = array.toHex()
+    override fun toString() = array.describeHidden()
 
     companion object {
         fun fromHex(hex: String) =
@@ -234,6 +236,11 @@ internal object FujiCodec {
 
 internal fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
-/** Payload for the diagnostics log. The Wi-Fi password never appears there. */
-internal fun loggable(ref: GattRef, value: ByteArray): String =
-    if (ref.characteristic == Fuji.password.characteristic) "(${value.size} bytes, hidden)" else value.toHex()
+/** What must never appear in the diagnostics log: the user shares that file. */
+private val hiddenCharacteristics = setOf(Fuji.password, Fuji.legacyToken, Fuji.geotag).map { it.characteristic }
+
+/** Payload for the diagnostics log; only its length if it holds a location or a secret. */
+internal fun loggable(characteristic: UUID, value: ByteArray): String =
+    if (characteristic in hiddenCharacteristics) value.describeHidden() else value.toHex()
+
+private fun ByteArray.describeHidden() = "($size bytes, hidden)"

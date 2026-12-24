@@ -95,8 +95,13 @@ internal class FujiSession(
         }
         // UNVERIFIED: neither reference reads the battery over Bluetooth. Check whether the X100V
         // has the standard battery service; without it the percentage stays unknown.
-        optional(Fuji.battery) { onBattery(connection.read(Fuji.battery)) }
-        optional(Fuji.battery) { connection.subscribe(Fuji.battery, indicate = false) }
+        optional(Fuji.battery) {
+            try {
+                onBattery(connection.read(Fuji.battery))
+            } finally {
+                connection.subscribe(Fuji.battery, indicate = false)
+            }
+        }
         if (!connection.isOpen) {
             throw BleException(BleException.Kind.Disconnected, "Connection lost during the handshake")
         }
@@ -199,12 +204,13 @@ internal class FujiSession(
 
             val ssid = before ?: readText(Fuji.ssid)
                 ?: throw BleException(BleException.Kind.Unsupported, "The camera reported no SSID")
-            log.log(TAG_WIFI, "Access point $ssid, ${if (password == null) "open" else "with password"}")
+            val accessPoint = AccessPoint(ssid, password)
+            log.log(TAG_WIFI, "Access point $accessPoint")
             log.log(
                 TAG_TIMING,
                 "access point: asked after ${triggered - started} ms, up ${clock() - triggered} ms later, $triggers trigger(s)",
             )
-            return AccessPoint(ssid, password)
+            return accessPoint
         } finally {
             connection.hurry(false)
         }

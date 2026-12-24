@@ -139,7 +139,7 @@ internal fun RemoteTopBar(
                     QuickSetting(timer, R.drawable.ic_remote_timer, upright, onSet)
                 }
             }
-            if (state.live) TurnButton(state.turn, state.status.orientation != null, upright, onTurn)
+            if (state.live) TurnButton(state.turn, upright, onTurn)
             IconToggleButton(gridOverlay, onToggleGrid) {
                 Icon(painterResource(R.drawable.ic_remote_grid_3x3), stringResource(R.string.remote_grid), upright)
             }
@@ -167,16 +167,10 @@ private fun Readout(@DrawableRes icon: Int, text: String, description: String, c
     }
 }
 
-/** Goes through the ways to show the live view, for when the camera itself is held upright. */
+/** Goes from automatic through the fixed ways to show the live view and back. */
 @Composable
-private fun TurnButton(
-    turn: LiveViewTurn,
-    canBeAutomatic: Boolean,
-    iconModifier: Modifier,
-    onTurn: (LiveViewTurn) -> Unit,
-) {
-    val shown = if (turn == LiveViewTurn.Auto && !canBeAutomatic) LiveViewTurn.Landscape else turn
-    val (icon, name) = when (shown) {
+private fun TurnButton(turn: LiveViewTurn, iconModifier: Modifier, onTurn: (LiveViewTurn) -> Unit) {
+    val (icon, name) = when (turn) {
         LiveViewTurn.Auto -> R.drawable.ic_remote_turn_auto to R.string.remote_turn_auto
         LiveViewTurn.Landscape -> R.drawable.ic_remote_turn_landscape to R.string.remote_turn_landscape
         LiveViewTurn.TurnedLeft -> R.drawable.ic_remote_turn_left to R.string.remote_turn_left
@@ -184,7 +178,7 @@ private fun TurnButton(
     }
     val value = stringResource(name)
     IconButton(
-        onClick = { onTurn(shown.next(canBeAutomatic)) },
+        onClick = { onTurn(turn.next()) },
         modifier = Modifier.semantics { stateDescription = value },
     ) {
         Icon(painterResource(icon), stringResource(R.string.remote_turn), iconModifier)

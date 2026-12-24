@@ -141,6 +141,7 @@ internal data class ObjectInfo(
     val fileName: String,
     /** `yyyyMMddTHHmmss`, or empty. */
     val dateCreated: String,
+    val keywords: String = "",
 )
 
 internal fun parseObjectInfo(payload: ByteArray): ObjectInfo = LeReader(payload).run {
@@ -160,7 +161,10 @@ internal fun parseObjectInfo(payload: ByteArray): ObjectInfo = LeReader(payload)
     i32() // association description
     i32() // sequence number
     val name = string()
-    ObjectInfo(format, size, width, height, name, dateCreated = if (remaining > 0) string() else "")
+    fun more() = if (remaining > 0) string() else ""
+    val created = more()
+    more() // modification date
+    ObjectInfo(format, size, width, height, name, created, keywords = more())
 }
 
 /** One property as described by [Op.GET_PROPERTY_DESCRIPTORS]. Values are unsigned, as on the wire. */

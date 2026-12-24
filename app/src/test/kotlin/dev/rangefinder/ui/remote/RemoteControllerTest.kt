@@ -109,7 +109,16 @@ class RemoteControllerTest {
         val controller: RemoteController,
         val events: List<RemoteEvent>,
         val quirks: Quirks,
+        /** Orientations to be remembered for next time. */
+        val learned: List<CameraOrientation>,
     ) {
+        suspend fun shoot(): LastShot {
+            val before = state.lastShot
+            controller.pressShutter()
+            controller.press.up()
+            return controller.state.first { it.lastShot !== before && !it.capturing }.lastShot!!
+        }
+
         val state get() = controller.state.value
         val camera get() = ((link.state.value as LinkState.Wifi).camera as QuirkyCamera).fake
         suspend fun remote(): FakeCameraRemote = camera.openRemote()
@@ -124,13 +133,15 @@ class RemoteControllerTest {
         }
     }
 
-    private fun TestScope.setup(focusFailureRate: Float = 0f): Setup {
+    private fun TestScope.setup(focusFailureRate: Float = 0f, reportsTurns: Boolean = true): Setup {
         val quirks = Quirks()
         val fake = FakeCameraConnector(
-            encoder = { _, _, _, _ -> ByteArray(4) },
+            // Just enough of a JPEG to carry an orientation.
+            encoder = { _, _, _, _ -> byteArrayOf(-1, -40, -1, -39) },
             dispatcher = StandardTestDispatcher(testScheduler),
             timeSource = testScheduler.timeSource,
             focusFailureRate = focusFailureRate,
+            reportsTurns = reportsTurns,
         )
         val link = TestLink(
             FakeCameraLink(
@@ -145,10 +156,12 @@ class RemoteControllerTest {
                 startPaired = true,
             ),
         )
-        val controller = RemoteController(link, backgroundScope, backgroundScope, testScheduler.timeSource)
+        val learned = mutableListOf<CameraOrientation>()
+        val controller =
+            RemoteController(link, backgroundScope, backgroundScope, testScheduler.timeSource, onHeld = learned::add)
         val events = mutableListOf<RemoteEvent>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { controller.events.toList(events) }
-        return Setup(link, controller, events, quirks)
+        return Setup(link, controller, events, quirks, learned)
     }
 
     private fun option(options: List<SettingOption>, label: String) = options.first { it.label == label }
@@ -420,6 +433,51 @@ class RemoteControllerTest {
         s.controller.showTurned(LiveViewTurn.Auto)
         val shot = s.controller.state.first { it.lastShot != null }.lastShot!!
         assertEquals(CameraOrientation.TurnedLeft, shot.orientation)
+    }
+
+    @Test
+    fun `without a live signal the frame turns with each photo`() = runTest {
+        val s = setup(reportsTurns = false)
+        s.controller.startFrom(CameraOrientation.TurnedLeft)
+        assertEquals("as last time", CameraOrientation.TurnedLeft, s.state.orientation)
+        s.goLive()
+        assertEquals(CameraOrientation.TurnedLeft, s.state.orientation)
+
+        s.remote().turn(CameraOrientation.TurnedRight)
+        runCurrent()
+        assertEquals("not known yet", CameraOrientation.TurnedLeft, s.state.orientation)
+        val shot = s.shoot()
+        assertEquals(CameraOrientation.TurnedRight, s.state.orientation)
+        assertEquals("the photo itself is not a photo late", CameraOrientation.TurnedRight, shot.orientation)
+
+        s.remote().turn(CameraOrientation.Landscape)
+        s.controller.showTurned(LiveViewTurn.TurnedLeft)
+        s.shoot()
+        assertEquals("a choice by hand holds", CameraOrientation.TurnedLeft, s.state.orientation)
+        s.controller.showTurned(LiveViewTurn.Auto)
+        assertEquals("and has not kept us from learning", CameraOrientation.TurnedRight, s.learned.first())
+        assertEquals(CameraOrientation.Landscape, s.state.orientation)
+        assertEquals(CameraOrientation.Landscape, s.learned.last())
+
+        s.controller.onStop()
+        assertEquals("known beyond the end of live view", CameraOrientation.Landscape, s.state.orientation)
+    }
+
+    @Test
+    fun `a live signal outweighs the photos and is there for next time`() = runTest {
+        val s = setup()
+        s.goLive()
+        s.remote().turn(CameraOrientation.TurnedLeft)
+        s.controller.pressShutter()
+        s.controller.press.up()
+        advanceTimeBy(700) // Taken, but its preview is still to come.
+        s.remote().turn(CameraOrientation.Landscape)
+        advanceTimeBy(5_000)
+        assertNotNull(s.state.lastShot)
+        assertEquals(CameraOrientation.Landscape, s.state.orientation)
+        s.controller.startFrom(CameraOrientation.TurnedRight)
+        assertEquals("too late to matter", CameraOrientation.Landscape, s.state.orientation)
+        assertEquals(CameraOrientation.Landscape, s.learned.last())
     }
 
     @Test

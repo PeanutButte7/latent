@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.rangefinder.camera.CameraOrientation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -20,7 +21,7 @@ private val Context.dataStore by preferencesDataStore(
 
 /** How the camera is held, as far as the live view is concerned. */
 enum class LiveViewTurn {
-    /** As the camera reports it; landscape while it does not. */
+    /** As the camera says, all the time or with each photo; until then as it was last time. */
     Auto,
     Landscape,
 
@@ -63,6 +64,12 @@ class AppSettings(context: Context) {
     }
     suspend fun setLiveViewTurn(turn: LiveViewTurn) = write(LIVE_VIEW_TURN, turn.name)
 
+    /** How the camera was held when that was last known; null before the first time. */
+    val cameraHeld: Flow<CameraOrientation?> = read(CAMERA_HELD, "").map { name ->
+        CameraOrientation.entries.find { it.name == name }
+    }
+    suspend fun setCameraHeld(orientation: CameraOrientation) = write(CAMERA_HELD, orientation.name)
+
     /** Read once, when the process starts. */
     val demoMode: Flow<Boolean> = read(DEMO_MODE, false)
     suspend fun setDemoMode(enabled: Boolean) = write(DEMO_MODE, enabled)
@@ -82,6 +89,7 @@ class AppSettings(context: Context) {
         val VOLUME_KEY_SHUTTER = booleanPreferencesKey("volume_key_shutter")
         val AUTO_CONNECT_WIFI = booleanPreferencesKey("auto_connect_wifi")
         val LIVE_VIEW_TURN = stringPreferencesKey("live_view_turn")
+        val CAMERA_HELD = stringPreferencesKey("camera_held")
         val DEMO_MODE = booleanPreferencesKey("demo_mode")
     }
 }

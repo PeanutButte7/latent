@@ -41,6 +41,19 @@ interface CameraLink {
      */
     suspend fun openWifi(): Camera
 
+    /**
+     * For a camera that does not answer over Bluetooth because it is still in Wi-Fi mode, as when the
+     * app was killed in the middle of a session: joins the access point it had last time directly.
+     *
+     * Gives Bluetooth a moment first. Returns null when there is nothing to recover: the camera
+     * answered after all, its access point is not known or not there, or this search for the camera
+     * has tried already. Throws like [openWifi] if the camera is there but connecting to it fails.
+     *
+     * [mayAsk]: somebody is waiting for this, so progress is shown in [state] and Android may ask to
+     * join the network. Otherwise [state] stays [LinkState.Searching] until the network is joined.
+     */
+    suspend fun recoverWifi(mayAsk: Boolean): Camera? = null
+
     /** Ends the Wi-Fi session and returns to the Bluetooth-only link. */
     suspend fun closeWifi()
 
