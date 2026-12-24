@@ -46,6 +46,7 @@ import dev.rangefinder.link.GeotagState
 import dev.rangefinder.link.LinkState
 import dev.rangefinder.link.fake.FakeCameraLink
 import dev.rangefinder.settings.AppSettings
+import dev.rangefinder.ui.common.displayName
 import dev.rangefinder.ui.common.openAppSettings
 import dev.rangefinder.ui.common.openSystemPage
 import kotlinx.coroutines.flow.Flow
@@ -130,16 +131,14 @@ private fun CameraSection(graph: AppGraph) {
     val camera = paired ?: return
 
     SettingsGroup(stringResource(R.string.settings_camera), buildList {
-        val model = camera.model
-        val title = if (model == null || model == camera.name) camera.name else "${camera.name} ($model)"
         val fix = (state as? LinkState.Blocked)?.let { blocked -> { context.openFixFor(blocked.reason) } }
-        item(title, linkStateText(state), onClick = fix)
+        item(camera.displayName, linkStateText(state), onClick = fix)
         item(stringResource(R.string.settings_forget), onClick = { confirmForget = true })
     })
 
     if (confirmForget) {
         ConfirmDialog(
-            title = stringResource(R.string.settings_forget_title, camera.name),
+            title = stringResource(R.string.settings_forget_title, camera.displayName),
             text = stringResource(R.string.settings_forget_text),
             confirm = stringResource(R.string.settings_forget_confirm),
             dismiss = stringResource(R.string.settings_cancel),
