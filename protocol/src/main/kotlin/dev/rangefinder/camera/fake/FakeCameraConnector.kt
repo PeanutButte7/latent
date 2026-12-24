@@ -1,0 +1,48 @@
+package dev.rangefinder.camera.fake
+
+import dev.rangefinder.camera.CameraConnector
+import dev.rangefinder.camera.ConnectParams
+import dev.rangefinder.camera.ConnectStatus
+import dev.rangefinder.camera.SocketProvider
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
+
+/**
+ * An X100V that lives in memory. It never opens a socket. The card belongs to the connector, so
+ * photos taken in one session are still there after reconnecting.
+ *
+ * @param dispatcher runs rendering, encoding and callbacks. Tests pass a test dispatcher.
+ * @param timeSource measures work already done, so that it counts towards the simulated latency.
+ * @param focusFailureRate 0..1, how often autofocus gives up.
+ */
+class FakeCameraConnector(
+    private val encoder: JpegEncoder,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
+    private val focusFailureRate: Float = 0.08f,
+    itemCount: Int = 240,
+    clock: () -> Long = System::currentTimeMillis,
+) : CameraConnector {
+    private val card by lazy { FakeCard(itemCount, clock) }
+
+    override suspend fun connect(
+        sockets: SocketProvider,
+        params: ConnectParams,
+        onStatus: (ConnectStatus) -> Unit,
+    ): FakeCamera {
+        onStatus(ConnectStatus.OpeningSocket)
+        delay(150.milliseconds)
+        onStatus(ConnectStatus.Handshake)
+        delay(150.milliseconds)
+        onStatus(ConnectStatus.WaitingForCameraConfirmation)
+        delay(700.milliseconds)
+        onStatus(ConnectStatus.ConfiguringSession)
+        delay(400.milliseconds)
+        val camera = FakeCamera(card, encoder, dispatcher, timeSource, focusFailureRate)
+        onStatus(ConnectStatus.Ready)
+        return camera
+    }
+}

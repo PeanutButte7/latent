@@ -1,0 +1,139 @@
+package dev.rangefinder.link
+
+import dev.rangefinder.camera.Camera
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * App-facing contract for everything between "phone" and "connected [Camera]":
+ * Bluetooth LE pairing and the always-on low-power link, the Bluetooth-to-Wi-Fi handover,
+ * joining the camera's access point, and geotagging.
+ *
+ * The UI only ever talks to this interface and to [Camera]; it never touches Bluetooth or
+ * Wi-Fi APIs directly. One process-wide instance, owned by the app graph.
+ *
+ * Runtime permissions are the UI's job: call sites must hold the permissions listed in
+ * [LinkPermissions] before calling anything that scans, connects or reads location.
+ */
+interface CameraLink {
+    /** The camera this phone is paired with, or null. Persisted across launches. */
+    val paired: StateFlow<PairedCamera?>
+
+    val state: StateFlow<LinkState>
+
+    /** Cameras currently advertising nearby. Scans while collected. */
+    fun discover(): Flow<List<DiscoveredCamera>>
+
+    /** Pairs and bonds with a camera that is in pairing mode, then keeps the BLE link up. */
+    suspend fun pair(camera: DiscoveredCamera)
+
+    /** Drops the pairing and all links. */
+    suspend fun forget()
+
+    /**
+     * Brings up the full Wi-Fi link: asks the camera over Bluetooth to start its access point,
+     * joins it, and runs the protocol handshake. Returns the existing [Camera] if already up.
+     * Progress is visible in [state] as [LinkState.WifiStarting].
+     */
+    suspend fun openWifi(): Camera
+
+    /** Ends the Wi-Fi session and returns to the Bluetooth-only link. */
+    suspend fun closeWifi()
+
+    /** Remote shutter over Bluetooth only (no live view, no Wi-Fi). */
+    suspend fun bluetoothShutter(action: ShutterAction)
+
+    val geotagging: StateFlow<GeotagState>
+
+    /** When enabled, the phone's location is pushed to the camera while the BLE link is up. */
+    suspend fun setGeotagging(enabled: Boolean)
+}
+
+data class PairedCamera(
+    /** Bluetooth address; the stable id of the pairing. */
+    val address: String,
+    val name: String,
+    val model: String?,
+)
+
+data class DiscoveredCamera(
+    val address: String,
+    val name: String,
+    val rssi: Int,
+    /** True when the camera is advertising in pairing mode and can be paired right now. */
+    val inPairingMode: Boolean,
+)
+
+enum class ShutterAction { HalfPress, FullPress, Release }
+
+sealed interface LinkState {
+    /** Nothing paired yet. */
+    data object Unpaired : LinkState
+
+    /** Paired, but Bluetooth is off or a needed permission is missing. */
+    data class Blocked(val reason: BlockReason) : LinkState
+
+    /** Paired and looking for the camera over Bluetooth (camera off or out of range). */
+    data object Searching : LinkState
+
+    /** Low-power Bluetooth link is up. Remote shutter and geotagging work here. */
+    data class Bluetooth(val batteryPercent: Int? = null) : LinkState
+
+    /** Wi-Fi handover in progress. */
+    data class WifiStarting(val step: WifiStep) : LinkState
+
+    /** Full link. [camera] stays valid until the state changes. */
+    data class Wifi(val camera: Camera) : LinkState
+
+    /** The last attempt failed. The link falls back to [Searching] or [Bluetooth] on its own. */
+    data class Failed(val error: LinkError) : LinkState
+}
+
+enum class BlockReason { BluetoothOff, MissingPermission, LocationOff }
+
+enum class WifiStep { AskingCamera, JoiningNetwork, WaitingForCameraConfirmation, Configuring }
+
+enum class LinkError {
+    PairingRejected,
+    CameraNotInPairingMode,
+    BluetoothLost,
+    CameraBusy,
+    WifiJoinDeclined,
+    WifiJoinFailed,
+    CameraRefused,
+    Timeout,
+    Unknown,
+}
+
+sealed interface GeotagState {
+    data object Off : GeotagState
+
+    /** On, waiting for the BLE link or a location fix. */
+    data object Waiting : GeotagState
+
+    /** On and syncing; [lastSyncMillis] is when the camera last received a fix. */
+    data class Active(val lastSyncMillis: Long) : GeotagState
+}
+
+object LinkPermissions {
+    /** Needed to scan, pair and keep the BLE link (Android 12+). */
+    val bluetooth = listOf(
+        "android.permission.BLUETOOTH_SCAN",
+        "android.permission.BLUETOOTH_CONNECT",
+    )
+
+    /** Needed for geotagging. */
+    val location = listOf(
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+    )
+
+    /** Needed in addition to [location] for geotagging while the app is not on screen. */
+    const val backgroundLocation = "android.permission.ACCESS_BACKGROUND_LOCATION"
+
+    /** Needed on Android 13+ to join the camera's Wi-Fi network. */
+    const val nearbyWifi = "android.permission.NEARBY_WIFI_DEVICES"
+
+    /** Needed on Android 13+ for the import and geotagging notifications. */
+    const val notifications = "android.permission.POST_NOTIFICATIONS"
+}

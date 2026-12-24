@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Rangefinder</string>
+
+    <!-- Placeholder screens: replace with each screen's own strings -->
+    <string name="pairing_title">Pair camera</string>
+    <string name="home_title">Library</string>
+    <string name="remote_title">Remote</string>
+    <string name="viewer_title">Viewer</string>
+    <string name="settings_title">Settings</string>
+</resources>

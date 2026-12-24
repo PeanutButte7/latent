@@ -1,0 +1,126 @@
+package dev.rangefinder.camera.fake
+
+import dev.rangefinder.camera.CameraException
+import dev.rangefinder.camera.CameraGallery
+import dev.rangefinder.camera.CameraMode
+import dev.rangefinder.camera.MediaHandle
+import dev.rangefinder.camera.MediaInfo
+import dev.rangefinder.camera.MediaKind
+import dev.rangefinder.camera.TransferProgress
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.asSharedFlow
+import java.io.ByteArrayOutputStream
+import java.io.OutputStream
+import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+internal class FakeCameraGallery(private val camera: FakeCamera) : CameraGallery {
+    override val added: Flow<MediaHandle> = camera.card.added.asSharedFlow()
+
+    override suspend fun handles(): List<MediaHandle> = camera.transaction(CameraMode.Gallery) {
+        delay(120.milliseconds)
+        camera.card.handlesNewestFirst()
+    }
+
+    override suspend fun info(handle: MediaHandle): MediaInfo = camera.transaction(CameraMode.Gallery) {
+        delay(15.milliseconds)
+        camera.card.file(handle).info
+    }
+
+    override suspend fun thumbnail(handle: MediaHandle): ByteArray = camera.transaction(CameraMode.Gallery) {
+        val started = camera.timeSource.markNow()
+        val jpeg = camera.card.file(handle).render(longEdge = 160, grain = 0, quality = 75)
+        started.delayUntil(40.milliseconds)
+        jpeg
+    }
+
+    override suspend fun preview(
+        handle: MediaHandle,
+        onProgress: (TransferProgress) -> Unit,
+    ): ByteArray = camera.transaction(CameraMode.Gallery) {
+        val file = camera.card.file(handle)
+        if (file.info.kind == MediaKind.Movie) throw CameraException.Unsupported("Movies have no preview")
+        val started = camera.timeSource.markNow()
+        val jpeg = file.render(longEdge = 1600, grain = 4, quality = 85)
+        for (step in 1..PREVIEW_STEPS) {
+            started.delayUntil(350.milliseconds * step / PREVIEW_STEPS)
+            camera.ensureOpen()
+            onProgress(TransferProgress(jpeg.size.toLong() * step / PREVIEW_STEPS, jpeg.size.toLong()))
+        }
+        jpeg
+    }
+
+    /**
+     * JPEGs only: RAW and movies throw [CameraException.Unsupported].
+     *
+     * The image is really 3120x2080, half of what [MediaInfo] claims, to keep the pixel buffer
+     * within a phone's heap. Its byte count matches [MediaInfo.sizeBytes] exactly.
+     */
+    override suspend fun download(
+        handle: MediaHandle,
+        sink: OutputStream,
+        onProgress: (TransferProgress) -> Unit,
+    ) = camera.transaction(CameraMode.Gallery) {
+        val file = camera.card.file(handle)
+        if (file.info.kind != MediaKind.Jpeg) {
+            throw CameraException.Unsupported("${file.info.fileName} cannot be sent over Wi-Fi")
+        }
+        val started = camera.timeSource.markNow()
+        val total = file.info.sizeBytes!!.toInt()
+        val jpeg = QUALITIES.firstNotNullOf { quality ->
+            file.render(longEdge = 3120, grain = 9, quality = quality).takeIf { it.size <= total - 4 }
+        }.paddedTo(total)
+
+        var sent = 0
+        while (sent < total) {
+            val count = minOf(CHUNK_BYTES, total - sent)
+            started.delayUntil(1.seconds * (sent + count) / BYTES_PER_SECOND)
+            camera.ensureOpen()
+            sink.write(jpeg, sent, count)
+            sent += count
+            onProgress(TransferProgress(sent.toLong(), total.toLong()))
+        }
+    }
+
+    private fun FakeFile.render(longEdge: Int, grain: Int, quality: Int): ByteArray {
+        val width = info.widthPx!!
+        val height = info.heightPx!!
+        val scale = longEdge.toDouble() / maxOf(width, height)
+        return camera.render(scene, (width * scale).roundToInt(), (height * scale).roundToInt(), grain, quality)
+    }
+
+    private companion object {
+        const val PREVIEW_STEPS = 7
+        const val CHUNK_BYTES = 64 * 1024
+        const val BYTES_PER_SECOND = 2_000_000
+        val QUALITIES = listOf(92, 80, 60, 30)
+    }
+}
+
+/** Grows a JPEG to exactly [total] bytes with comment segments after the SOI marker. */
+internal fun ByteArray.paddedTo(total: Int): ByteArray {
+    var missing = total - size
+    require(missing == 0 || missing >= MIN_SEGMENT) { "Cannot pad $size bytes to $total" }
+    val out = ByteArrayOutputStream(total)
+    out.write(this, 0, 2)
+    while (missing > 0) {
+        var segment = minOf(missing, MAX_SEGMENT)
+        // Never leave a remainder too small to be a segment of its own.
+        if (missing - segment in 1 until MIN_SEGMENT) segment -= MIN_SEGMENT
+        val length = segment - 2
+        out.write(0xFF)
+        out.write(0xFE)
+        out.write(length shr 8)
+        out.write(length and 0xFF)
+        out.write(ByteArray(segment - MIN_SEGMENT))
+        missing -= segment
+    }
+    out.write(this, 2, size - 2)
+    return out.toByteArray()
+}
+
+/** Marker plus length field. */
+private const val MIN_SEGMENT = 4
+private const val MAX_SEGMENT = 0xFFFF + 2

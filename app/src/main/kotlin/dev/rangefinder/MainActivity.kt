@@ -1,0 +1,24 @@
+package dev.rangefinder
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
+import dev.rangefinder.ui.nav.RangefinderNavHost
+import dev.rangefinder.ui.theme.RangefinderTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        val graph = (application as RangefinderApp).graph
+        setContent {
+            CompositionLocalProvider(LocalAppGraph provides graph) {
+                RangefinderTheme {
+                    RangefinderNavHost()
+                }
+            }
+        }
+    }
+}
