@@ -1,0 +1,338 @@
+package dev.rangefinder.ui.remote
+
+import dev.rangefinder.camera.Camera
+import dev.rangefinder.camera.CameraException
+import dev.rangefinder.camera.CameraMode
+import dev.rangefinder.camera.DisconnectReason
+import dev.rangefinder.camera.FocusState
+import dev.rangefinder.camera.SettingId
+import dev.rangefinder.camera.SettingOption
+import dev.rangefinder.camera.fake.FakeCamera
+import dev.rangefinder.camera.fake.FakeCameraConnector
+import dev.rangefinder.camera.fake.FakeCameraRemote
+import dev.rangefinder.camera.fake.X100VSettings
+import dev.rangefinder.link.BlockReason
+import dev.rangefinder.link.CameraLink
+import dev.rangefinder.link.LinkError
+import dev.rangefinder.link.LinkException
+import dev.rangefinder.link.LinkState
+import dev.rangefinder.link.ShutterAction
+import dev.rangefinder.link.fake.FakeCameraLink
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class RemoteControllerTest {
+    /** Records Bluetooth shutter actions, and can be told to fail the next Wi-Fi attempt. */
+    private class TestLink(private val fake: FakeCameraLink) : CameraLink by fake {
+        val shutter = mutableListOf<ShutterAction>()
+        var nextFailure: LinkError? = null
+
+        override suspend fun openWifi(): Camera {
+            nextFailure?.let {
+                nextFailure = null
+                throw LinkException(it)
+            }
+            return fake.openWifi()
+        }
+
+        override suspend fun bluetoothShutter(action: ShutterAction) {
+            shutter += action
+            fake.bluetoothShutter(action)
+        }
+    }
+
+    private class Setup(val link: TestLink, val controller: RemoteController, val events: List<RemoteEvent>) {
+        val state get() = controller.state.value
+        val camera get() = (link.state.value as LinkState.Wifi).camera as FakeCamera
+        suspend fun remote(): FakeCameraRemote = camera.openRemote()
+        suspend fun goLive() {
+            controller.onResume(permitted = true)
+            controller.state.first { it.live && it.settings.isNotEmpty() }
+        }
+    }
+
+    private fun TestScope.setup(focusFailureRate: Float = 0f): Setup {
+        val link = TestLink(
+            FakeCameraLink(
+                connector = FakeCameraConnector(
+                    encoder = { _, _, _, _ -> ByteArray(4) },
+                    dispatcher = StandardTestDispatcher(testScheduler),
+                    timeSource = testScheduler.timeSource,
+                    focusFailureRate = focusFailureRate,
+                ),
+                scope = backgroundScope,
+                startPaired = true,
+            ),
+        )
+        val controller = RemoteController(link, backgroundScope, backgroundScope, testScheduler.timeSource)
+        val events = mutableListOf<RemoteEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { controller.events.toList(events) }
+        return Setup(link, controller, events)
+    }
+
+    private fun option(options: List<SettingOption>, label: String) = options.first { it.label == label }
+
+    @Test
+    fun `entering brings the link up, step by step, to live view`() = runTest {
+        val s = setup()
+        val seen = mutableListOf<LinkState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            s.controller.state.collect { if (seen.lastOrNull() != it.link) seen += it.link }
+        }
+        assertEquals(Phase.Connecting, s.state.phase)
+        assertFalse(s.state.canShoot)
+        s.goLive()
+        assertEquals(LinkState.Searching, seen.first())
+        assertEquals(4, seen.count { it is LinkState.WifiStarting })
+        assertEquals(CameraMode.Remote, s.camera.mode.value)
+        assertEquals(412, s.state.status.shotsRemaining)
+        assertEquals(78, s.state.batteryPercent)
+        assertNotNull(s.controller.frames.first())
+    }
+
+    @Test
+    fun `the shutter works over bluetooth before live view is up`() = runTest {
+        val s = setup()
+        s.controller.onResume(permitted = true)
+        s.controller.state.first { it.blind }
+        assertTrue(s.controller.pressShutter())
+        s.controller.press.up()
+        assertFalse("busy while shooting", s.controller.pressShutter())
+        advanceTimeBy(600)
+        assertEquals(listOf(ShutterAction.FullPress, ShutterAction.Release), s.link.shutter)
+
+        s.link.shutter.clear()
+        assertTrue(s.controller.pressShutter())
+        advanceTimeBy(300)
+        s.controller.press.cancel()
+        advanceTimeBy(300)
+        assertEquals(listOf(ShutterAction.HalfPress, ShutterAction.Release), s.link.shutter)
+    }
+
+    @Test
+    fun `a half-press begun over bluetooth is finished over bluetooth`() = runTest {
+        val s = setup()
+        s.controller.onResume(permitted = true)
+        s.controller.state.first { it.blind }
+        s.controller.pressShutter()
+        s.controller.state.first { it.live }
+        s.controller.press.up()
+        advanceTimeBy(1_000)
+        assertEquals(
+            listOf(ShutterAction.HalfPress, ShutterAction.FullPress, ShutterAction.Release),
+            s.link.shutter,
+        )
+    }
+
+    @Test
+    fun `a failed attempt says why and does not retry by itself`() = runTest {
+        val s = setup()
+        s.link.nextFailure = LinkError.WifiJoinDeclined
+        s.controller.onResume(permitted = true)
+        s.controller.state.first { it.phase is Phase.Failed }
+        // The system dialog closing resumes the screen. That must not open the dialog again.
+        s.controller.onResume(permitted = true)
+        advanceTimeBy(5_000)
+        assertEquals(Phase.Failed(LinkError.WifiJoinDeclined), s.state.phase)
+        assertTrue("can still shoot over Bluetooth", s.state.canShoot)
+
+        s.controller.connect()
+        s.controller.state.first { it.live }
+    }
+
+    @Test
+    fun `without permission it stays off wifi`() = runTest {
+        val s = setup()
+        s.controller.onResume(permitted = false)
+        advanceTimeBy(5_000)
+        assertEquals(Phase.Blocked(BlockReason.MissingPermission), s.state.phase)
+        assertTrue(s.state.link is LinkState.Bluetooth)
+        s.controller.onStop()
+        s.controller.onResume(permitted = true)
+        s.controller.state.first { it.live }
+    }
+
+    @Test
+    fun `coming back from the viewer reopens remote mode`() = runTest {
+        val s = setup()
+        s.goLive()
+        s.controller.onOpeningViewer()
+        s.camera.openGallery()
+        s.controller.onStop()
+        advanceTimeBy(5_000)
+        assertEquals("left alone while the viewer is open", CameraMode.Gallery, s.camera.mode.value)
+
+        s.goLive()
+        assertEquals(CameraMode.Remote, s.camera.mode.value)
+        assertTrue(s.events.isEmpty())
+    }
+
+    @Test
+    fun `a stale remote is reopened and the command retried without a message`() = runTest {
+        val s = setup()
+        s.goLive()
+        s.camera.openGallery()
+        val acros = option(X100VSettings.filmSimulations, "Acros")
+        s.controller.set(SettingId.FilmSimulation, acros)
+        advanceTimeBy(2_000)
+        assertEquals(CameraMode.Remote, s.camera.mode.value)
+        assertEquals(acros, s.remote().settings.value[SettingId.FilmSimulation]?.current)
+        assertTrue(s.state.live)
+        assertTrue(s.events.isEmpty())
+    }
+
+    @Test
+    fun `when something else keeps the camera, live view pauses and can be resumed`() = runTest {
+        val s = setup()
+        s.goLive()
+        s.camera.openGallery()
+        advanceTimeBy(1_500)
+        assertEquals(Phase.Paused, s.state.phase)
+        s.controller.connect()
+        s.controller.state.first { it.live }
+    }
+
+    @Test
+    fun `a new value shows at once and stays`() = runTest {
+        val s = setup()
+        s.goLive()
+        val iso = option(X100VSettings.isos, "800")
+        val shown = mutableListOf<String?>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            s.controller.state.collect { state ->
+                val label = state.settings[SettingId.Iso]?.current?.label
+                if (shown.lastOrNull() != label) shown += label
+            }
+        }
+        s.controller.set(SettingId.Iso, iso)
+        assertEquals("800", s.state.settings[SettingId.Iso]?.current?.label)
+        advanceTimeBy(2_000)
+        assertEquals(listOf("Auto", "800"), shown)
+        assertEquals(iso, s.remote().settings.value[SettingId.Iso]?.current)
+    }
+
+    @Test
+    fun `a refused value goes back to the camera's own and says so`() = runTest {
+        val s = setup()
+        s.goLive()
+        s.controller.set(SettingId.Iso, SettingOption(raw = 999, label = "999"))
+        assertEquals("999", s.state.settings[SettingId.Iso]?.current?.label)
+        advanceTimeBy(200)
+        assertEquals("Auto", s.state.settings[SettingId.Iso]?.current?.label)
+        assertEquals(listOf(RemoteEvent.SettingRefused(SettingId.Iso, "999")), s.events)
+    }
+
+    @Test
+    fun `read-only settings have no dial, and turning a real dial shows up`() = runTest {
+        val s = setup()
+        s.goLive()
+        s.controller.toggleDial(SettingId.Aperture)
+        assertNull(s.state.openDial)
+        s.remote().turnDial(SettingId.Aperture, option(X100VSettings.apertures, "f/8"))
+        runCurrent()
+        assertEquals("f/8", s.state.settings[SettingId.Aperture]?.current?.label)
+
+        s.controller.toggleDial(SettingId.Iso)
+        assertEquals(SettingId.Iso, s.state.openDial)
+        s.controller.toggleDial(SettingId.Iso)
+        assertNull(s.state.openDial)
+    }
+
+    @Test
+    fun `losing the link says so and reconnecting works`() = runTest {
+        val s = setup()
+        s.goLive()
+        s.controller.toggleDial(SettingId.Iso)
+        s.camera.disconnect(DisconnectReason.Failed(CameraException.Io("gone")))
+        runCurrent()
+        assertEquals(Phase.Lost, s.state.phase)
+        assertNull(s.state.openDial)
+        advanceTimeBy(5_000)
+        assertEquals("waits for the user", Phase.Lost, s.state.phase)
+
+        s.controller.connect()
+        s.controller.state.first { it.live }
+        assertNotNull(s.controller.frames.first())
+    }
+
+    @Test
+    fun `a tap on the shutter takes a photo and updates the thumbnail`() = runTest {
+        val s = setup()
+        s.goLive()
+        assertTrue(s.controller.pressShutter())
+        s.controller.press.up()
+        assertTrue(s.state.capturing)
+        val shot = s.controller.state.first { it.lastShot != null }.lastShot!!
+        assertNotNull(shot.handle)
+        assertNotNull(shot.preview)
+        assertFalse(s.state.capturing)
+        assertEquals(411, s.state.status.shotsRemaining)
+        assertEquals(listOf<RemoteEvent>(RemoteEvent.ShutterFired), s.events)
+    }
+
+    @Test
+    fun `leaving during a half-press lets go of it`() = runTest {
+        val s = setup()
+        s.goLive()
+        val remote = s.remote()
+        s.controller.pressShutter()
+        advanceTimeBy(600)
+        assertEquals(FocusState.Locked, remote.status.value.focus)
+        assertEquals(listOf<RemoteEvent>(RemoteEvent.FocusLocked), s.events)
+        s.controller.onStop()
+        runCurrent()
+        assertEquals(FocusState.Idle, remote.status.value.focus)
+    }
+
+    @Test
+    fun `focus point follows the camera and then goes away`() = runTest {
+        val locked = setup()
+        locked.goLive()
+        locked.controller.focusAt(0.2f, 0.7f)
+        assertEquals(FocusState.Focusing, locked.state.focusPoint?.state)
+        advanceTimeBy(300)
+        assertEquals(FocusState.Locked, locked.state.focusPoint?.state)
+        advanceTimeBy(1_500)
+        assertNull(locked.state.focusPoint)
+
+        val failing = setup(focusFailureRate = 1f)
+        failing.goLive()
+        failing.controller.focusAt(0.2f, 0.7f)
+        advanceTimeBy(300)
+        assertEquals(FocusState.Failed, failing.state.focusPoint?.state)
+        assertEquals(listOf<RemoteEvent>(RemoteEvent.FocusFailed), failing.events)
+    }
+
+    @Test
+    fun `video mode starts and stops a recording`() = runTest {
+        val s = setup()
+        s.goLive()
+        s.controller.setMode(ShootingMode.Video)
+        s.controller.pressShutter()
+        s.controller.press.up()
+        s.controller.state.first { it.recording && !it.busy }
+        advanceTimeBy(3_000)
+        assertEquals(3, s.state.recordingSince!!.elapsedNow().inWholeSeconds)
+        s.controller.setMode(ShootingMode.Photo)
+        assertEquals("no switching while recording", ShootingMode.Video, s.state.mode)
+        s.controller.pressShutter()
+        s.controller.press.up()
+        s.controller.state.first { !it.recording && !it.busy }
+        assertNull(s.state.recordingSince)
+    }
+}
