@@ -228,7 +228,7 @@ internal fun SetupPage(
 internal fun BodyText(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        modifier.padding(horizontal = 8.dp),
+        modifier,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodyLarge,
     )
