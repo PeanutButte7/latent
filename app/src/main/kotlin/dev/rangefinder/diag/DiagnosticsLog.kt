@@ -18,7 +18,13 @@ class DiagnosticsLog(private val capacity: Int = 4000) {
     fun log(tag: String, message: String) {
         val line = "${time.format(Instant.now())} [$tag] $message"
         // Debug builds mirror to logcat so a session can be watched live over USB.
-        if (BuildConfig.DEBUG) Log.d("RF", "[$tag] $message")
+        if (BuildConfig.DEBUG) {
+            try {
+                Log.d("RF", "[$tag] $message")
+            } catch (_: RuntimeException) {
+                // android.util.Log is a stub in JVM unit tests.
+            }
+        }
         synchronized(lines) {
             if (lines.size == capacity) lines.removeFirst()
             lines.addLast(line)
