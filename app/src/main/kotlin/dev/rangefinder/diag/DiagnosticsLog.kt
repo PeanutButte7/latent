@@ -1,5 +1,7 @@
 package dev.rangefinder.diag
 
+import android.util.Log
+import dev.rangefinder.BuildConfig
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -15,6 +17,8 @@ class DiagnosticsLog(private val capacity: Int = 4000) {
     /** [tag] names the area, e.g. "ble", "wifi", "ptp". */
     fun log(tag: String, message: String) {
         val line = "${time.format(Instant.now())} [$tag] $message"
+        // Debug builds mirror to logcat so a session can be watched live over USB.
+        if (BuildConfig.DEBUG) Log.d("RF", "[$tag] $message")
         synchronized(lines) {
             if (lines.size == capacity) lines.removeFirst()
             lines.addLast(line)
