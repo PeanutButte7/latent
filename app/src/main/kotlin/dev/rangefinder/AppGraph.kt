@@ -3,6 +3,7 @@ package dev.rangefinder
 import android.content.Context
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.rangefinder.camera.fake.FakeCameraConnector
+import dev.rangefinder.diag.DiagnosticsLog
 import dev.rangefinder.link.CameraLink
 import dev.rangefinder.link.fake.AndroidJpegEncoder
 import dev.rangefinder.link.fake.FakeCameraLink
@@ -30,6 +31,9 @@ class AppGraph(
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val settings = AppSettings(appContext)
+
+    /** Link and protocol trace for troubleshooting; shared from Settings. */
+    val diagnostics = DiagnosticsLog()
 
     val link: CameraLink = if (demoMode) createFakeLink() else createRealLink()
 
