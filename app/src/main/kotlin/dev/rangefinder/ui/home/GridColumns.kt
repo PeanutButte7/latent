@@ -2,8 +2,6 @@ package dev.rangefinder.ui.home
 
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -16,7 +14,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 internal const val MAX_COLUMNS = 3
@@ -68,12 +65,10 @@ internal class GridColumnsState(
 
     private var settling: Job? = null
 
-    fun cycle(grid: LazyGridState) {
+    fun cycle() {
         settling?.cancel()
         scale = 1f
-        val top = grid.firstVisibleItemIndex
         columns = if (columns == 1) MAX_COLUMNS else columns - 1
-        grid.requestScrollToItem(top)
         onChosen(columns)
     }
 
@@ -83,11 +78,11 @@ internal class GridColumnsState(
         if (abs(scale - 1f) < 0.001f) pivot = centroid
     }
 
-    /** [aspectRatio] of the item at an index, for the one-column layout. */
-    fun pinch(zoom: Float, grid: LazyGridState, aspectRatio: (Int) -> Float) {
+    /** The photo under the fingers is still under them after a change of columns. */
+    fun pinch(zoom: Float, grid: MasonryState) {
         val step = pinchStep(columns, scale, zoom)
         if (step.columns != columns) {
-            keepInPlace(grid, step.columns, aspectRatio)
+            grid.keepInPlace(pivot)
             columns = step.columns
         }
         scale = step.scale
@@ -109,29 +104,5 @@ internal class GridColumnsState(
                 animationSpec = spring(dampingRatio = 0.85f, stiffness = 700f, visibilityThreshold = 0.001f),
             ) { value, _ -> scale = value }
         }
-    }
-
-    /** Scrolls so that the photo under the fingers is still under them in the new layout. */
-    private fun keepInPlace(grid: LazyGridState, newColumns: Int, aspectRatio: (Int) -> Float) {
-        val layout = grid.layoutInfo
-        val item = grid.itemNear(pivot) ?: return
-        val y = pivot.y - layout.beforeContentPadding
-        val fraction = ((y - item.offset.y) / item.size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-        val newWidth = layout.viewportSize.width.toFloat() / newColumns
-        val newHeight = if (newColumns == 1) newWidth / aspectRatio(item.index) else newWidth
-        grid.requestScrollToItem(item.index, (fraction * newHeight - y).roundToInt())
-    }
-}
-
-/** The item at [position], or the closest one if that is a gap. Position is relative to the grid. */
-internal fun LazyGridState.itemNear(position: Offset): LazyGridItemInfo? {
-    val x = position.x
-    val y = position.y - layoutInfo.beforeContentPadding
-    fun distance(value: Float, start: Int, size: Int) =
-        maxOf(start - value, value - (start + size), 0f)
-    return layoutInfo.visibleItemsInfo.minByOrNull {
-        val dx = distance(x, it.offset.x, it.size.width)
-        val dy = distance(y, it.offset.y, it.size.height)
-        dx * dx + dy * dy
     }
 }

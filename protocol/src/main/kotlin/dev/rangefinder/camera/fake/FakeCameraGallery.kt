@@ -27,16 +27,17 @@ internal class FakeCameraGallery(private val camera: FakeCamera) : CameraGallery
     }
 
     override suspend fun info(handle: MediaHandle): MediaInfo = camera.transaction(CameraMode.Gallery) {
-        delay(15.milliseconds)
+        describe(handle)
         camera.card.file(handle).info
     }
 
     override suspend fun thumbnail(handle: MediaHandle): ByteArray = camera.transaction(CameraMode.Gallery) {
+        describe(handle)
         val started = camera.timeSource.markNow()
         val file = camera.card.file(handle)
-        val plain = file.render(longEdge = 160, grain = 0, quality = 75)
+        val plain = file.render(longEdge = 640, grain = 0, quality = 75)
         val jpeg = if (file.storage == Storage.TurnedSilently) plain else file.tagged(plain)
-        started.delayUntil(40.milliseconds)
+        started.delayUntil(20.milliseconds)
         jpeg
     }
 
@@ -49,7 +50,7 @@ internal class FakeCameraGallery(private val camera: FakeCamera) : CameraGallery
         val started = camera.timeSource.markNow()
         val jpeg = file.tagged(file.render(longEdge = 1600, grain = 4, quality = 85))
         for (step in 1..PREVIEW_STEPS) {
-            started.delayUntil(350.milliseconds * step / PREVIEW_STEPS)
+            started.delayUntil(1.seconds * step / PREVIEW_STEPS)
             camera.ensureOpen()
             onProgress(TransferProgress(jpeg.size.toLong() * step / PREVIEW_STEPS, jpeg.size.toLong()))
         }
@@ -89,6 +90,12 @@ internal class FakeCameraGallery(private val camera: FakeCamera) : CameraGallery
             sent += count
             onProgress(TransferProgress(sent.toLong(), total.toLong()))
         }
+    }
+
+    /** The slow part of nearly everything: on the X100V each file's info takes this long to read. */
+    private suspend fun describe(handle: MediaHandle) {
+        camera.card.file(handle)
+        if (camera.described.add(handle)) delay(140.milliseconds)
     }
 
     /** The pixels as stored, without saying which way up they belong. */

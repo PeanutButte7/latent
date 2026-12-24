@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.MediaStore.Files.FileColumns
+import androidx.exifinterface.media.ExifInterface
 import dev.rangefinder.camera.MediaKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import kotlin.time.Duration.Companion.milliseconds
 
 /** One photo or movie in the app's album. */
@@ -89,6 +91,9 @@ class ImportedLibrary(
         if (items == null || history == null) null else ImportedIndex(items, history)
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
+    /** Sizes read from the files themselves, for those the system has none for, such as RAW. */
+    private val measured = HashMap<Long, Pair<Int, Int>>()
+
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) = refresh()
     }
@@ -150,7 +155,28 @@ class ImportedLibrary(
                 )
             }
         }
-        items
+        items.map { item ->
+            if (item.widthPx != null && item.heightPx != null || item.kind == MediaKind.Movie) return@map item
+            val size = measured[item.id] ?: measure(item.uri)?.also { measured[item.id] = it }
+            if (size == null) item else item.copy(widthPx = size.first, heightPx = size.second)
+        }
+    }
+
+    /** As displayed. */
+    private fun measure(uri: Uri): Pair<Int, Int>? = try {
+        resolver.openInputStream(uri)?.use(::ExifInterface)?.let { exif ->
+            val width = exif.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0)
+            val height = exif.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0)
+            when {
+                width <= 0 || height <= 0 -> null
+                exif.rotationDegrees % 180 == 90 -> height to width
+                else -> width to height
+            }
+        }
+    } catch (_: IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
     }
 
     companion object {

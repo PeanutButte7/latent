@@ -62,17 +62,21 @@ import dev.rangefinder.media.ImportedItem
 import dev.rangefinder.media.ImportedThumbnail
 import dev.rangefinder.media.LetterboxCrop
 import dev.rangefinder.media.LibraryPhase
+import dev.rangefinder.media.PhotoShape
 import dev.rangefinder.media.PixelBox
 import dev.rangefinder.media.Rendition
 import dev.rangefinder.media.RequestPriority
+import dev.rangefinder.media.aspectRatio
+import dev.rangefinder.media.displaySize
+import dev.rangefinder.media.turnedLike
 import dev.rangefinder.ui.common.openInPhotos
 import dev.rangefinder.ui.common.rememberReduceMotion
+import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
-import kotlin.math.roundToInt
-import kotlin.time.Duration.Companion.milliseconds
 
 /** One entry of the list the viewer pages through. */
 internal sealed interface ViewerEntry {
@@ -91,25 +95,43 @@ internal sealed interface ViewerEntry {
 internal data class Photo(
     val item: CameraItem?,
     val file: CameraFile?,
+    /** Which way up the image from the camera belongs. Null while unknown. */
+    val shape: PhotoShape?,
     /** The full image on the phone, if there is one. */
     val copy: ImportedItem?,
 ) {
     val fileName get() = file?.info?.fileName ?: copy?.fileName
     val kind get() = file?.info?.kind ?: copy?.kind
-    val width get() = file?.info?.widthPx ?: copy?.widthPx
-    val height get() = file?.info?.heightPx ?: copy?.heightPx
+
+    /** As displayed. The camera describes a portrait photo lying on its side. */
+    private val size: Pair<Int?, Int?>? = when {
+        file == null -> null
+        shape != null -> turnedLike(shape, file.info)
+        copy?.widthPx != null -> null
+        else -> file.info.widthPx to file.info.heightPx
+    }
+    val width get() = size?.first ?: copy?.widthPx
+    val height get() = size?.second ?: copy?.heightPx
+
+    /** For the page before any image is there. */
+    val aspectRatio: Float
+        get() {
+            val own = copy?.widthPx?.toFloat()?.div(copy.heightPx ?: 0)?.takeIf { it > 0 && it.isFinite() }
+            return own ?: aspectRatio(file, shape)
+        }
     val sizeBytes get() = file?.info?.sizeBytes ?: copy?.sizeBytes
     val takenAtMillis get() = file?.info?.capturedAtMillis ?: copy?.takenAtMillis
 }
 
 @Composable
 internal fun rememberPhoto(entry: ViewerEntry): Photo = when (entry) {
-    is ViewerEntry.OnPhone -> remember(entry) { Photo(null, null, entry.item) }
+    is ViewerEntry.OnPhone -> remember(entry) { Photo(null, null, null, entry.item) }
     is ViewerEntry.OnCamera -> {
         val file by entry.item.file.collectAsState()
+        val shape by entry.item.shape.collectAsState()
         val index by LocalAppGraph.current.media.imported.index.collectAsState()
         val copy = remember(file, index) { file?.let { index?.find(it) } }
-        remember(entry, file, copy) { Photo(entry.item, file, copy) }
+        remember(entry, file, shape, copy) { Photo(entry.item, file, shape, copy) }
     }
 }
 
@@ -159,10 +181,9 @@ internal fun ViewerPage(
         contentAlignment = Alignment.Center,
     ) {
         val container = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
-        // The decoded image knows its shape best: the camera may report a portrait photo lying down.
+        // The decoded image knows its shape best.
         var decodedRatio by remember(photo.item, photo.copy?.id) { mutableFloatStateOf(0f) }
-        val reported = photo.width?.toFloat()?.div(photo.height ?: 0)?.takeIf { it > 0 && it.isFinite() }
-        val ratio = decodedRatio.takeIf { it > 0 } ?: reported ?: 1.5f
+        val ratio = decodedRatio.takeIf { it > 0 } ?: photo.aspectRatio
         val fitted =
             if (container.width / container.height > ratio) Size(container.height * ratio, container.height)
             else Size(container.width, container.width / ratio)
@@ -239,15 +260,18 @@ private fun PhotoLayers(photo: Photo, onImage: () -> Unit, onSharpImage: (aspect
     val fill = Modifier.fillMaxSize()
     val item = photo.item
     val file = photo.file
-    if (item != null && file != null) {
-        val thumbnail = remember(item, file.key) {
+    if (item != null && file != null && (photo.shape != null || file.info.kind == MediaKind.Movie)) {
+        // Not before it is known which way up it belongs.
+        val thumbnail = remember(item, file.key, photo.shape) {
             ImageRequest.Builder(context)
                 .data(CameraImage(item, file.key, Rendition.Thumbnail, RequestPriority.VisibleThumbnail))
                 .allowHardware(false)
-                .transformations(LetterboxCrop(file.info.widthPx ?: 0, file.info.heightPx ?: 0))
+                .transformations(LetterboxCrop(displaySize(file.info, photo.shape)))
                 .build()
         }
         AsyncImage(thumbnail, null, loader, fill, contentScale = ContentScale.Fit, onSuccess = { onImage() })
+    }
+    if (item != null && file != null) {
         // RAW copies are the exception: the phone may not be able to open them.
         val replaced = photo.copy != null && photo.copy.kind != MediaKind.Raw
         if (file.info.kind != MediaKind.Movie && !replaced) {

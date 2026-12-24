@@ -31,8 +31,12 @@ class CameraImage(
     val rendition: Rendition,
     val priority: RequestPriority,
 ) {
+    /** A thumbnail may not say which way up it belongs, so the decoded image depends on this. */
+    internal val orientation = if (rendition == Rendition.Thumbnail) item.shape.value?.orientation else null
+
     override fun equals(other: Any?) =
-        other is CameraImage && other.item === item && other.key == key && other.rendition == rendition
+        other is CameraImage && other.item === item && other.key == key && other.rendition == rendition &&
+            other.orientation == orientation
 
     override fun hashCode() = 31 * key.hashCode() + rendition.hashCode()
 }
@@ -43,7 +47,7 @@ data class ImportedThumbnail(val item: ImportedItem)
 internal fun mediaImageLoader(context: Context, camera: CameraLibrary): ImageLoader =
     ImageLoader.Builder(context)
         .components {
-            add(Keyer<CameraImage> { data, _ -> "camera:${data.rendition}:${data.key.value}" })
+            add(Keyer<CameraImage> { data, _ -> "camera:${data.rendition}:${data.key.value}:${data.orientation}" })
             add(
                 Fetcher.Factory<CameraImage> { data, options, _ -> CameraImageFetcher(data, options, camera) },
             )
@@ -100,6 +104,9 @@ private class ImportedThumbnailFetcher(
  * and pad 3:2 photos with black bars, which would show until the preview arrives.
  */
 class LetterboxCrop(private val photoWidth: Int, private val photoHeight: Int) : Transformation() {
+    /** [size] is as displayed, or null if unknown. */
+    constructor(size: Pair<Int, Int>?) : this(size?.first ?: 0, size?.second ?: 0)
+
     override val cacheKey = "letterbox:$photoWidth:$photoHeight"
 
     override suspend fun transform(input: Bitmap, size: coil3.size.Size): Bitmap {

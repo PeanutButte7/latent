@@ -105,8 +105,8 @@ class FakeCameraTest {
         val landscape = infos.first { !it.isPortrait() }.handle
         val portrait = infos.first { it.isPortrait() }.handle
 
-        decode(gallery.thumbnail(landscape)).let { assertEquals(160 to 107, it.width to it.height) }
-        decode(gallery.thumbnail(portrait)).let { assertEquals(107 to 160, it.width to it.height) }
+        decode(gallery.thumbnail(landscape)).let { assertEquals(640 to 427, it.width to it.height) }
+        decode(gallery.thumbnail(portrait)).let { assertEquals(427 to 640, it.width to it.height) }
         decode(gallery.preview(landscape)).let { assertEquals(1600 to 1067, it.width to it.height) }
         assertFalse(gallery.thumbnail(infos[0].handle).contentEquals(gallery.thumbnail(infos[1].handle)))
     }
@@ -123,7 +123,7 @@ class FakeCameraTest {
             val orientation = readJpegHeader(preview)!!.orientation ?: continue
             assertTrue(orientation == 6 || orientation == 8)
             assertFalse("the camera reports the stored size", info.isPortrait())
-            assertEquals(160 to 107, decode(thumbnail).let { it.width to it.height })
+            assertEquals(640 to 427, decode(thumbnail).let { it.width to it.height })
             assertEquals(1600 to 1067, decode(preview).let { it.width to it.height })
             if (readJpegHeader(thumbnail)!!.orientation == null) silent += orientation
             else tagged++.also { assertEquals(orientation, readJpegHeader(thumbnail)!!.orientation) }
@@ -202,7 +202,7 @@ class FakeCameraTest {
         val handles = gallery.handles().take(10)
         val started = currentTime
         handles.map { async { gallery.thumbnail(it) } }.awaitAll()
-        assertEquals(400, currentTime - started)
+        assertEquals(10 * (140 + 20L), currentTime - started)
     }
 
     @Test

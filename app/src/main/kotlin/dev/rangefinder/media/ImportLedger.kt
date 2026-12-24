@@ -1,5 +1,6 @@
 package dev.rangefinder.media
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,14 +22,14 @@ data class ImportHistory(
 )
 
 /** Remembers what was imported, in a text file that only ever grows by a line per import. */
-class ImportLedger(private val file: File) {
+class ImportLedger(private val file: File, private val dispatcher: CoroutineDispatcher = Dispatchers.IO) {
     private val writes = Mutex()
     private val _history = MutableStateFlow<ImportHistory?>(null)
 
     /** Null until [load] has run. */
     val history: StateFlow<ImportHistory?> = _history.asStateFlow()
 
-    suspend fun load() = withContext(Dispatchers.IO) {
+    suspend fun load() = withContext(dispatcher) {
         val imported = HashMap<MediaKey, Long>()
         val refused = HashSet<MediaKey>()
         try {
@@ -61,7 +62,7 @@ class ImportLedger(private val file: File) {
         append("$REFUSED\t${key.value}")
     }
 
-    private suspend fun append(line: String) = withContext(Dispatchers.IO) {
+    private suspend fun append(line: String) = withContext(dispatcher) {
         writes.withLock {
             try {
                 file.appendText(line + "\n")

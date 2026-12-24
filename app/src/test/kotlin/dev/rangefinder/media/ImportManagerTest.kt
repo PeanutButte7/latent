@@ -69,7 +69,8 @@ class ImportManagerTest {
         val media = MediaHarness(this, folder.newFile())
         media.connect()
         media.imports.enqueue(media.files().filter { it.info.kind == MediaKind.Jpeg }.take(2))
-        advanceTimeBy(1_000)
+        // A preview that was being fetched ahead is allowed to finish first.
+        advanceTimeBy(2_000)
         media.imports.cancelAll()
         runCurrent()
         assertEquals(ImportPhase.Idle, media.imports.phase.value)
