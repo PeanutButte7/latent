@@ -51,5 +51,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".link.real.GeotagService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice|location" />
     </application>
 </manifest>

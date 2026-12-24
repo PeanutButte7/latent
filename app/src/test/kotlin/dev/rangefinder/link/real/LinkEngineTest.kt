@@ -1,0 +1,449 @@
+package dev.rangefinder.link.real
+
+import dev.rangefinder.camera.Camera
+import dev.rangefinder.camera.CameraConnector
+import dev.rangefinder.camera.CameraException
+import dev.rangefinder.camera.ConnectParams
+import dev.rangefinder.camera.ConnectStatus
+import dev.rangefinder.camera.DisconnectReason
+import dev.rangefinder.camera.SocketProvider
+import dev.rangefinder.camera.fake.FakeCamera
+import dev.rangefinder.camera.fake.FakeCameraConnector
+import dev.rangefinder.link.BlockReason
+import dev.rangefinder.link.DiscoveredCamera
+import dev.rangefinder.link.GeotagState
+import dev.rangefinder.link.LinkError
+import dev.rangefinder.link.LinkException
+import dev.rangefinder.link.LinkState
+import dev.rangefinder.link.ShutterAction
+import dev.rangefinder.link.WifiStep
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class LinkEngineTest {
+    private val record = PairingRecord(
+        FakeBody.ADDRESS, "X100V-1A2B", "X100V", Bytes.fromHex("a1b2c3d4"), serial = null,
+    )
+
+    private inner class Setup(
+        val test: TestScope,
+        paired: Boolean,
+        secure: Boolean = false,
+        connector: CameraConnector? = null,
+    ) {
+        val body = FakeBody(secure).apply { bonded = paired && secure }
+        val radio = FakeRadio(body)
+        val wifi = FakeWifi()
+        val location = FakeLocation()
+        val store = FakeStore(record.takeIf { paired })
+        val log = mutableListOf<String>()
+        var params: ConnectParams? = null
+        private val cameras = connector ?: FakeCameraConnector(
+            encoder = { _, _, _, _ -> ByteArray(4) },
+            dispatcher = StandardTestDispatcher(test.testScheduler),
+            timeSource = test.testScheduler.timeSource,
+        )
+        val link = LinkEngine(
+            scope = test.backgroundScope,
+            radio = radio,
+            wifi = wifi,
+            location = location,
+            store = store,
+            connector = object : CameraConnector {
+                override suspend fun connect(
+                    sockets: SocketProvider,
+                    params: ConnectParams,
+                    onStatus: (ConnectStatus) -> Unit,
+                ): Camera {
+                    this@Setup.params = params
+                    return cameras.connect(sockets, params, onStatus)
+                }
+            },
+            phoneName = "Pixel",
+            log = { tag, message -> log += "[$tag] $message" },
+            clock = { test.currentTime },
+        )
+        val states = mutableListOf<LinkState>()
+
+        init {
+            test.backgroundScope.launch(UnconfinedTestDispatcher(test.testScheduler)) {
+                link.state.toList(states)
+            }
+        }
+
+        val state get() = link.state.value
+
+        suspend fun connected() = apply { link.state.first { it is LinkState.Bluetooth } }
+        suspend fun findCamera(): DiscoveredCamera = link.discover().first { it.isNotEmpty() }.single()
+    }
+
+    private suspend fun failureOf(block: suspend () -> Unit): LinkError? = try {
+        block()
+        null
+    } catch (e: LinkException) {
+        e.error
+    }
+
+    // ---- Pairing ----
+
+    @Test
+    fun `legacy pairing echoes the token, names the phone and is stored`() = runTest {
+        val setup = Setup(this, paired = false)
+        assertEquals(LinkState.Unpaired, setup.state)
+        setup.link.pair(setup.findCamera())
+        runCurrent()
+
+        assertEquals(LinkState.Bluetooth(80), setup.state)
+        assertEquals(record, setup.store.record)
+        assertEquals("X100V", setup.link.paired.value?.model)
+        assertEquals(
+            listOf(Fuji.legacyToken to "a1b2c3d4", Fuji.legacyIdentifier to "Pixel".encodeToByteArray().toHex()),
+            setup.body.writes.take(2),
+        )
+        assertFalse(setup.body.bonded)
+        assertEquals("the pairing connection is kept", 1, setup.body.connections.size)
+        assertEquals(listOf(LinkState.Unpaired, LinkState.Bluetooth(80)), setup.states)
+    }
+
+    @Test
+    fun `secure pairing bonds first and acknowledges the status`() = runTest {
+        val setup = Setup(this, paired = false, secure = true)
+        setup.link.pair(setup.findCamera())
+        assertTrue(setup.body.bonded)
+        assertEquals("stale keys are dropped", listOf(FakeBody.ADDRESS), setup.radio.removedBonds)
+        assertEquals(listOf("07960020"), setup.body.written(Fuji.secureStatus))
+        assertEquals(listOf("0a00"), setup.body.written(Fuji.geotagInterval))
+        assertTrue(setup.body.subscriptions.containsAll(Fuji.secureSubscriptions.map { it.ref }))
+    }
+
+    @Test
+    fun `failed pairing shows briefly and leaves nothing behind`() = runTest {
+        val setup = Setup(this, paired = false)
+        setup.body.rejectedWrites += Fuji.legacyToken
+        val camera = setup.findCamera()
+        assertEquals(LinkError.PairingRejected, failureOf { setup.link.pair(camera) })
+        assertEquals(LinkState.Failed(LinkError.PairingRejected), setup.state)
+        advanceTimeBy(5_000)
+        assertEquals(LinkState.Unpaired, setup.state)
+        assertNull(setup.store.record)
+        assertFalse(setup.body.connection.isOpen)
+
+        assertEquals(
+            LinkError.CameraNotInPairingMode,
+            failureOf { setup.link.pair(camera.copy(inPairingMode = false)) },
+        )
+    }
+
+    @Test
+    fun `cancelled pairing closes the connection`() = runTest {
+        val setup = Setup(this, paired = false)
+        val camera = setup.findCamera()
+        setup.body.on.value = false
+        val pairing = launch { setup.link.pair(camera) }
+        runCurrent()
+        assertEquals(1, setup.radio.connecting)
+        pairing.cancel()
+        runCurrent()
+        assertEquals(0, setup.radio.connecting)
+        assertEquals(LinkState.Unpaired, setup.state)
+    }
+
+    @Test
+    fun `pairing again replaces the background connection`() = runTest {
+        val setup = Setup(this, paired = true).connected()
+        val old = setup.body.connection
+        setup.link.pair(setup.findCamera())
+        runCurrent()
+        assertFalse(old.isOpen)
+        assertEquals(2, setup.body.connections.size)
+        assertTrue(setup.state is LinkState.Bluetooth)
+    }
+
+    @Test
+    fun `forgetting drops everything`() = runTest {
+        val setup = Setup(this, paired = true).connected()
+        setup.link.openWifi()
+        setup.link.forget()
+        runCurrent()
+        assertEquals(LinkState.Unpaired, setup.state)
+        assertNull(setup.link.paired.value)
+        assertNull(setup.store.record)
+        assertTrue(setup.wifi.leases.single().released)
+        assertFalse(setup.body.connection.isOpen)
+        advanceTimeBy(600_000)
+        assertEquals(1, setup.body.connections.size)
+    }
+
+    // ---- Background link ----
+
+    @Test
+    fun `stored pairing is there at once and survives power cycles`() = runTest {
+        val setup = Setup(this, paired = true)
+        assertEquals("X100V-1A2B", setup.link.paired.value?.name)
+        assertEquals(LinkState.Searching, setup.state)
+        setup.connected()
+
+        setup.body.powerOff()
+        advanceTimeBy(3_600_000)
+        assertEquals(LinkState.Searching, setup.state)
+        setup.body.on.value = true
+        runCurrent()
+        assertEquals(LinkState.Bluetooth(80), setup.state)
+        assertEquals(listOf("a1b2c3d4", "a1b2c3d4"), setup.body.written(Fuji.legacyToken))
+    }
+
+    @Test
+    fun `radio status blocks the link and unblocks it again`() = runTest {
+        val setup = Setup(this, paired = true).connected()
+        setup.radio.status.value = RadioStatus.BluetoothOff
+        runCurrent()
+        assertEquals(LinkState.Blocked(BlockReason.BluetoothOff), setup.state)
+        assertFalse(setup.body.connection.isOpen)
+        setup.radio.status.value = RadioStatus.MissingPermission
+        runCurrent()
+        assertEquals(LinkState.Blocked(BlockReason.MissingPermission), setup.state)
+        assertEquals(LinkError.BluetoothLost, failureOf { setup.link.openWifi() })
+        setup.radio.status.value = RadioStatus.Ready
+        setup.connected()
+    }
+
+    @Test
+    fun `a camera that forgot the phone is reported once and retried slowly`() = runTest {
+        val setup = Setup(this, paired = true)
+        setup.body.rejectedWrites += Fuji.legacyToken
+        advanceTimeBy(600_000)
+        val failures = setup.states.count { it is LinkState.Failed }
+        assertEquals(1, failures)
+        assertEquals(LinkState.Searching, setup.state)
+        assertTrue("${setup.body.connections.size}", setup.body.connections.size in 5..15)
+        assertTrue(setup.body.connections.none { it.isOpen })
+    }
+
+    @Test
+    fun `secure camera without a bond is not bonded behind the user's back`() = runTest {
+        val setup = Setup(this, paired = true, secure = true)
+        setup.body.bonded = false
+        runCurrent()
+        assertEquals(LinkState.Failed(LinkError.PairingRejected), setup.state)
+        assertFalse(setup.body.bonded)
+    }
+
+    @Test
+    fun `time is written when the camera asks, but not in a loop`() = runTest {
+        val setup = Setup(this, paired = true).connected()
+        repeat(3) { setup.body.connection.notify(Fuji.timeRequest, 2, 0) }
+        runCurrent()
+        assertEquals(1, setup.body.written(Fuji.time).size)
+        assertEquals(14, setup.body.written(Fuji.time).single().length)
+        advanceTimeBy(10_000)
+        setup.body.connection.notify(Fuji.timeRequest, 2, 0)
+        runCurrent()
+        assertEquals(2, setup.body.written(Fuji.time).size)
+    }
+
+    @Test
+    fun `shutter sends command and parameter`() = runTest {
+        val setup = Setup(this, paired = true).connected()
+        ShutterAction.entries.forEach { setup.link.bluetoothShutter(it) }
+        assertEquals(
+            listOf("0100", "0300", "0100", "0200", "0100", "0000"),
+            setup.body.written(Fuji.shutter),
+        )
+        setup.body.powerOff()
+        runCurrent()
+        assertEquals(
+            LinkError.BluetoothLost,
+            failureOf { setup.link.bluetoothShutter(ShutterAction.FullPress) },
+        )
+    }
+
+    // ---- Geotagging ----
+
+    @Test
+    fun `location is sent once per request, and only while enabled`() = runTest {
+        val setup = Setup(this, paired = true).connected()
+        setup.body.connection.notify(Fuji.geotagRequest, 1, 0)
+        setup.location.fix.value = GeoFix(47.5, 19.0, 100.0, currentTime)
+        runCurrent()
+        assertEquals(GeotagState.Off, setup.link.geotagging.value)
+        assertEquals(0, setup.body.written(Fuji.geotag).size)
+
+        setup.link.setGeotagging(true)
+        runCurrent()
+        assertEquals(GeotagState.Active(currentTime), setup.link.geotagging.value)
+        assertEquals(1, setup.body.written(Fuji.geotag).size)
+        advanceTimeBy(20_000)
+        assertEquals("no request, nothing sent", 1, setup.body.written(Fuji.geotag).size)
+        setup.body.connection.notify(Fuji.geotagRequest, 1, 0)
+        runCurrent()
+        assertEquals(2, setup.body.written(Fuji.geotag).size)
+
+        setup.body.powerOff()
+        runCurrent()
+        assertEquals(GeotagState.Waiting, setup.link.geotagging.value)
+        setup.link.setGeotagging(false)
+        runCurrent()
+        assertEquals(GeotagState.Off, setup.link.geotagging.value)
+    }
+
+    @Test
+    fun `old locations and missing permission keep geotagging waiting`() = runTest {
+        val setup = Setup(this, paired = true).connected()
+        setup.link.setGeotagging(true)
+        setup.location.permitted.value = false
+        setup.location.fix.value = GeoFix(47.5, 19.0, null, currentTime - 3_600_000)
+        setup.body.connection.notify(Fuji.geotagRequest, 1, 0)
+        runCurrent()
+        assertEquals(GeotagState.Waiting, setup.link.geotagging.value)
+        setup.location.permitted.value = true
+        runCurrent()
+        assertEquals(GeotagState.Waiting, setup.link.geotagging.value)
+        setup.location.fix.value = GeoFix(47.5, 19.0, null, currentTime)
+        runCurrent()
+        assertTrue(setup.link.geotagging.value is GeotagState.Active)
+    }
+
+    // ---- Wi-Fi ----
+
+    @Test
+    fun `wifi handover goes through every step`() = runTest {
+        val setup = Setup(this, paired = true, secure = true).connected()
+        val camera = setup.link.openWifi()
+
+        assertEquals(LinkState.Wifi(camera), setup.state)
+        assertEquals(
+            WifiStep.entries,
+            setup.states.filterIsInstance<LinkState.WifiStarting>().map { it.step },
+        )
+        assertEquals(listOf("0400"), setup.body.written(Fuji.wifiTrigger))
+        assertEquals("FUJIFILM-X100V-1A2B", setup.wifi.joined?.ssid)
+        assertEquals("secret123", setup.wifi.joined?.password)
+        assertTrue(setup.params!!.viaBluetoothHandover)
+        assertArrayEquals(setup.store.clientGuid(), setup.params!!.clientGuid)
+        assertSame(camera, setup.link.openWifi())
+
+        // The camera may drop Bluetooth now.
+        setup.body.powerOff()
+        runCurrent()
+        assertEquals(LinkState.Wifi(camera), setup.state)
+        setup.link.closeWifi()
+        assertEquals(LinkState.Searching, setup.state)
+        assertEquals(DisconnectReason.ClosedByApp, camera.disconnected.value)
+        assertTrue(setup.wifi.leases.single().released)
+        assertTrue(setup.log.none { "secret123" in it || "secret123".encodeToByteArray().toHex() in it })
+    }
+
+    @Test
+    fun `losing the camera or the network falls back to bluetooth`() = runTest {
+        val setup = Setup(this, paired = true).connected()
+        val first = setup.link.openWifi() as FakeCamera
+        first.disconnect(DisconnectReason.Failed(CameraException.Io("gone")))
+        runCurrent()
+        assertEquals(LinkState.Bluetooth(80), setup.state)
+        assertTrue(setup.wifi.leases[0].released)
+
+        val second = setup.link.openWifi()
+        setup.wifi.leases[1].lost.value = true
+        runCurrent()
+        assertEquals(LinkState.Bluetooth(80), setup.state)
+        assertTrue(setup.wifi.leases[1].released)
+        assertEquals(DisconnectReason.ClosedByApp, second.disconnected.value)
+    }
+
+    @Test
+    fun `cancelling at any moment unwinds without a failure`() = runTest {
+        val setup = Setup(this, paired = true).connected()
+        for (cancelAfter in 0L..3_000L step 100) {
+            val opening = async { setup.link.openWifi() }
+            advanceTimeBy(cancelAfter)
+            runCurrent()
+            opening.cancel()
+            runCurrent()
+            if (setup.state is LinkState.Wifi) setup.link.closeWifi() // It had already succeeded.
+            assertEquals("after $cancelAfter ms", LinkState.Bluetooth(80), setup.state)
+            assertTrue(setup.wifi.leases.all { it.released })
+        }
+        assertTrue(setup.states.none { it is LinkState.Failed })
+        assertTrue(setup.link.openWifi().disconnected.value == null)
+    }
+
+    @Test
+    fun `closing wifi aborts an attempt in progress`() = runTest {
+        val setup = Setup(this, paired = true).connected()
+        setup.wifi.beforeJoin = { awaitCancellation() }
+        val opening = async { failureOf { setup.link.openWifi() } }
+        advanceTimeBy(5_000)
+        assertEquals(LinkState.WifiStarting(WifiStep.JoiningNetwork), setup.state)
+        setup.link.closeWifi()
+        assertEquals(LinkState.Bluetooth(80), setup.state)
+        assertEquals(LinkError.Unknown, opening.await())
+    }
+
+    @Test
+    fun `wifi failures are named, shown and then settle`() = runTest {
+        val setup = Setup(this, paired = true).connected()
+        suspend fun expect(error: LinkError) {
+            assertEquals(error, failureOf { setup.link.openWifi() })
+            assertEquals(LinkState.Failed(error), setup.state)
+            advanceTimeBy(5_000)
+            assertEquals(LinkState.Bluetooth(80), setup.state)
+            assertTrue(setup.wifi.leases.all { it.released })
+        }
+        setup.wifi.beforeJoin = { throw LinkException(LinkError.WifiJoinDeclined) }
+        expect(LinkError.WifiJoinDeclined)
+        setup.wifi.beforeJoin = {}
+        setup.body.rejectedWrites += Fuji.wifiTrigger
+        expect(LinkError.CameraRefused)
+        setup.body.rejectedWrites.clear()
+        setup.body.exposed += Fuji.wifiAllowed
+        setup.body.values[Fuji.wifiAllowed] = byteArrayOf(0)
+        expect(LinkError.CameraBusy)
+    }
+
+    @Test
+    fun `protocol failures and a silent camera are told apart`() = runTest {
+        var outcome: suspend () -> Camera = { throw CameraException.Refused("no") }
+        val connector = object : CameraConnector {
+            override suspend fun connect(
+                sockets: SocketProvider,
+                params: ConnectParams,
+                onStatus: (ConnectStatus) -> Unit,
+            ) = outcome()
+        }
+        val setup = Setup(this, paired = true, connector = connector).connected()
+        assertEquals(LinkError.CameraRefused, failureOf { setup.link.openWifi() })
+        outcome = { throw CameraException.Io("reset") }
+        assertEquals(LinkError.WifiJoinFailed, failureOf { setup.link.openWifi() })
+        outcome = { awaitCancellation() }
+        assertEquals(LinkError.Timeout, failureOf { setup.link.openWifi() })
+        assertEquals(3, setup.wifi.leases.count { it.released })
+    }
+
+    @Test
+    fun `wifi needs the camera in range`() = runTest {
+        val setup = Setup(this, paired = true)
+        setup.body.on.value = false
+        val started = currentTime
+        assertEquals(LinkError.BluetoothLost, failureOf { setup.link.openWifi() })
+        assertEquals(15_000, currentTime - started)
+    }
+}
