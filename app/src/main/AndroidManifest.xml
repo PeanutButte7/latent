@@ -64,6 +64,11 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- Turns the camera's Wi-Fi off once the app has been in the background for a while -->
+        <receiver
+            android:name=".link.real.ReleaseWifiReceiver"
+            android:exported="false" />
+
         <service
             android:name=".link.real.GeotagService"
             android:exported="false"

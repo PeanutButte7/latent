@@ -53,8 +53,11 @@ Navigation uses predictive back everywhere.
 Layout, top to bottom, portrait:
 
 - **Top bar** (over the black letterbox): back, battery, shots remaining, then quick toggles for
-  flash, self-timer and grid overlay.
-- **Live view**: 3:2 frame, fitted to width. Tap to focus shows a focus ring at the tap point.
+  flash, self-timer, live view orientation and grid overlay.
+- **Live view**: 3:2 frame, fitted to width. When the camera itself is held upright the picture
+  turns with it and becomes a 2:3 portrait frame; a top-bar button sets this by hand (landscape,
+  portrait with the shutter button at the top or at the bottom, and automatic if the camera says how
+  it is held). Tap to focus shows a focus ring at the tap point.
   Pinch magnifies the preview on the phone only (it does not change the photo).
 - **Settings strip**: one row of compact values, in this order: shutter speed, aperture, ISO,
   exposure compensation, white balance, film simulation. Tapping a value opens the dial for that
@@ -71,7 +74,10 @@ Other behaviour:
 - Volume keys trigger the shutter.
 - Half-press is press-and-hold on the shutter button; release shoots. A plain tap focuses and shoots.
 - While the Wi-Fi link is coming up, the live-view area shows the current step in words.
-- If the link drops, the screen says so and offers Reconnect; it does not silently go black.
+- If the link drops, the screen says so and reconnects by itself once, showing each step; if that
+  fails it offers Reconnect. It does not silently go black.
+- Taking a photo dims the live view for a moment. While the camera then sends no picture, the last
+  frame stays, labelled "Saving photo" if it takes long enough to notice.
 - Landscape rotates icons and labels in place, as camera apps do; the layout does not reflow.
 
 ## Viewer

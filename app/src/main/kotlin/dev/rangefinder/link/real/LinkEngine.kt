@@ -17,6 +17,7 @@ import dev.rangefinder.link.ShutterAction
 import dev.rangefinder.link.WifiStep
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -123,7 +124,15 @@ internal class LinkEngine(
 
         /** Brought up by [reconnect] after an earlier one was lost. */
         var isSecondChance = false
+
+        /** Ends after the link did, and after the attempt to bring it back; gives why that failed. */
+        var watcher: Deferred<LinkException?>? = null
+
+        val isLost get() = camera?.disconnected?.value != null || lease?.lost?.value == true
     }
+
+    /** The attempt to bring a lost link back, while there is one. */
+    private var comeback: Deferred<LinkException?>? = null
 
     /** Somebody is looking: try the camera now rather than when Android gets round to it. */
     private val urgent = Channel<Unit>(Channel.CONFLATED)
@@ -435,7 +444,13 @@ internal class LinkEngine(
     override suspend fun openWifi(): Camera {
         val link = WifiLink()
         try {
-            return onEngine { wifiTurn.withLock { currentCamera() ?: bringUpWifi(link) } }
+            return onEngine {
+                // A lost link may be on its way back. That is this caller's attempt too, and if it
+                // fails there is no point in silently going through the same again.
+                val returning = comeback ?: wifiLink?.takeIf { it.isLost }?.watcher
+                returning?.await()?.let { throw it }
+                wifiTurn.withLock { currentCamera() ?: bringUpWifi(link) }
+            }
         } catch (e: CancellationException) {
             // Cancelled in the instant it succeeded: the caller never got the camera.
             withContext(NonCancellable + dispatcher) { wifiTurn.withLock { takeDown(link) } }
@@ -557,17 +572,27 @@ internal class LinkEngine(
     private fun watch(link: WifiLink, camera: Camera) {
         // Read now: by the time the coroutine runs the link may have been released.
         val networkLost = link.lease?.lost ?: return
-        scope.launch {
+        link.watcher = scope.async {
             combine(camera.disconnected, networkLost, ::Pair).first { (reason, lost) ->
                 if (reason != null || lost) log.log(TAG_WIFI, "Wi-Fi ended: $reason, network lost=$lost")
                 reason != null || lost
             }
             wifiTurn.withLock {
-                if (wifiLink !== link) return@withLock
+                if (wifiLink !== link) return@withLock null
                 val meant = camera.disconnected.value == DisconnectReason.ClosedByApp
                 // One that breaks again at once would only go on doing so.
                 val futile = link.isSecondChance && clock() - link.upSince < STABLE_AFTER.inWholeMilliseconds
-                if (!meant && !futile && wantsReconnect()) reconnect(link, camera) else takeDown(link)
+                if (!meant && !futile && wantsReconnect()) {
+                    comeback = link.watcher
+                    try {
+                        reconnect(link, camera)
+                    } finally {
+                        comeback = null
+                    }
+                } else {
+                    takeDown(link)
+                    null
+                }
             }
         }
     }
@@ -575,8 +600,9 @@ internal class LinkEngine(
     /**
      * Brings a lost link back, once, going straight from [LinkState.Wifi] to the steps of connecting.
      * Callers of [openWifi] wait for it like for any other attempt, and [closeWifi] ends it.
+     * Returns why it failed, or null if it did not.
      */
-    private suspend fun reconnect(lost: WifiLink, camera: Camera) {
+    private suspend fun reconnect(lost: WifiLink, camera: Camera): LinkException? {
         val lease = lost.lease
         val reusable = lease != null && !lease.lost.value && camera.disconnected.value is DisconnectReason.Failed
         log.log(TAG_WIFI, "Reconnecting, ${if (reusable) "still on the camera's network" else "from the start"}")
@@ -605,22 +631,27 @@ internal class LinkEngine(
                 release(link)
                 update { it.copy(wifi = null) }
                 // From closeWifi() or forget(); nobody else is waiting for this.
-                return
+                return LinkException(LinkError.Unknown, e)
             } catch (e: Exception) {
                 log.log(TAG_WIFI, "Not on this network: ${e.message}")
                 null
             } finally {
                 wifiAttempt = null
             }
-            if (again != null) return settle(link, again)
+            if (again != null) {
+                settle(link, again)
+                return null
+            }
             release(link)
         } else {
             lease?.release()
         }
         try {
             bringUpWifi(link)
+            return null
         } catch (e: LinkException) {
             log.log(TAG_WIFI, "Reconnecting failed: ${e.error}")
+            return e
         }
     }
 

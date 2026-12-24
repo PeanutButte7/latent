@@ -73,6 +73,7 @@ import dev.rangefinder.R
 import dev.rangefinder.camera.RemoteSetting
 import dev.rangefinder.camera.SettingId
 import dev.rangefinder.camera.SettingOption
+import dev.rangefinder.settings.LiveViewTurn
 
 /** Shown but not changeable: still meant to be read, so not as faint as a disabled control. */
 private const val LOCKED_ALPHA = 0.6f
@@ -90,6 +91,7 @@ internal fun RemoteTopBar(
     onBack: () -> Unit,
     onSet: (SettingId, SettingOption) -> Unit,
     onToggleGrid: (Boolean) -> Unit,
+    onTurn: (LiveViewTurn) -> Unit,
     onOpenSheet: () -> Unit,
     windowInsets: WindowInsets,
     modifier: Modifier = Modifier,
@@ -137,6 +139,7 @@ internal fun RemoteTopBar(
                     QuickSetting(timer, R.drawable.ic_remote_timer, upright, onSet)
                 }
             }
+            if (state.live) TurnButton(state.turn, state.status.orientation != null, upright, onTurn)
             IconToggleButton(gridOverlay, onToggleGrid) {
                 Icon(painterResource(R.drawable.ic_remote_grid_3x3), stringResource(R.string.remote_grid), upright)
             }
@@ -161,6 +164,30 @@ private fun Readout(@DrawableRes icon: Int, text: String, description: String, c
     ) {
         Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp), tint = color)
         Text(text, color = color, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    }
+}
+
+/** Goes through the ways to show the live view, for when the camera itself is held upright. */
+@Composable
+private fun TurnButton(
+    turn: LiveViewTurn,
+    canBeAutomatic: Boolean,
+    iconModifier: Modifier,
+    onTurn: (LiveViewTurn) -> Unit,
+) {
+    val shown = if (turn == LiveViewTurn.Auto && !canBeAutomatic) LiveViewTurn.Landscape else turn
+    val (icon, name) = when (shown) {
+        LiveViewTurn.Auto -> R.drawable.ic_remote_turn_auto to R.string.remote_turn_auto
+        LiveViewTurn.Landscape -> R.drawable.ic_remote_turn_landscape to R.string.remote_turn_landscape
+        LiveViewTurn.TurnedLeft -> R.drawable.ic_remote_turn_left to R.string.remote_turn_left
+        LiveViewTurn.TurnedRight -> R.drawable.ic_remote_turn_right to R.string.remote_turn_right
+    }
+    val value = stringResource(name)
+    IconButton(
+        onClick = { onTurn(shown.next(canBeAutomatic)) },
+        modifier = Modifier.semantics { stateDescription = value },
+    ) {
+        Icon(painterResource(icon), stringResource(R.string.remote_turn), iconModifier)
     }
 }
 
@@ -402,7 +429,7 @@ private fun LastShotButton(
 ) {
     val sizePx = with(LocalDensity.current) { THUMBNAIL_SIZE.roundToPx() }
     val thumbnail by produceState<ImageBitmap?>(null, shot, sizePx) {
-        value = shot?.preview?.let { decodeThumbnail(it, sizePx) }
+        value = shot?.let { decodeThumbnail(it, sizePx) }
     }
     Surface(
         onClick = { shot?.let(onOpen) },

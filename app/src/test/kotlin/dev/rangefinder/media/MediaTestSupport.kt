@@ -1,8 +1,15 @@
 package dev.rangefinder.media
 
+import dev.rangefinder.camera.Camera
+import dev.rangefinder.camera.CameraConnector
+import dev.rangefinder.camera.CameraException
+import dev.rangefinder.camera.CameraGallery
+import dev.rangefinder.camera.ConnectParams
+import dev.rangefinder.camera.ConnectStatus
 import dev.rangefinder.camera.MediaHandle
 import dev.rangefinder.camera.MediaInfo
 import dev.rangefinder.camera.MediaKind
+import dev.rangefinder.camera.SocketProvider
 import dev.rangefinder.camera.fake.FakeCamera
 import dev.rangefinder.camera.fake.FakeCameraConnector
 import dev.rangefinder.link.fake.FakeCameraLink
@@ -95,7 +102,26 @@ internal class MediaHarness(test: TestScope, ledgerFile: File, itemCount: Int = 
         itemCount = itemCount,
     )
     private val scope = test.backgroundScope
-    val link = FakeCameraLink(connector, scope, startPaired = true)
+    var galleryRefusals = 0
+    val link = FakeCameraLink(
+        object : CameraConnector {
+            override suspend fun connect(
+                sockets: SocketProvider,
+                params: ConnectParams,
+                onStatus: (ConnectStatus) -> Unit,
+            ): Camera {
+                val camera = connector.connect(sockets, params, onStatus)
+                return if (galleryRefusals == 0) camera else object : Camera by camera {
+                    override suspend fun openGallery(): CameraGallery {
+                        if (galleryRefusals-- > 0) throw CameraException.Rejected(0x2019, "Busy")
+                        return camera.openGallery()
+                    }
+                }
+            }
+        },
+        scope,
+        startPaired = true,
+    )
     val scheduler = CameraRequestScheduler(scope)
     val thumbnails = MemoryCache()
     val previews = MemoryCache()

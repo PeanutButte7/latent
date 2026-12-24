@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -16,6 +17,19 @@ private val Context.dataStore by preferencesDataStore(
     name = "settings",
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
+
+/** How the camera is held, as far as the live view is concerned. */
+enum class LiveViewTurn {
+    /** As the camera reports it; landscape while it does not. */
+    Auto,
+    Landscape,
+
+    /** Portrait, with the camera's shutter button at the top. */
+    TurnedLeft,
+
+    /** Portrait, with the camera's shutter button at the bottom. */
+    TurnedRight,
+}
 
 /** User preferences. Storing one does not apply it; its owner collects the flow. */
 class AppSettings(context: Context) {
@@ -39,6 +53,16 @@ class AppSettings(context: Context) {
     val volumeKeyShutter: Flow<Boolean> = read(VOLUME_KEY_SHUTTER, true)
     suspend fun setVolumeKeyShutter(enabled: Boolean) = write(VOLUME_KEY_SHUTTER, enabled)
 
+    /** Connect the camera's Wi-Fi whenever the app is open, and let go of it some time after. */
+    val autoConnectWifi: Flow<Boolean> = read(AUTO_CONNECT_WIFI, true)
+    suspend fun setAutoConnectWifi(enabled: Boolean) = write(AUTO_CONNECT_WIFI, enabled)
+
+    /** How Remote shows the camera's picture. */
+    val liveViewTurn: Flow<LiveViewTurn> = read(LIVE_VIEW_TURN, "").map { name ->
+        LiveViewTurn.entries.find { it.name == name } ?: LiveViewTurn.Auto
+    }
+    suspend fun setLiveViewTurn(turn: LiveViewTurn) = write(LIVE_VIEW_TURN, turn.name)
+
     /** Read once, when the process starts. */
     val demoMode: Flow<Boolean> = read(DEMO_MODE, false)
     suspend fun setDemoMode(enabled: Boolean) = write(DEMO_MODE, enabled)
@@ -56,6 +80,8 @@ class AppSettings(context: Context) {
         val AUTO_IMPORT = booleanPreferencesKey("auto_import")
         val GRID_OVERLAY = booleanPreferencesKey("grid_overlay")
         val VOLUME_KEY_SHUTTER = booleanPreferencesKey("volume_key_shutter")
+        val AUTO_CONNECT_WIFI = booleanPreferencesKey("auto_connect_wifi")
+        val LIVE_VIEW_TURN = stringPreferencesKey("live_view_turn")
         val DEMO_MODE = booleanPreferencesKey("demo_mode")
     }
 }

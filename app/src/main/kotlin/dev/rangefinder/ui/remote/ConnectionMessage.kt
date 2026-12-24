@@ -71,6 +71,7 @@ internal fun ConnectionMessage(
             textAlign = TextAlign.Center,
         )
         val detail = when {
+            state.reconnecting -> R.string.remote_reconnecting
             state.blind && state.mode == ShootingMode.Photo -> R.string.remote_blind
             working && state.link is LinkState.Searching -> R.string.remote_step_searching_detail
             else -> null

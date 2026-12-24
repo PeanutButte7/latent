@@ -6,6 +6,7 @@ import dev.rangefinder.camera.CameraMode
 import dev.rangefinder.camera.CameraRemote
 import dev.rangefinder.camera.FocusState
 import dev.rangefinder.camera.LiveFrame
+import dev.rangefinder.camera.MediaHandle
 import dev.rangefinder.camera.RemoteSetting
 import dev.rangefinder.camera.RemoteStatus
 import dev.rangefinder.camera.SettingId
@@ -15,6 +16,7 @@ import dev.rangefinder.link.CameraLink
 import dev.rangefinder.link.LinkException
 import dev.rangefinder.link.LinkState
 import dev.rangefinder.link.ShutterAction
+import dev.rangefinder.settings.LiveViewTurn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -33,15 +35,19 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /**
@@ -52,12 +58,14 @@ import kotlin.time.TimeSource
  * @param scope lives as long as the screen's state.
  * @param commandScope outlives the screen, so that a photo being taken or a half-press being
  * released is not cut short when the user leaves.
+ * @param timing gets a line for each thing the user had to wait for.
  */
 internal class RemoteController(
     private val link: CameraLink,
     private val scope: CoroutineScope,
     private val commandScope: CoroutineScope,
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    private val timing: (String) -> Unit = {},
 ) {
     /** A new instance each time remote mode is opened, even if the camera reuses its object. */
     private class Attached(val camera: Camera, val remote: CameraRemote)
@@ -77,12 +85,21 @@ internal class RemoteController(
     private var started = false
     private var session: Job? = null
 
+    /** A lost connection is brought back once without asking, and again after it has held for a while. */
+    private var secondChance = false
+    private var liveSince: TimeMark? = null
+
     /** A camera that failed without reporting a disconnect. Never use it again. */
     private var brokenCamera: Camera? = null
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val frames: Flow<LiveFrame> = attached.flatMapLatest { current ->
-        current?.remote?.liveView?.catch { cause ->
+        val opened = timeSource.markNow()
+        var first = true
+        current?.remote?.liveView?.onEach {
+            if (first) timing("remote: first frame ${opened.elapsedNow().inWholeMilliseconds} ms after opening")
+            first = false
+        }?.catch { cause ->
             if (cause !is CameraException) throw cause
             if (!isStale(current)) connectionBroke(current)
         } ?: emptyFlow()
@@ -135,8 +152,23 @@ internal class RemoteController(
 
     /** Reconnect, or resume live view after something else took the camera. */
     fun connect() {
-        endSession(Phase.Connecting)
+        secondChance = true
+        begin()
+    }
+
+    private fun begin(reconnecting: Boolean = false) {
+        endSession(Phase.Connecting, reconnecting)
         session = scope.launch { runSession() }
+    }
+
+    /** Live view worked and then stopped. */
+    private fun lost() {
+        val held = liveSince?.elapsedNow() ?: Duration.ZERO
+        if (held >= STABLE_AFTER) secondChance = true
+        timing("remote: lost after ${held.inWholeMilliseconds} ms, ${if (secondChance) "reconnecting" else "giving up"}")
+        if (!secondChance) return endSession(Phase.Lost)
+        secondChance = false
+        begin(reconnecting = true)
     }
 
     private suspend fun runSession() {
@@ -145,12 +177,13 @@ internal class RemoteController(
             link.state.first {
                 it is LinkState.Bluetooth || it is LinkState.WifiStarting || it is LinkState.Wifi
             }
+            // One that says it has disconnected needs no help: the link replaces it.
             (link.state.value as? LinkState.Wifi)?.camera?.let {
-                if (it === brokenCamera || it.disconnected.value != null) link.closeWifi()
+                if (it === brokenCamera && it.disconnected.value == null) link.closeWifi()
             }
             camera = link.openWifi()
             serve(camera)
-            endSession(Phase.Lost)
+            lost()
         } catch (e: LinkException) {
             // A cancelled attempt may fail late; it must not end the session that replaced it.
             currentCoroutineContext().ensureActive()
@@ -158,7 +191,7 @@ internal class RemoteController(
         } catch (_: CameraException) {
             currentCoroutineContext().ensureActive()
             brokenCamera = camera
-            endSession(Phase.Lost)
+            lost()
         }
     }
 
@@ -193,19 +226,30 @@ internal class RemoteController(
 
     private suspend fun attach(camera: Camera, stale: Attached?): Attached = attaching.withLock {
         attached.value?.let { if (it !== stale && it.camera === camera) return it }
-        val fresh = Attached(camera, camera.openRemote())
+        val fresh = Attached(camera, openRemote(camera))
         if (started && session?.isActive == true) {
             attached.value = fresh
-            _state.update { it.copy(phase = Phase.Live) }
+            liveSince = timeSource.markNow()
+            _state.update { it.copy(phase = Phase.Live, reconnecting = false) }
         }
         fresh
     }
 
-    private fun endSession(phase: Phase) {
+    /** One refusal does not mean the connection is bad. */
+    private suspend fun openRemote(camera: Camera): CameraRemote = try {
+        camera.openRemote()
+    } catch (e: CameraException) {
+        if (!e.leavesSessionUsable || camera.disconnected.value != null) throw e
+        delay(REOPEN_PAUSE)
+        camera.openRemote()
+    }
+
+    private fun endSession(phase: Phase, reconnecting: Boolean = false) {
         attached.value = null
+        liveSince = null
         pending.clear()
         _state.update {
-            it.copy(phase = phase, status = RemoteStatus(), focusPoint = null, openDial = null)
+            it.copy(phase = phase, reconnecting = reconnecting, status = RemoteStatus(), focusPoint = null, openDial = null)
         }
         session?.cancel()
         session = null
@@ -214,7 +258,7 @@ internal class RemoteController(
     private fun connectionBroke(current: Attached) {
         if (attached.value !== current) return
         brokenCamera = current.camera
-        endSession(Phase.Lost)
+        lost()
     }
 
     /** True when the remote stopped working only because the camera changed mode behind it. */
@@ -231,7 +275,7 @@ internal class RemoteController(
             block(current.remote)
         } catch (e: CameraException) {
             if (!isStale(current)) {
-                if (e is CameraException.Io) connectionBroke(current)
+                if (!e.leavesSessionUsable) connectionBroke(current)
                 throw e
             }
             block(attach(current.camera, stale = current).remote)
@@ -260,6 +304,9 @@ internal class RemoteController(
     private fun emit(event: RemoteEvent) {
         _events.trySend(event)
     }
+
+    /** How to show the live view, whatever the camera says about it. */
+    fun showTurned(turn: LiveViewTurn) = _state.update { it.copy(turn = turn) }
 
     // -- Settings --------------------------------------------------------------------------------
 
@@ -428,14 +475,15 @@ internal class RemoteController(
     private fun shoot() {
         if (_state.value.mode == ShootingMode.Video) return toggleMovie()
         if (_state.value.capturing) return releaseHalfPress()
-        _state.update { it.copy(capturing = true) }
+        val pressed = timeSource.markNow()
+        val shot = _state.updateAndGet { it.copy(capturing = true, shots = it.shots + 1) }
         emit(RemoteEvent.ShutterFired)
         commandScope.launch {
             shutter.withLock {
                 val via = held ?: route()
                 try {
                     when (via) {
-                        Via.Wifi -> captureOverWifi()
+                        Via.Wifi -> captureOverWifi(shot, pressed)
                         Via.Bluetooth -> captureOverBluetooth()
                     }
                 } catch (_: CameraException) {
@@ -445,22 +493,42 @@ internal class RemoteController(
                 } finally {
                     held = null
                     _state.update { it.copy(capturing = false) }
+                    timing("capture: ready again ${pressed.elapsedNow().inWholeMilliseconds} ms after the press, over $via")
                 }
             }
         }
     }
 
-    private suspend fun captureOverWifi() {
-        val handle = onRemote { it.capture() }.handle
+    private suspend fun captureOverWifi(shot: RemoteUiState, pressed: TimeMark) {
+        val (remote, taken) = onRemote { it to it.capture() }
+        // The next photo does not wait for any of this.
         commandScope.launch {
-            val preview = try {
-                attached.value?.remote?.lastCapturePreview()
-            } catch (_: CameraException) {
-                null
+            val preview = unlessRefused { remote.lastCapturePreview() }
+            if (preview != null) {
+                timing("capture: preview ${pressed.elapsedNow().inWholeMilliseconds} ms after the press")
+                showShot(shot, taken.handle, preview)
             }
-            _state.update { it.copy(lastShot = LastShot(handle, preview)) }
+            if (taken.handle == null || preview == null) {
+                showShot(shot, taken.handle ?: unlessRefused { remote.lastCaptureHandle() }, preview)
+            }
         }
     }
+
+    private suspend fun <T> unlessRefused(block: suspend () -> T?): T? = try {
+        block()
+    } catch (_: CameraException) {
+        null
+    }
+
+    /** Until then the button goes on showing, and opening, the shot before. */
+    private fun showShot(taken: RemoteUiState, handle: MediaHandle?, preview: ByteArray?) {
+        if (taken.shots < newestShown) return
+        newestShown = taken.shots
+        _state.update { it.copy(lastShot = LastShot(handle, preview, taken.orientation)) }
+    }
+
+    /** Details of an earlier photo may arrive after those of a later one. */
+    private var newestShown = 0
 
     private suspend fun captureOverBluetooth() {
         try {
@@ -492,5 +560,10 @@ internal class RemoteController(
 
     private companion object {
         val FOCUS_RESULT_SHOWN = 1200.milliseconds
+        val REOPEN_PAUSE = 300.milliseconds
+        val STABLE_AFTER = 15.seconds
+
+        val CameraException.leavesSessionUsable: Boolean
+            get() = this is CameraException.Rejected || this is CameraException.Unsupported
     }
 }

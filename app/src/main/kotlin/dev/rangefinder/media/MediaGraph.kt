@@ -31,6 +31,7 @@ class MediaGraph(
         snapshots = FileCameraSnapshots(File(context.cacheDir, "camera-contents.json")),
         scope = scope,
         log = log,
+        timing = { diagnostics.log("timing", it) },
     )
 
     private val ledger = ImportLedger(File(context.filesDir, "imports.txt"))

@@ -419,6 +419,21 @@ class LinkEngineTest {
     }
 
     @Test
+    fun `whoever waits for a lost link hears why it did not come back`() = runTest {
+        val setup = Setup(this, paired = true).connected()
+        setup.inUse = true
+        setup.link.openWifi()
+        setup.wifi.leases[0].lost.value = true
+        // Before the link itself has noticed.
+        val waiting = async { runCatching { setup.link.openWifi() } }
+        runCurrent()
+        setup.link.closeWifi()
+        assertTrue(waiting.await().exceptionOrNull() is LinkException)
+        assertEquals("no attempt of its own on top", 1, setup.wifi.leases.size)
+        assertEquals(LinkState.Bluetooth(80), setup.state)
+    }
+
+    @Test
     fun `closing on purpose does not reconnect`() = runTest {
         val setup = Setup(this, paired = true).connected()
         setup.inUse = true
