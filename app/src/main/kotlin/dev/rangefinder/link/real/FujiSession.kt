@@ -7,6 +7,8 @@ import dev.rangefinder.link.LinkException
 import dev.rangefinder.link.ShutterAction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -80,16 +82,17 @@ internal class FujiSession(
             throw if (refused) BleException(BleException.Kind.PairingRejected, e.message.orEmpty(), e) else e
         }
 
-        readText(Fuji.deviceName)?.let { log.log(TAG, "Camera name: $it") }
-        readText(Fuji.firmware)?.let { log.log(TAG, "Camera firmware: $it") }
-        model = readText(Fuji.modelNumber)
+        if (pairing) {
+            readText(Fuji.deviceName)?.let { log.log(TAG, "Camera name: $it") }
+            readText(Fuji.firmware)?.let { log.log(TAG, "Camera firmware: $it") }
+            model = readText(Fuji.modelNumber)
+        }
 
         // UNVERIFIED: furble gives up when a subscription fails, Fudge carries on. We carry on, so
         // a missing feature does not cost the link; look for "failed" lines in the log.
         for (it in if (legacy) Fuji.legacySubscriptions else Fuji.secureSubscriptions) {
             optional(it.ref) { connection.subscribe(it.ref, it.indicate) }
         }
-        prepareGeotagging()
         // UNVERIFIED: neither reference reads the battery over Bluetooth. Check whether the X100V
         // has the standard battery service; without it the percentage stays unknown.
         optional(Fuji.battery) { onBattery(connection.read(Fuji.battery)) }
@@ -118,7 +121,8 @@ internal class FujiSession(
         connection.write(Fuji.secureStatus, acknowledgement)
     }
 
-    private suspend fun prepareGeotagging() {
+    /** The rest of the setup, which nothing but geotagging has to wait for. */
+    suspend fun prepareGeotagging() {
         // UNVERIFIED: furble sets this interval, Fudge leaves the camera's own. Without the
         // characteristic (older firmware?) the camera's requests alone set the pace.
         optional(Fuji.geotagInterval) {
@@ -127,6 +131,7 @@ internal class FujiSession(
         }
         // The request may predate the subscription.
         optional(Fuji.geotagRequest) { onGeotagRequest(connection.read(Fuji.geotagRequest)) }
+        connection.hurry(false)
     }
 
     suspend fun shutter(action: ShutterAction) = shutterTurn.withLock {
@@ -171,48 +176,93 @@ internal class FujiSession(
 
     /** Makes the camera start its access point and returns how to join it. */
     suspend fun startAccessPoint(): AccessPoint {
-        // The official app does this first, probably to free a stuck shutter.
+        val started = clock()
+        connection.hurry(true)
         try {
-            shutter(ShutterAction.Release)
-        } catch (e: BleException) {
-            if (!connection.isOpen) throw e
-            log.log(TAG_WIFI, "Shutter release before Wi-Fi failed: ${e.message}")
+            val wasUp = wifiStatus.value.isUp
+            // The official app does this first, probably to free a stuck shutter.
+            try {
+                shutter(ShutterAction.Release)
+            } catch (e: BleException) {
+                if (!connection.isOpen) throw e
+                log.log(TAG_WIFI, "Shutter release before Wi-Fi failed: ${e.message}")
+            }
+            val released = clock()
+            // Read before the trigger, in case the camera drops Bluetooth when Wi-Fi starts.
+            val before = readText(Fuji.ssid)
+            val password = readText(Fuji.password)
+            // The references wait a second here. The reads above are part of it.
+            delay(TRIGGER_PAUSE - (clock() - released).milliseconds)
+            if (wasUp) awaitAccessPointGone()
+            val triggered = clock()
+            val triggers = trigger()
+
+            val ssid = before ?: readText(Fuji.ssid)
+                ?: throw BleException(BleException.Kind.Unsupported, "The camera reported no SSID")
+            log.log(TAG_WIFI, "Access point $ssid, ${if (password == null) "open" else "with password"}")
+            log.log(
+                TAG_TIMING,
+                "access point: asked after ${triggered - started} ms, up ${clock() - triggered} ms later, $triggers trigger(s)",
+            )
+            return AccessPoint(ssid, password)
+        } finally {
+            connection.hurry(false)
         }
-        delay(1.seconds)
-
-        // Read before the trigger, in case the camera drops Bluetooth when Wi-Fi starts.
-        val before = readText(Fuji.ssid)
-        val password = readText(Fuji.password)
-        wifiStatus.value = null
-        connection.write(Fuji.wifiTrigger, FujiCodec.WIFI_START)
-        checkCameraIsFree()
-        awaitAccessPoint()
-
-        val ssid = before ?: readText(Fuji.ssid)
-            ?: throw BleException(BleException.Kind.Unsupported, "The camera reported no SSID")
-        log.log(TAG_WIFI, "Access point $ssid, ${if (password == null) "open" else "with password"}")
-        return AccessPoint(ssid, password)
     }
 
     /**
-     * Logged only. On an X100V (firmware 3.01) this reads 00 even while the camera goes on to
-     * start its access point, so it cannot be used to decide that the camera is busy.
+     * An access point that is still up from last time is stopped by the shutter release, about a
+     * second later. Seen on an X100V: a trigger written at that moment is lost.
      */
-    private suspend fun checkCameraIsFree() {
-        if (!connection.has(Fuji.wifiAllowed)) return
-        val value = readOptional(Fuji.wifiAllowed) ?: return
-        log.log(TAG_WIFI, "wifi-allowed reads ${value.firstOrNull()}")
+    private suspend fun awaitAccessPointGone() {
+        val gone = withTimeoutOrNull(ACCESS_POINT_STOP) { wifiStatus.first { it.isDown } }
+        log.log(TAG_WIFI, if (gone == null) "The old access point did not stop" else "The old access point has stopped")
+        delay(ACCESS_POINT_REST)
     }
 
-    /** Not fatal: the phone keeps looking for the network for a while anyway. */
-    private suspend fun awaitAccessPoint() {
-        // Seen on an X100V (firmware 3.01): the camera indicates 0x8001 about six seconds after
-        // the trigger, and 0x8000 when the access point goes away. Only the low byte is compared.
-        val up = withTimeoutOrNull(ACCESS_POINT_WAIT) {
-            wifiStatus.first { it != null && (it and 0xff) == WIFI_UP }
-        }
-        log.log(TAG_WIFI, if (up == null) "No access point status; joining anyway" else "Access point is up")
+    /**
+     * Asks for the access point and waits until it is up; returns how often it had to ask. Not being
+     * told is not fatal: the phone keeps looking for the network for a while anyway.
+     *
+     * Seen on an X100V (firmware 3.01): the camera indicates 0x8001 about six seconds after the
+     * trigger, and 0x8000 when the access point goes away. Only the low byte is compared.
+     */
+    private suspend fun trigger(): Int {
+        var triggers = 0
+        withTimeoutOrNull(ACCESS_POINT_WAIT) {
+            while (true) {
+                wifiStatus.value = null
+                connection.write(Fuji.wifiTrigger, FujiCodec.WIFI_START)
+                triggers++
+                if (awaitAnswer()) return@withTimeoutOrNull
+                // Stopping instead of starting: the trigger came at a bad moment and is forgotten.
+                if (triggers == MAX_TRIGGERS) break
+                log.log(TAG_WIFI, "The access point went down; asking again")
+                delay(ACCESS_POINT_REST)
+            }
+            awaitCancellation()
+        } ?: log.log(TAG_WIFI, "No access point status; joining anyway")
+        return triggers
     }
+
+    /** True once the access point is up, or should be if Bluetooth is gone; false if it went down. */
+    private suspend fun awaitAnswer(): Boolean = coroutineScope {
+        // The camera has been seen to drop Bluetooth while it starts Wi-Fi, and cannot tell us then.
+        val blind = launch {
+            val asked = clock()
+            connection.awaitClosed()
+            log.log(TAG_WIFI, "Bluetooth is gone; giving the access point time to start")
+            delay(ACCESS_POINT_START - (clock() - asked).milliseconds)
+            wifiStatus.value = WIFI_UP
+        }
+        val up = wifiStatus.first { it.isUp || it.isDown }.isUp
+        blind.cancel()
+        if (up) log.log(TAG_WIFI, "Access point is up")
+        up
+    }
+
+    private val Int?.isUp get() = this != null && (this and 0xff) == WIFI_UP
+    private val Int?.isDown get() = this != null && (this and 0xff) == WIFI_DOWN
 
     // ---- Notifications ----
 
@@ -281,8 +331,19 @@ internal class FujiSession(
         private const val TAG = "ble"
         private const val TAG_GEO = "geo"
         private const val TAG_WIFI = "wifi"
+        private const val TAG_TIMING = "timing"
         private const val WIFI_UP = 1
+        private const val WIFI_DOWN = 0
+        private const val MAX_TRIGGERS = 3
+        private val TRIGGER_PAUSE = 1.seconds
         private val ACCESS_POINT_WAIT = 15.seconds
+
+        /** Measured: 5.7 to 6.7 s. */
+        private val ACCESS_POINT_START = 6.5.seconds
+        private val ACCESS_POINT_STOP = 3.seconds
+
+        /** Judged: triggers up to 110 ms after the access point stopped were lost. */
+        private val ACCESS_POINT_REST = 1.seconds
         private val TIME_SYNC_GUARD = 2.seconds
         private val DEFAULT_GEOTAG_INTERVAL = 10.seconds
     }

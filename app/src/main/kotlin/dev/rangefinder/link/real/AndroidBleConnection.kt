@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 @SuppressLint("MissingPermission")
 internal class AndroidBleConnection(
@@ -48,6 +49,7 @@ internal class AndroidBleConnection(
 
     suspend fun open(context: Context, background: Boolean, timeout: Duration) {
         log.log(TAG, "Connecting to ${device.address}, background=$background")
+        val started = TimeSource.Monotonic.markNow()
         @Suppress("DEPRECATION") // Its replacement needs a newer Android than this app supports.
         gatt = bluetoothCall {
             device.connectGatt(context, background, callback, BluetoothDevice.TRANSPORT_LE)
@@ -57,6 +59,8 @@ internal class AndroidBleConnection(
         withTimeoutOrNull(timeout) { connected.await() }
             ?: throw BleException(BleException.Kind.Timeout, "Connecting timed out")
 
+        val connectedAt = TimeSource.Monotonic.markNow()
+        hurry(true)
         // The 23-byte geotag does not fit the default packet size. furble's stack negotiates by
         // itself; Fudge does not ask.
         // UNVERIFIED: that the camera accepts this. Look for "mtu" in the log.
@@ -66,6 +70,20 @@ internal class AndroidBleConnection(
             if (closed.isCompleted) throw e
         }
         rediscoverServices()
+        log.log(
+            "timing",
+            "bluetooth: connected after ${(connectedAt - started).inWholeMilliseconds} ms (background=$background), " +
+                "services ${connectedAt.elapsedNow().inWholeMilliseconds} ms",
+        )
+    }
+
+    override fun hurry(on: Boolean) {
+        val priority = if (on) BluetoothGatt.CONNECTION_PRIORITY_HIGH else BluetoothGatt.CONNECTION_PRIORITY_BALANCED
+        try {
+            gatt?.requestConnectionPriority(priority)
+        } catch (e: SecurityException) {
+            log.log(TAG, "Connection priority: ${e.message}")
+        }
     }
 
     override suspend fun rediscoverServices() {

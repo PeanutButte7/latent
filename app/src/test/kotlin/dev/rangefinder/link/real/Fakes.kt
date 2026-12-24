@@ -28,9 +28,28 @@ internal class FakeBody(secure: Boolean = false) {
     val writes = mutableListOf<Pair<GattRef, String>>()
     val subscriptions = mutableListOf<GattRef>()
     var onWrite: (GattRef, ByteArray) -> Unit = { ref, _ ->
-        if (ref == Fuji.wifiTrigger) {
+        if (ref == Fuji.wifiTrigger) answerTrigger()
+    }
+
+    /** Triggers that make the access point go down instead of up, as when one is just stopping. */
+    var lostTriggers = 0
+    private var accessPointUp = false
+
+    private fun answerTrigger() {
+        accessPointUp = lostTriggers-- <= 0
+        if (accessPointUp) {
             connection.notify(Fuji.wifiStatus, 2, 0)
-            connection.notify(Fuji.wifiStatus, 1, 0)
+            connection.notify(Fuji.wifiStatus, 1, 0x80.toByte())
+        } else {
+            connection.notify(Fuji.wifiStatus, 0, 0x80.toByte())
+        }
+    }
+
+    /** A shutter release stops an access point that is up. */
+    fun onShutter(value: ByteArray) {
+        if (accessPointUp && value.toHex() == "0000") {
+            accessPointUp = false
+            connection.notify(Fuji.wifiStatus, 0, 0x80.toByte())
         }
     }
 
@@ -103,6 +122,7 @@ internal class FakeConnection(private val body: FakeBody) : BleConnection {
         check(ref)
         if (ref in body.rejectedWrites) throw BleException(BleException.Kind.Rejected, "refused $ref")
         body.writes += ref to value.toHex()
+        if (ref == Fuji.shutter) body.onShutter(value)
         body.onWrite(ref, value)
     }
 
@@ -117,6 +137,7 @@ internal class FakeConnection(private val body: FakeBody) : BleConnection {
     }
 
     override suspend fun rediscoverServices() = Unit
+    override fun hurry(on: Boolean) = Unit
     override suspend fun awaitClosed() = closed.await()
     override fun close() {
         closed.complete(Unit)
@@ -127,6 +148,8 @@ internal class FakeConnection(private val body: FakeBody) : BleConnection {
 internal class FakeRadio(private val body: FakeBody) : BleRadio {
     override val status = MutableStateFlow(RadioStatus.Ready)
     val removedBonds = mutableListOf<String>()
+    /** For every attempt whether it was to wait for the camera. */
+    val attempts = mutableListOf<Boolean>()
     var connecting = 0
         private set
 
@@ -144,6 +167,7 @@ internal class FakeRadio(private val body: FakeBody) : BleRadio {
         timeout: Duration,
     ): BleConnection {
         connecting++
+        attempts += whenAvailable
         try {
             withTimeoutOrNull(timeout) { body.on.first { it } }
                 ?: throw BleException(BleException.Kind.Timeout, "not there")
@@ -161,6 +185,7 @@ internal class FakeRadio(private val body: FakeBody) : BleRadio {
 
 internal class FakeWifi : WifiJoiner {
     class Lease : WifiLease {
+        override val host = "10.0.0.1"
         override val sockets = SocketProvider { Socket() }
         override val lost = MutableStateFlow(false)
         var released = false

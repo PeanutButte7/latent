@@ -61,6 +61,9 @@ internal interface BleConnection {
     suspend fun bond()
     suspend fun rediscoverServices()
 
+    /** Trades battery for speed while [on]; for the moments somebody is waiting. */
+    fun hurry(on: Boolean)
+
     /** Suspends until the connection is gone. */
     suspend fun awaitClosed()
     fun close()
@@ -79,6 +82,8 @@ internal interface WifiJoiner {
 }
 
 internal interface WifiLease {
+    /** The camera's address on this network. */
+    val host: String
     val sockets: SocketProvider
     val lost: StateFlow<Boolean>
 
