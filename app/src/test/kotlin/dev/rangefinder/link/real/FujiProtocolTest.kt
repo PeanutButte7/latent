@@ -17,7 +17,7 @@ class FujiProtocolTest {
             FujiAdvertisement.parse(hex("02a1b2c3d4"), listOf(Fuji.ADV_LEGACY_CAMERA_REMOTE))!!
         assertTrue(advertisement.inPairingMode)
         assertFalse(advertisement.secure)
-        assertEquals("a1b2c3d4", advertisement.token.toString())
+        assertEquals("a1b2c3d4", advertisement.token?.hex)
     }
 
     @Test
@@ -34,7 +34,7 @@ class FujiProtocolTest {
         val data = hex("050102030405")
         val pairing = FujiAdvertisement.parse(data, listOf(Fuji.ADV_SECURE_PAIRING))!!
         assertTrue(pairing.inPairingMode && pairing.secure)
-        assertEquals("0102030405", pairing.serial.toString())
+        assertEquals("0102030405", pairing.serial?.hex)
         val paired = FujiAdvertisement.parse(data, listOf(Fuji.ADV_SECURE_PAIRED))!!
         assertFalse(paired.inPairingMode)
         assertTrue(paired.secure)
@@ -82,9 +82,26 @@ class FujiProtocolTest {
     }
 
     @Test
-    fun `password is never loggable`() {
-        val password = "secret123".encodeToByteArray()
-        assertFalse(loggable(Fuji.password, password).contains(password.toHex()))
-        assertEquals(password.toHex(), loggable(Fuji.ssid, password))
+    fun `password, pairing token and location are never loggable`() {
+        val location = FujiCodec.geotag(GeoFix(47.4979, 19.0402, 102.4, 0), LocalDateTime.of(2026, 1, 2, 3, 4, 5))
+        val secrets = listOf(
+            Fuji.password to "secret123".encodeToByteArray(),
+            Fuji.legacyToken to hex("a1b2c3d4"),
+            Fuji.geotag to location,
+        )
+        for ((ref, value) in secrets) {
+            assertEquals("(${value.size} bytes, hidden)", loggable(ref.characteristic, value))
+        }
+        assertEquals("a1b2c3d4", loggable(Fuji.ssid.characteristic, hex("a1b2c3d4")))
+    }
+
+    @Test
+    fun `printing an advertisement or a pairing gives no secrets away`() {
+        val token = FujiAdvertisement.parse(hex("02a1b2c3d4"), listOf(Fuji.ADV_LEGACY_CAMERA_REMOTE))!!
+        val serial = FujiAdvertisement.parse(hex("050102030405"), listOf(Fuji.ADV_SECURE_PAIRING))!!
+        val record = PairingRecord("AA", "X100V", "X100V", token.token, serial.serial)
+        for (text in listOf("$token", "$serial", "$record")) {
+            assertFalse(text, "a1b2c3d4" in text || "0102030405" in text)
+        }
     }
 }

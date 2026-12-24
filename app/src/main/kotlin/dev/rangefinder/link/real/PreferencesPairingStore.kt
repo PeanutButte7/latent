@@ -23,8 +23,8 @@ internal class PreferencesPairingStore(context: Context) : PairingStore {
         putString(ADDRESS, record?.address)
         putString(NAME, record?.name)
         putString(MODEL, record?.model)
-        putString(TOKEN, record?.token?.toString())
-        putString(SERIAL, record?.serial?.toString())
+        putString(TOKEN, record?.token?.hex)
+        putString(SERIAL, record?.serial?.hex)
     }
 
     override fun clientGuid(): ByteArray {

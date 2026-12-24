@@ -308,6 +308,34 @@ class LinkEngineTest {
     }
 
     @Test
+    fun `neither the pairing token nor the location is logged`() = runTest {
+        val setup = Setup(this, paired = false)
+        setup.link.pair(setup.findCamera())
+        setup.link.setGeotagging(true)
+        setup.location.fix.value = GeoFix(47.4979, 19.0402, 102.4, currentTime)
+        setup.body.connection.notify(Fuji.geotagRequest, 1, 0)
+        runCurrent()
+        setup.link.forget()
+        val geotag = setup.body.written(Fuji.geotag).single()
+        for (secret in listOf("a1b2c3d4", geotag.take(8), geotag.drop(8).take(8), "47.49", "19.04")) {
+            assertTrue(secret, setup.log.none { secret in it })
+        }
+    }
+
+    @Test
+    fun `a camera without battery service is mentioned once`() = runTest {
+        val setup = Setup(this, paired = true)
+        setup.body.exposed -= Fuji.battery
+        setup.connected()
+        assertEquals(1, setup.log.count { "no battery" in it })
+
+        val unreadable = Setup(this, paired = true)
+        unreadable.body.values -= Fuji.battery
+        unreadable.connected()
+        assertTrue("still listens for changes", Fuji.battery in unreadable.body.subscriptions)
+    }
+
+    @Test
     fun `old locations and missing permission keep geotagging waiting`() = runTest {
         val setup = Setup(this, paired = true).connected()
         setup.link.setGeotagging(true)

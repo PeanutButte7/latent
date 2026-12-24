@@ -95,8 +95,13 @@ internal class FujiSession(
         }
         // UNVERIFIED: neither reference reads the battery over Bluetooth. Check whether the X100V
         // has the standard battery service; without it the percentage stays unknown.
-        optional(Fuji.battery) { onBattery(connection.read(Fuji.battery)) }
-        optional(Fuji.battery) { connection.subscribe(Fuji.battery, indicate = false) }
+        optional(Fuji.battery) {
+            try {
+                onBattery(connection.read(Fuji.battery))
+            } finally {
+                connection.subscribe(Fuji.battery, indicate = false)
+            }
+        }
         if (!connection.isOpen) {
             throw BleException(BleException.Kind.Disconnected, "Connection lost during the handshake")
         }

@@ -119,7 +119,7 @@ internal class AndroidBleConnection(
         } else {
             BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         }
-        logged("Write $ref ${loggable(ref, value)}", ref) {
+        logged("Write $ref ${loggable(ref.characteristic, value)}", ref) {
             execute(writeOp(ref.characteristic), OPERATION_TIMEOUT) { gatt ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     gatt.writeCharacteristic(characteristic, value, type) == BluetoothStatusCodes.SUCCESS
@@ -224,7 +224,7 @@ internal class AndroidBleConnection(
 
     private suspend fun logged(what: String, ref: GattRef, block: suspend () -> ByteArray): ByteArray =
         try {
-            block().also { log.log(TAG, "$what: ok ${loggable(ref, it)}") }
+            block().also { log.log(TAG, "$what: ok ${loggable(ref.characteristic, it)}") }
         } catch (e: BleException) {
             log.log(TAG, "$what: ${e.message}")
             throw e
@@ -288,7 +288,7 @@ internal class AndroidBleConnection(
             characteristic: BluetoothGattCharacteristic,
             value: ByteArray,
         ) {
-            log.log(TAG, "Notified ${characteristic.uuid} ${value.toHex()}")
+            log.log(TAG, "Notified ${characteristic.uuid} ${loggable(characteristic.uuid, value)}")
             incoming.trySend(GattNotification(characteristic.uuid, value.copyOf()))
         }
 
