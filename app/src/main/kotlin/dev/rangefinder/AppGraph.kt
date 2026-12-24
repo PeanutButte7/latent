@@ -2,13 +2,9 @@ package dev.rangefinder
 
 import android.content.Context
 import androidx.compose.runtime.staticCompositionLocalOf
-import dev.rangefinder.camera.Camera
 import dev.rangefinder.camera.CameraConnector
-import dev.rangefinder.camera.CameraException
-import dev.rangefinder.camera.ConnectParams
-import dev.rangefinder.camera.ConnectStatus
-import dev.rangefinder.camera.SocketProvider
 import dev.rangefinder.camera.fake.FakeCameraConnector
+import dev.rangefinder.camera.fuji.FujiCameraConnector
 import dev.rangefinder.diag.DiagnosticsLog
 import dev.rangefinder.link.CameraLink
 import dev.rangefinder.link.fake.AndroidJpegEncoder
@@ -28,13 +24,13 @@ import kotlinx.coroutines.runBlocking
  * In composables use [LocalAppGraph]; in services and receivers use
  * `(applicationContext as RangefinderApp).graph`.
  *
- * @param realConnector speaks the camera's Wi-Fi protocol. Not used in demo mode.
+ * @param realConnector overrides the camera Wi-Fi protocol implementation; for tests.
  * @param demoMode uses the in-memory camera instead of a real one. By default whatever
  * [AppSettings.demoMode] says when the process starts.
  */
 class AppGraph(
     context: Context,
-    private val realConnector: CameraConnector = ProtocolNotMergedConnector,
+    realConnector: CameraConnector? = null,
     demoMode: Boolean? = null,
 ) {
     private val appContext: Context = context.applicationContext
@@ -46,6 +42,9 @@ class AppGraph(
 
     /** Link and protocol trace for troubleshooting; shared from Settings. */
     val diagnostics = DiagnosticsLog()
+
+    private val realConnector: CameraConnector =
+        realConnector ?: FujiCameraConnector { diagnostics.log("ptp", it) }
 
     val link: CameraLink =
         if (demoMode ?: readDemoMode()) createFakeLink() else createRealLink()
@@ -69,15 +68,6 @@ class AppGraph(
         connector = realConnector,
         diagnostics = diagnostics,
     )
-}
-
-/** Placeholder until the Wi-Fi protocol is merged; then pass its connector to [AppGraph]. */
-private object ProtocolNotMergedConnector : CameraConnector {
-    override suspend fun connect(
-        sockets: SocketProvider,
-        params: ConnectParams,
-        onStatus: (ConnectStatus) -> Unit,
-    ): Camera = throw CameraException.Unsupported("protocol not merged yet")
 }
 
 val LocalAppGraph = staticCompositionLocalOf<AppGraph> { error("LocalAppGraph is not provided") }
