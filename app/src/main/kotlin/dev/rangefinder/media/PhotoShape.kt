@@ -84,11 +84,13 @@ private fun ratio(size: Pair<Int, Int>) = size.first.toFloat() / size.second
 
 /**
  * Whether a cell needs the preview, which takes a second to fetch, or the thumbnail will do. Sizes
- * are long edges in pixels; [thumbnail] is null until it was fetched, and 0 if there is none.
+ * are long edges in pixels; [thumbnail] is null until it was fetched, and 0 if there is none. In a
+ * [small] cell any thumbnail is sharp enough.
  */
-fun needsPreview(cell: Int, thumbnail: Int?, shape: PhotoShape?): Boolean = when {
+fun needsPreview(cell: Int, thumbnail: Int?, shape: PhotoShape?, small: Boolean = false): Boolean = when {
     thumbnail == null || cell <= 0 -> false
     shape == null -> true // Also the only way left to find out which way up it belongs.
+    small && thumbnail > 0 -> false
     else -> thumbnail * MAX_ENLARGEMENT < cell
 }
 

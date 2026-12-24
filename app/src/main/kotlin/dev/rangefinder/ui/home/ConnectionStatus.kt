@@ -19,9 +19,14 @@ internal enum class StatusAction(@param:StringRes val label: Int) {
     ReopenGallery(R.string.library_action_retry),
 }
 
-/** The connection in words. [text] may take the camera's name and then the battery level. */
+/**
+ * The connection in words. [text] is for the status row and may take the camera's name and then the
+ * battery level. [title] and [hint] fill the page while there are no photos: below the row, they say
+ * what the user can do about it instead of repeating it.
+ */
 internal data class ConnectionStatus(
     @param:StringRes val text: Int,
+    @param:StringRes val title: Int,
     @param:StringRes val hint: Int? = null,
     val battery: Int? = null,
     /** Something is happening that the user only has to wait for. */
@@ -29,7 +34,10 @@ internal data class ConnectionStatus(
     val action: StatusAction? = null,
     /** False while there is a link, however weak. */
     val connected: Boolean = true,
-)
+) {
+    /** What the page offers. Disconnecting is no way to get to the photos, so it stays in the row. */
+    val pageAction get() = action.takeIf { it != StatusAction.Disconnect }
+}
 
 /**
  * @param error why the last attempt to connect failed. The link itself only shows that briefly,
@@ -42,16 +50,24 @@ internal fun connectionStatus(
     error: LinkError?,
     wifiPermissionDenied: Boolean,
 ): ConnectionStatus = when (link) {
-    LinkState.Unpaired -> ConnectionStatus(R.string.library_status_unpaired, connected = false)
+    LinkState.Unpaired -> ConnectionStatus(
+        R.string.library_status_unpaired, R.string.library_page_unpaired, connected = false,
+    )
     is LinkState.Blocked -> when (link.reason) {
         BlockReason.BluetoothOff -> ConnectionStatus(
-            R.string.library_status_bluetooth_off, action = StatusAction.TurnOnBluetooth, connected = false,
+            R.string.library_status_bluetooth_off,
+            R.string.library_page_bluetooth_off, R.string.library_page_bluetooth_off_hint,
+            action = StatusAction.TurnOnBluetooth, connected = false,
         )
         BlockReason.MissingPermission -> ConnectionStatus(
-            R.string.library_status_permission, action = StatusAction.AllowNearbyDevices, connected = false,
+            R.string.library_status_permission,
+            R.string.library_page_permission, R.string.library_page_permission_hint,
+            action = StatusAction.AllowNearbyDevices, connected = false,
         )
         BlockReason.LocationOff -> ConnectionStatus(
-            R.string.library_status_location_off, action = StatusAction.TurnOnLocation, connected = false,
+            R.string.library_status_location_off,
+            R.string.library_page_location_off, R.string.library_page_location_off_hint,
+            action = StatusAction.TurnOnLocation, connected = false,
         )
     }
     is LinkState.WifiStarting -> ConnectionStatus(
@@ -61,17 +77,28 @@ internal fun connectionStatus(
             WifiStep.WaitingForCameraConfirmation -> R.string.library_step_confirm
             WifiStep.Configuring -> R.string.library_step_configuring
         },
+        R.string.library_page_wait,
+        when (link.step) {
+            WifiStep.AskingCamera, WifiStep.Configuring -> R.string.library_page_wait_hint
+            WifiStep.JoiningNetwork -> R.string.library_page_joining_hint
+            WifiStep.WaitingForCameraConfirmation -> R.string.library_page_confirm_hint
+        },
         busy = true,
         action = StatusAction.CancelConnecting,
     )
     is LinkState.Wifi -> when (phase) {
-        LibraryPhase.OpenFailed ->
-            ConnectionStatus(R.string.library_status_open_failed, action = StatusAction.ReopenGallery)
-        LibraryPhase.RemoteInUse -> ConnectionStatus(R.string.library_status_remote_in_use)
+        LibraryPhase.OpenFailed -> ConnectionStatus(
+            R.string.library_status_open_failed,
+            R.string.library_page_open_failed, R.string.library_page_open_failed_hint,
+            action = StatusAction.ReopenGallery,
+        )
+        LibraryPhase.RemoteInUse ->
+            ConnectionStatus(R.string.library_status_remote_in_use, R.string.library_page_remote_in_use)
         LibraryPhase.Offline, LibraryPhase.Opening ->
-            ConnectionStatus(R.string.library_status_reading, busy = true)
+            ConnectionStatus(R.string.library_status_reading, R.string.library_page_wait, busy = true)
         LibraryPhase.Live -> ConnectionStatus(
             if (indexed) R.string.library_status_connected else R.string.library_status_checking,
+            R.string.library_page_wait,
             action = StatusAction.Disconnect,
         )
     }
@@ -79,16 +106,21 @@ internal fun connectionStatus(
     LinkState.Searching ->
         // Out of range is the reason for the failure, and there is nothing to retry until it is back.
         ConnectionStatus(
-            R.string.library_status_searching, R.string.library_status_searching_hint, connected = false,
+            R.string.library_status_searching,
+            R.string.library_page_searching, R.string.library_page_searching_hint,
+            connected = false,
         )
     is LinkState.Bluetooth -> when {
-        wifiPermissionDenied ->
-            ConnectionStatus(R.string.library_status_permission, action = StatusAction.Connect)
+        wifiPermissionDenied -> ConnectionStatus(
+            R.string.library_status_permission,
+            R.string.library_page_permission, R.string.library_page_permission_hint,
+            action = StatusAction.Connect,
+        )
         error != null -> failed(error)
         else -> ConnectionStatus(
             if (link.batteryPercent == null) R.string.library_status_bluetooth
             else R.string.library_status_bluetooth_battery,
-            hint = R.string.library_connect_hint,
+            R.string.library_page_connect, R.string.library_page_connect_hint,
             battery = link.batteryPercent,
             action = StatusAction.Connect,
         )
@@ -106,6 +138,21 @@ private fun failed(error: LinkError) = ConnectionStatus(
         // Pairing errors cannot come from connecting.
         LinkError.PairingRejected, LinkError.CameraNotInPairingMode, LinkError.Unknown ->
             R.string.library_error_unknown
+    },
+    title = when (error) {
+        LinkError.BluetoothLost, LinkError.WifiJoinFailed -> R.string.library_page_closer
+        LinkError.CameraBusy -> R.string.library_page_busy
+        LinkError.WifiJoinDeclined -> R.string.library_page_join_declined
+        LinkError.Timeout -> R.string.library_page_timeout
+        LinkError.CameraRefused,
+        LinkError.PairingRejected, LinkError.CameraNotInPairingMode, LinkError.Unknown ->
+            R.string.library_page_restart
+    },
+    hint = when (error) {
+        LinkError.CameraBusy -> R.string.library_page_busy_hint
+        LinkError.WifiJoinDeclined -> R.string.library_page_join_declined_hint
+        LinkError.BluetoothLost, LinkError.WifiJoinFailed -> R.string.library_page_closer_hint
+        else -> R.string.library_page_retry_hint
     },
     action = StatusAction.Retry,
 )

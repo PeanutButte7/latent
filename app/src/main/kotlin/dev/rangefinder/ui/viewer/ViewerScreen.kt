@@ -5,12 +5,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.BottomAppBar
+import androidx.compose.material3.BottomAppBarDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -18,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -197,23 +202,29 @@ private fun BackBar(title: String?, onBack: () -> Unit) {
 @Composable
 private fun ActionBar(photo: Photo, onInfo: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    BottomAppBar(modifier) {
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            if (photo.copy != null) {
-                Action(R.drawable.ic_library_open, stringResource(R.string.viewer_open_photos)) {
-                    context.openInPhotos(photo.copy)
+    // Looks like a BottomAppBar, whose fixed height would cut off large or long text.
+    Surface(modifier.fillMaxWidth(), color = BottomAppBarDefaults.containerColor) {
+        Row(
+            Modifier.navigationBarsPadding().heightIn(min = 80.dp).padding(BottomAppBarDefaults.ContentPadding),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                if (photo.copy != null) {
+                    Action(R.drawable.ic_library_open, stringResource(R.string.viewer_open_photos)) {
+                        context.openInPhotos(photo.copy)
+                    }
+                } else {
+                    ImportAction(photo)
                 }
-            } else {
-                ImportAction(photo)
             }
-        }
-        if (photo.copy != null) {
-            Action(R.drawable.ic_library_share, stringResource(R.string.library_share)) {
-                context.sharePhotos(listOf(photo.copy))
+            if (photo.copy != null) {
+                Action(R.drawable.ic_library_share, stringResource(R.string.library_share)) {
+                    context.sharePhotos(listOf(photo.copy))
+                }
             }
-        }
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            Action(R.drawable.ic_library_info, stringResource(R.string.viewer_info), onClick = onInfo)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Action(R.drawable.ic_library_info, stringResource(R.string.viewer_info), onClick = onInfo)
+            }
         }
     }
 }

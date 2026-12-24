@@ -83,12 +83,16 @@ internal object WholePhoto : ContentScale {
     }
 }
 
+private fun photoScale(square: Boolean) = if (square) ContentScale.Crop else WholePhoto
+
+/** With [square] the photo is cropped to fill the cell, otherwise the cell has its shape. */
 @Composable
 internal fun CameraCell(
     item: CameraItem,
     library: CameraLibrary,
     imported: State<ImportedIndex?>,
     imageLoader: ImageLoader,
+    square: Boolean,
 ) {
     val file by item.file.collectAsState()
     LaunchedEffect(item) {
@@ -103,7 +107,7 @@ internal fun CameraCell(
         derivedStateOf { current != null && imported.value?.find(current) != null }
     }
     CellFrame(current?.info?.fileName, current?.info?.kind, isImported) {
-        if (current != null) CameraPhoto(item, current, imageLoader)
+        if (current != null) CameraPhoto(item, current, imageLoader, square)
     }
 }
 
@@ -112,7 +116,7 @@ internal fun CameraCell(
  * cell is too large for a thumbnail. Until then the cell stays empty rather than sideways.
  */
 @Composable
-private fun CameraPhoto(item: CameraItem, file: CameraFile, imageLoader: ImageLoader) {
+private fun CameraPhoto(item: CameraItem, file: CameraFile, imageLoader: ImageLoader, square: Boolean) {
     val context = LocalContext.current
     val shape by item.shape.collectAsState()
     val thumbnailEdge by item.thumbnailEdge.collectAsState()
@@ -127,22 +131,22 @@ private fun CameraPhoto(item: CameraItem, file: CameraFile, imageLoader: ImageLo
                     .transformations(LetterboxCrop(displaySize(file.info, shape)))
                     .build()
             }
-            AsyncImage(thumbnail, null, imageLoader, Modifier.fillMaxSize(), contentScale = WholePhoto)
+            AsyncImage(thumbnail, null, imageLoader, Modifier.fillMaxSize(), contentScale = photoScale(square))
         }
-        if (!isMovie && needsPreview(cellEdge, thumbnailEdge, shape)) {
+        if (!isMovie && needsPreview(cellEdge, thumbnailEdge, shape, small = square)) {
             val preview = remember(item, file.key) {
                 ImageRequest.Builder(context)
                     .data(CameraImage(item, file.key, Rendition.Preview, RequestPriority.VisiblePreview))
                     .crossfade(150)
                     .build()
             }
-            AsyncImage(preview, null, imageLoader, Modifier.fillMaxSize(), contentScale = WholePhoto)
+            AsyncImage(preview, null, imageLoader, Modifier.fillMaxSize(), contentScale = photoScale(square))
         }
     }
 }
 
 @Composable
-internal fun ImportedCell(item: ImportedItem, imageLoader: ImageLoader) {
+internal fun ImportedCell(item: ImportedItem, imageLoader: ImageLoader, square: Boolean) {
     val context = LocalContext.current
     CellFrame(item.fileName, item.kind, isImported = false) {
         val thumbnail = remember(item) {
@@ -152,7 +156,7 @@ internal fun ImportedCell(item: ImportedItem, imageLoader: ImageLoader) {
                 .transformations(LetterboxCrop(item.widthPx ?: 0, item.heightPx ?: 0))
                 .build()
         }
-        AsyncImage(thumbnail, null, imageLoader, Modifier.fillMaxSize(), contentScale = WholePhoto)
+        AsyncImage(thumbnail, null, imageLoader, Modifier.fillMaxSize(), contentScale = photoScale(square))
     }
 }
 

@@ -49,7 +49,7 @@ import kotlinx.coroutines.flow.combine
 
 private val GAP = 2.dp
 
-/** What both libraries' grids share: columns, pinching, selecting. [cell] draws one photo. */
+/** What both libraries' grids share: columns, pinching, selecting. [cell] draws one photo, cropped to a square or whole. */
 @Composable
 internal fun <T : Any> PhotoGrid(
     items: List<T>,
@@ -63,7 +63,7 @@ internal fun <T : Any> PhotoGrid(
     bottomPadding: Dp,
     onOpen: (T) -> Unit,
     modifier: Modifier = Modifier,
-    cell: @Composable BoxScope.(item: T) -> Unit,
+    cell: @Composable BoxScope.(item: T, square: Boolean) -> Unit,
 ) {
     val currentItems by rememberUpdatedState(items)
     val currentAspectRatio by rememberUpdatedState(aspectRatio)
@@ -182,7 +182,7 @@ internal fun <T : Any> PhotoGrid(
                     else selection.toggle(id(item))
                 },
             ) {
-                cell(item)
+                cell(item, isSquareLayout(columns.columns))
             }
         }
     }

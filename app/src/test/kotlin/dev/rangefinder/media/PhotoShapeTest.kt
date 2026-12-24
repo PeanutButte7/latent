@@ -80,6 +80,9 @@ class PhotoShapeTest {
         assertTrue("2 columns", needsPreview(1080, 640, shape))
         assertTrue("to learn which way up it belongs", needsPreview(720, 640, null))
         assertTrue("no thumbnail", needsPreview(720, 0, shape))
+        assertFalse("square cell", needsPreview(720, 160, shape, small = true))
+        assertTrue("square cell, which way up is unknown", needsPreview(720, 640, null, small = true))
+        assertTrue("square cell without a thumbnail", needsPreview(720, 0, shape, small = true))
     }
 
     @Test

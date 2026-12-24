@@ -37,17 +37,22 @@ Navigation uses predictive back everywhere.
 
 - Grid density is 1, 2 or 3 columns. A top-bar button cycles it, and pinching the grid changes it.
   The choice persists.
-- Photos are shown whole, at their own aspect ratio, at every density: a masonry in 2 and 3 columns,
-  where the next photo goes into the shortest column. Nothing is cropped.
-- A cell has its final size before its image arrives. What was learned about a photo is remembered;
-  one never seen before is assumed to be portrait. If that was wrong, photos on screen stay in
-  their column, and nothing moves under a finger or during a scroll.
+- 3 columns are a regular grid of 1:1 squares, each filled by the centre of its photo. In 1 and 2
+  columns photos are shown whole, at their own aspect ratio: a masonry in 2 columns, where the next
+  photo goes into the shortest column.
+- A change of columns keeps the place in the list, also between squares and whole photos: under a
+  pinch, the same spot of the same photo stays under the fingers.
+- A cell has its final size before its image arrives. A square never depends on its photo. For the
+  other densities, what was learned about a photo is remembered, and one never seen before is
+  assumed to be portrait. If that was wrong, photos on screen stay in their column, and nothing
+  moves under a finger or during a scroll.
 - A photo is never shown on its side, not even briefly. The camera's thumbnails may lie on their side
   without saying so, so a thumbnail stays a plain placeholder until it is known which way up it
   belongs.
 - Each cell shows the small thumbnail first. Only if that is too small for the cell does the sharp
-  preview replace it (crossfade, no layout change). Both are cached on disk, so a second visit is
-  instant.
+  preview replace it (crossfade, no layout change). For a square it never is: there the preview is
+  fetched only to find out which way up the photo belongs, or if there is no thumbnail. Both are
+  cached on disk, so a second visit is instant.
 - Badges on a cell: imported (check), RAW, movie. Nothing else.
 - Long-press starts selection; dragging after a long-press extends it. In selection mode the top
   bar shows the count and an Import action.
@@ -55,7 +60,10 @@ Navigation uses predictive back everywhere.
   imported yet. It shows the count.
 - Import progress is a Material progress indicator in the status row and an ongoing notification;
   the grid stays usable during import.
-- Empty and disconnected states say what is wrong and offer the one action that fixes it.
+- The status row says how the link is. The empty state below it says what the user can do about that
+  and offers the one action that fixes it. It never repeats the row.
+- The camera is called by its model, "X100V", not by its Bluetooth name. Only the list of cameras to
+  pair shows what they advertise.
 
 ## Remote
 

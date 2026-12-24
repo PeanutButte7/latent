@@ -75,13 +75,22 @@ internal class MasonryPlan(
     }
 }
 
+/**
+ * At the highest density every cell is a square and photos are cropped to it. All cells being the
+ * same height, the shortest column is always the next one, so the masonry becomes a regular grid.
+ */
+internal fun isSquareLayout(columns: Int) = columns == MAX_COLUMNS
+
 /** What a grid shows, independent of how it is laid out. */
 @Immutable
 internal class MasonryContent(val ids: LongArray, val ratio: (index: Int) -> Float) {
     private val indexById = HashMap<Long, Int>(ids.size * 2).also { map -> ids.forEachIndexed { i, id -> map[id] = i } }
     val size get() = ids.size
     fun indexOf(id: Long) = indexById[id] ?: -1
-    fun ratios() = FloatArray(size, ratio)
+    fun ratios(columns: Int) = if (isSquareLayout(columns)) FloatArray(size) { 1f } else FloatArray(size, ratio)
+
+    /** How much of the photo's height its cell shows; the rest is cropped equally above and below. */
+    fun shownHeight(index: Int, columns: Int) = if (isSquareLayout(columns)) ratio(index).coerceAtMost(1f) else 1f
 }
 
 /**
@@ -139,11 +148,19 @@ internal class MasonryScroll(private var restored: MasonryAnchor? = null) {
         val anchor = if (old == null) restored else if (scroll == 0 && focusY == 0f) null else anchorAt(focusX, focusY, content)
         restored = null
         this.content = content
-        ratios = content.ratios()
+        ratios = content.ratios(columns)
         val new = MasonryPlan.create(ratios, columns, width, gap)
         plan = new
         val index = anchor?.let { content.indexOf(it.id) } ?: -1
-        val target = if (index < 0) 0f else new.tops[index] + anchor!!.fraction * new.heights[index] - focusY
+        val target = if (index < 0) 0f else {
+            var fraction = anchor!!.fraction
+            // Under a finger it is the same spot of the photo that stays, whatever part is cropped.
+            if (old != null && focusY != 0f) {
+                val magnified = content.shownHeight(index, old.columns) / content.shownHeight(index, columns)
+                fraction = (0.5f + (fraction - 0.5f) * magnified).coerceIn(0f, 1f)
+            }
+            new.tops[index] + fraction * new.heights[index] - focusY
+        }
         scroll = target.roundToInt().coerceIn(0, maxScroll)
     }
 
@@ -174,10 +191,13 @@ internal class MasonryScroll(private var restored: MasonryAnchor? = null) {
      *   scroll position makes up for the movement that most of them have in common.
      * - Above the screen it would push one column against the others. With several columns such
      *   photos wait until they come into view or everything is laid out anew.
+     *
+     * Square cells do not depend on the shape of their photo, so there nothing ever changes.
      */
     fun correct(busy: Boolean): Boolean {
         val old = plan ?: return false
         val content = content ?: return false
+        if (isSquareLayout(old.columns)) return false
         val top = scroll
         val end = scroll + viewportHeight
         var changed = false
@@ -208,5 +228,5 @@ internal class MasonryScroll(private var restored: MasonryAnchor? = null) {
     }
 }
 
-/** A place in the list that survives another layout: [fraction] of the way down photo [id]. */
+/** A place in the list that survives another layout: [fraction] of the way down the cell of photo [id]. */
 internal data class MasonryAnchor(val id: Long, val fraction: Float)
