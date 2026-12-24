@@ -9,6 +9,7 @@ import dev.rangefinder.camera.FocusState
 import dev.rangefinder.camera.MediaKind
 import dev.rangefinder.camera.SettingId
 import dev.rangefinder.camera.TransferProgress
+import dev.rangefinder.camera.readJpegHeader
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -104,10 +105,45 @@ class FakeCameraTest {
         val landscape = infos.first { !it.isPortrait() }.handle
         val portrait = infos.first { it.isPortrait() }.handle
 
-        decode(gallery.thumbnail(landscape)).let { assertEquals(160 to 107, it.width to it.height) }
-        decode(gallery.thumbnail(portrait)).let { assertEquals(107 to 160, it.width to it.height) }
+        decode(gallery.thumbnail(landscape)).let { assertEquals(640 to 427, it.width to it.height) }
+        decode(gallery.thumbnail(portrait)).let { assertEquals(427 to 640, it.width to it.height) }
         decode(gallery.preview(landscape)).let { assertEquals(1600 to 1067, it.width to it.height) }
         assertFalse(gallery.thumbnail(infos[0].handle).contentEquals(gallery.thumbnail(infos[1].handle)))
+    }
+
+    @Test
+    fun `most portrait photos are stored on their side, and some thumbnails do not say so`() = runTest {
+        val gallery = connector().open().openGallery()
+        val jpegs = gallery.handles().map { gallery.info(it) }.filter { it.kind == MediaKind.Jpeg }.take(80)
+        val silent = mutableListOf<Int>()
+        var tagged = 0
+        for (info in jpegs) {
+            val thumbnail = gallery.thumbnail(info.handle)
+            val preview = gallery.preview(info.handle)
+            val orientation = readJpegHeader(preview)!!.orientation ?: continue
+            assertTrue(orientation == 6 || orientation == 8)
+            assertFalse("the camera reports the stored size", info.isPortrait())
+            assertEquals(640 to 427, decode(thumbnail).let { it.width to it.height })
+            assertEquals(1600 to 1067, decode(preview).let { it.width to it.height })
+            if (readJpegHeader(thumbnail)!!.orientation == null) silent += orientation
+            else tagged++.also { assertEquals(orientation, readJpegHeader(thumbnail)!!.orientation) }
+        }
+        assertEquals("both ways of holding the camera", setOf(6, 8), silent.toSet())
+        assertTrue(tagged > 0)
+        assertTrue(jpegs.any { it.isPortrait() })
+    }
+
+    @Test
+    fun `turning a stored picture gives the upright one`() {
+        val scene = Scene(7)
+        val upright = renderScene(scene, 20, 30, 0)
+        for (orientation in listOf(6, 8)) {
+            val stored = layOnSide(upright, 20, 30, orientation)
+            for (y in 0 until 30) for (x in 0 until 20) {
+                val (storedX, storedY) = if (orientation == 6) y to 19 - x else 29 - y to x
+                assertEquals(upright[y * 20 + x], stored[storedY * 30 + storedX])
+            }
+        }
     }
 
     @Test
@@ -134,6 +170,17 @@ class FakeCameraTest {
     }
 
     @Test
+    fun `the original of a photo stored on its side says so and has the advertised size`() = runTest {
+        val gallery = connector().open().openGallery()
+        val info = gallery.handles().map { gallery.info(it) }
+            .first { it.kind == MediaKind.Jpeg && readJpegHeader(gallery.preview(it.handle))!!.orientation != null }
+        val sink = ByteArrayOutputStream()
+        gallery.download(info.handle, sink)
+        assertEquals(info.sizeBytes, sink.size().toLong())
+        assertNotNull(readJpegHeader(sink.toByteArray())!!.orientation)
+    }
+
+    @Test
     fun `cancelling a download leaves the session usable`() = runTest {
         val gallery = connector().open().openGallery()
         val jpeg = gallery.handles().first { gallery.info(it).kind == MediaKind.Jpeg }
@@ -155,7 +202,7 @@ class FakeCameraTest {
         val handles = gallery.handles().take(10)
         val started = currentTime
         handles.map { async { gallery.thumbnail(it) } }.awaitAll()
-        assertEquals(400, currentTime - started)
+        assertEquals(10 * (140 + 20L), currentTime - started)
     }
 
     @Test

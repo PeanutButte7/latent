@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
 
@@ -149,13 +150,15 @@ class ImportManager(
                 val target = store.create(info)
                 pending = target
                 try {
-                    val sink = GuardedSink(target.open())
+                    val start = ByteArrayOutputStream()
+                    val sink = GuardedSink(target.open(), start)
                     try {
                         it.gallery.download(item.handle, sink) { transferred ->
                             val total = transferred.totalBytes ?: info.sizeBytes
                             if (total != null && total > 0) report(entry.key, transferred.bytesTransferred, total)
                         }
                         sink.close()
+                        library.learnFromOriginal(item, entry.file, start.toByteArray())
                     } catch (e: Exception) {
                         try {
                             sink.close()
@@ -182,13 +185,22 @@ class ImportManager(
         _progress.value = ImportProgress(key, (done * 100 / total).coerceIn(0, 100) / 100f)
     }
 
-    /** Remembers its own failure, to tell a storage problem from a camera problem. */
-    private class GuardedSink(private val target: OutputStream) : OutputStream() {
+    /**
+     * Remembers its own failure, to tell a storage problem from a camera problem. Copies the
+     * beginning of the file to [start].
+     */
+    private class GuardedSink(private val target: OutputStream, private val start: ByteArrayOutputStream) :
+        OutputStream() {
         var failure: IOException? = null
             private set
 
         override fun write(b: Int) = guard { target.write(b) }
-        override fun write(b: ByteArray, off: Int, len: Int) = guard { target.write(b, off, len) }
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            guard { target.write(b, off, len) }
+            val missing = START_BYTES - start.size()
+            if (missing > 0) start.write(b, off, minOf(len, missing))
+        }
+
         override fun flush() = guard { target.flush() }
         override fun close() = guard { target.close() }
 
@@ -200,5 +212,10 @@ class ImportManager(
                 throw e
             }
         }
+    }
+
+    private companion object {
+        /** The EXIF block comes first and is at most this long. */
+        const val START_BYTES = 64 * 1024 + 4
     }
 }

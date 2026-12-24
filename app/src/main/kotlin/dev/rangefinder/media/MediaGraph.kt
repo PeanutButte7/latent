@@ -26,9 +26,10 @@ class MediaGraph(
         link = link,
         scheduler = scheduler,
         // Apart, so that a few large previews cannot push out all the thumbnails.
-        thumbnails = DiskRenditionCache(File(context.cacheDir, "camera-thumbnails"), 64 * MEGABYTE),
+        thumbnails = DiskRenditionCache(File(context.cacheDir, "camera-thumbnails"), 256 * MEGABYTE),
         previews = DiskRenditionCache(File(context.cacheDir, "camera-previews"), 1024 * MEGABYTE),
         snapshots = FileCameraSnapshots(File(context.cacheDir, "camera-contents.json")),
+        shapes = PhotoShapes(File(context.cacheDir, "camera-photo-shapes.txt")),
         scope = scope,
         log = log,
     )

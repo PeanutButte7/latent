@@ -18,7 +18,15 @@ value class MediaKey(val value: String)
 /** What the camera said about a file, with the key derived from it. */
 data class CameraFile(val info: MediaInfo, val key: MediaKey) {
     constructor(info: MediaInfo) : this(info, mediaKey(info))
+
+    /** Like [key], but without the size, which the camera only reports after sending the file. */
+    internal val nameAndTime by lazy { "${info.fileName}|${info.wallClock() ?: "-"}" }
+
+    /** The same for the RAW and the JPEG of one shot. */
+    internal val shot by lazy { shotOf(info.fileName, info.wallClock()?.toString() ?: "-") }
 }
+
+internal fun shotOf(fileName: String, time: String) = "${fileName.substringBeforeLast('.')}|$time"
 
 fun mediaKey(info: MediaInfo, zone: ZoneId = ZoneId.systemDefault()): MediaKey =
     MediaKey("${info.fileName}|${info.wallClock(zone) ?: "-"}|${info.sizeBytes ?: "-"}")

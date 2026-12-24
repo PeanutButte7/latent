@@ -27,7 +27,7 @@ class CameraRequestSchedulerTest {
     private val ran = mutableListOf<String>()
 
     private fun TestScope.scheduler(attached: Boolean = true) =
-        CameraRequestScheduler(backgroundScope).also { if (attached) it.attach(session) }
+        CameraRequestScheduler(backgroundScope, testScheduler.timeSource).also { if (attached) it.attach(session) }
 
     /** advanceUntilIdle() would not wait for the scheduler, which runs in the background scope. */
     private fun TestScope.settle() = advanceTimeBy(60_000)
@@ -185,6 +185,20 @@ class CameraRequestSchedulerTest {
         settle()
         assertTrue(failed.await() is CameraException.Rejected)
         assertEquals(listOf("good"), ran)
+    }
+
+    @Test
+    fun `background work waits until the screen has had nothing to ask for a while`() = runTest {
+        val scheduler = scheduler()
+        advanceTimeBy(1_000)
+        scheduler.awaitQuiet()
+        assertEquals("quiet already", 1_000, currentTime)
+        ask(scheduler, "thumb", RequestPriority.VisibleThumbnail)
+        runCurrent()
+        val background = async { scheduler.awaitQuiet(); currentTime }
+        advanceTimeBy(200)
+        ask(scheduler, "next step", RequestPriority.VisiblePreview)
+        assertEquals(1_000 + 200 + 100 + 300L, background.await())
     }
 
     private object NoGallery : CameraGallery {

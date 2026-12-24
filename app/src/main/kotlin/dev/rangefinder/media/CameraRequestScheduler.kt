@@ -13,9 +13,15 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /** Most urgent first. The camera does one thing at a time, so this order decides what feels fast. */
 enum class RequestPriority {
@@ -24,18 +30,26 @@ enum class RequestPriority {
     VisibleThumbnail,
     VisiblePreview,
 
-    /** File info for the whole card: a few milliseconds each, and "Import new" depends on it. */
-    Index,
-
     /** Originals the user asked for. */
     Import,
 
     /** Previews next to the one in the viewer. */
     Nearby,
-    ThumbnailPrefetch,
+
+    /**
+     * Info and thumbnails for the whole card, which "Import new" depends on. About 150 ms a file and
+     * thousands of files, so also wait for [CameraRequestScheduler.awaitQuiet] before each.
+     */
+    Index,
 
     /** Originals nobody asked for. Gives way to anything on screen, even mid-transfer. */
     AutoImport,
+
+    /**
+     * Previews of photos nobody looked at yet, to learn which way up they belong. After imports,
+     * because an original tells the same.
+     */
+    PreviewPrefetch,
 }
 
 /** One stretch of the camera being in gallery mode. Handles are only trusted within a session. */
@@ -53,12 +67,21 @@ class GalleryLostException : Exception("The camera left gallery mode")
  * - Asking twice for the same key shares one transfer, at the more urgent of the two priorities.
  * - Without a session, requests wait. They carry on when the next one is attached.
  */
-class CameraRequestScheduler(scope: CoroutineScope) {
+class CameraRequestScheduler(
+    scope: CoroutineScope,
+    private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+) {
     private val lock = Any()
     private val requests = LinkedHashMap<String, Request<*>>()
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var running: Request<*>? = null
     private var sequence = 0L
+
+    @Volatile
+    private var lastUrgent = timeSource.markNow()
+
+    /** Requests somebody is looking at a placeholder for. */
+    private val urgent = MutableStateFlow(0)
 
     private val _session = MutableStateFlow<GallerySession?>(null)
     val session: StateFlow<GallerySession?> = _session.asStateFlow()
@@ -69,6 +92,19 @@ class CameraRequestScheduler(scope: CoroutineScope) {
                 val next = takeNext()
                 if (next == null) wake.receive() else execute(next.first, next.second)
             }
+        }
+    }
+
+    /**
+     * Returns once nothing on screen has been waiting for the camera for [period]. What is on screen
+     * is often asked for in steps, and background work must not slip in between them.
+     */
+    suspend fun awaitQuiet(period: Duration = QUIET) {
+        while (true) {
+            urgent.first { it == 0 }
+            val left = period - lastUrgent.elapsedNow()
+            if (!left.isPositive()) return
+            delay(left)
         }
     }
 
@@ -122,9 +158,15 @@ class CameraRequestScheduler(scope: CoroutineScope) {
             request
         }
         wake.trySend(Unit)
+        val isUrgent = priority <= RequestPriority.VisiblePreview
+        if (isUrgent) urgent.update { it + 1 }
         try {
             return request.result.await()
         } finally {
+            if (isUrgent) {
+                lastUrgent = timeSource.markNow()
+                urgent.update { it - 1 }
+            }
             synchronized(lock) {
                 request.waiters -= waiter
                 if (request.waiters.isEmpty() && !request.result.isCompleted) request.abandon()
@@ -237,5 +279,6 @@ class CameraRequestScheduler(scope: CoroutineScope) {
     private companion object {
         /** After this many restarts an automatic import runs through, or it would never finish. */
         const val MAX_PREEMPTIONS = 3
+        val QUIET = 300.milliseconds
     }
 }

@@ -8,7 +8,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -61,6 +59,7 @@ import dev.rangefinder.link.LinkState
 import dev.rangefinder.ui.common.rememberImportStarter
 import dev.rangefinder.ui.common.sharePhotos
 import dev.rangefinder.ui.nav.ViewerSource
+import kotlinx.coroutines.flow.flowOf
 
 /** The photo library. See `Viewer` in ui/nav for what `startHandle` holds. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -95,8 +94,8 @@ fun HomeScreen(
         // Only the first value counts: from then on this screen is the one that changes it.
         remember(model) { GridColumnsState(saved, scope, model::saveColumns) }
     }
-    val cameraGrid = rememberLazyGridState()
-    val importedGrid = rememberLazyGridState()
+    val cameraGrid = rememberMasonryState()
+    val importedGrid = rememberMasonryState()
     val selection = remember(tab) { GridSelection() }
     val onStatusAction = rememberStatusActions(model)
     val startImport = rememberImportStarter()
@@ -142,9 +141,7 @@ fun HomeScreen(
             } else {
                 LibraryBar(
                     columns = columns,
-                    onCycleColumns = {
-                        columns?.cycle(if (tab == ViewerSource.Camera) cameraGrid else importedGrid)
-                    },
+                    onCycleColumns = { columns?.cycle() },
                     onOpenSettings = onOpenSettings,
                 )
             }
@@ -192,21 +189,22 @@ fun HomeScreen(
             }
             Box(Modifier.fillMaxSize()) {
                 // Room to scroll the last row clear of the buttons.
-                val gridPadding = PaddingValues(bottom = navigationBar + 128.dp)
+                val gridPadding = navigationBar + 128.dp
                 when (tab) {
                     ViewerSource.Camera -> when {
                         library.items.isNotEmpty() -> if (columns != null) {
                             PhotoGrid(
                                 items = library.items,
                                 id = { it.id },
-                                aspectRatio = { aspectRatio(it.file.value?.info) },
+                                aspectRatio = ::cameraAspectRatio,
+                                layoutChanges = media.camera.layoutChanges,
                                 grid = cameraGrid,
                                 columns = columns,
                                 selection = selection,
-                                contentPadding = gridPadding,
+                                bottomPadding = gridPadding,
                                 onOpen = { onOpenViewer(ViewerSource.Camera, it.id) },
-                            ) { item, square ->
-                                CameraCell(item, square, media.camera, importedIndex, media.imageLoader)
+                            ) { item ->
+                                CameraCell(item, media.camera, importedIndex, media.imageLoader)
                             }
                         }
                         library.indexed -> MessagePage(
@@ -230,13 +228,14 @@ fun HomeScreen(
                             else -> PhotoGrid(
                                 items = items,
                                 id = { it.id },
-                                aspectRatio = { aspectRatio(it.widthPx, it.heightPx) },
+                                aspectRatio = ::importedAspectRatio,
+                                layoutChanges = remember { flowOf(Unit) },
                                 grid = importedGrid,
                                 columns = columns,
                                 selection = selection,
-                                contentPadding = gridPadding,
+                                bottomPadding = gridPadding,
                                 onOpen = { onOpenViewer(ViewerSource.Imported, it.id) },
-                            ) { item, square -> ImportedCell(item, square, media.imageLoader) }
+                            ) { item -> ImportedCell(item, media.imageLoader) }
                         }
                     }
                 }

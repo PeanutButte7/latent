@@ -6,6 +6,7 @@ import dev.rangefinder.camera.CameraGallery
 import dev.rangefinder.camera.CameraInfo
 import dev.rangefinder.camera.CameraMode
 import dev.rangefinder.camera.DisconnectReason
+import dev.rangefinder.camera.MediaHandle
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -101,8 +102,23 @@ class FakeCamera internal constructor(
 
     private fun closed() = CameraException.Io("The camera connection is closed")
 
-    internal fun render(scene: Scene, width: Int, height: Int, grain: Int, quality: Int): ByteArray =
-        encoder.encode(width, height, renderScene(scene, width, height, grain), quality)
+    /** Files whose info was read over this connection. Reading it again costs nothing. */
+    internal val described = HashSet<MediaHandle>()
+
+    /** [width] and [height] are as stored: an [orientation] of 6 or 8 stores the picture on its side. */
+    internal fun render(
+        scene: Scene,
+        width: Int,
+        height: Int,
+        grain: Int,
+        quality: Int,
+        orientation: Int = 1,
+    ): ByteArray {
+        val pixels =
+            if (orientation == 1) renderScene(scene, width, height, grain)
+            else layOnSide(renderScene(scene, height, width, grain), height, width, orientation)
+        return encoder.encode(width, height, pixels, quality)
+    }
 }
 
 /** Waits until [total] has passed since this mark; returns at once if it already has. */

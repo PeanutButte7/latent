@@ -6,7 +6,9 @@ import dev.rangefinder.camera.CameraMode
 import dev.rangefinder.camera.MediaHandle
 import dev.rangefinder.camera.MediaInfo
 import dev.rangefinder.camera.MediaKind
+import dev.rangefinder.camera.ORIENTATION_BYTES
 import dev.rangefinder.camera.TransferProgress
+import dev.rangefinder.camera.withOrientation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -25,14 +27,17 @@ internal class FakeCameraGallery(private val camera: FakeCamera) : CameraGallery
     }
 
     override suspend fun info(handle: MediaHandle): MediaInfo = camera.transaction(CameraMode.Gallery) {
-        delay(15.milliseconds)
+        describe(handle)
         camera.card.file(handle).info
     }
 
     override suspend fun thumbnail(handle: MediaHandle): ByteArray = camera.transaction(CameraMode.Gallery) {
+        describe(handle)
         val started = camera.timeSource.markNow()
-        val jpeg = camera.card.file(handle).render(longEdge = 160, grain = 0, quality = 75)
-        started.delayUntil(40.milliseconds)
+        val file = camera.card.file(handle)
+        val plain = file.render(longEdge = 640, grain = 0, quality = 75)
+        val jpeg = if (file.storage == Storage.TurnedSilently) plain else file.tagged(plain)
+        started.delayUntil(20.milliseconds)
         jpeg
     }
 
@@ -43,9 +48,9 @@ internal class FakeCameraGallery(private val camera: FakeCamera) : CameraGallery
         val file = camera.card.file(handle)
         if (file.info.kind == MediaKind.Movie) throw CameraException.Unsupported("Movies have no preview")
         val started = camera.timeSource.markNow()
-        val jpeg = file.render(longEdge = 1600, grain = 4, quality = 85)
+        val jpeg = file.tagged(file.render(longEdge = 1600, grain = 4, quality = 85))
         for (step in 1..PREVIEW_STEPS) {
-            started.delayUntil(350.milliseconds * step / PREVIEW_STEPS)
+            started.delayUntil(1.seconds * step / PREVIEW_STEPS)
             camera.ensureOpen()
             onProgress(TransferProgress(jpeg.size.toLong() * step / PREVIEW_STEPS, jpeg.size.toLong()))
         }
@@ -69,9 +74,12 @@ internal class FakeCameraGallery(private val camera: FakeCamera) : CameraGallery
         }
         val started = camera.timeSource.markNow()
         val total = file.info.sizeBytes!!.toInt()
-        val jpeg = QUALITIES.firstNotNullOf { quality ->
-            file.render(longEdge = 3120, grain = 9, quality = quality).takeIf { it.size <= total - 4 }
-        }.paddedTo(total)
+        val tag = if (file.storage == Storage.Upright) 0 else ORIENTATION_BYTES
+        val jpeg = file.tagged(
+            QUALITIES.firstNotNullOf { quality ->
+                file.render(longEdge = 3120, grain = 9, quality = quality).takeIf { it.size <= total - tag - 4 }
+            }.paddedTo(total - tag),
+        )
 
         var sent = 0
         while (sent < total) {
@@ -84,12 +92,24 @@ internal class FakeCameraGallery(private val camera: FakeCamera) : CameraGallery
         }
     }
 
+    /** The slow part of nearly everything: on the X100V each file's info takes this long to read. */
+    private suspend fun describe(handle: MediaHandle) {
+        camera.card.file(handle)
+        if (camera.described.add(handle)) delay(140.milliseconds)
+    }
+
+    /** The pixels as stored, without saying which way up they belong. */
     private fun FakeFile.render(longEdge: Int, grain: Int, quality: Int): ByteArray {
         val width = info.widthPx!!
         val height = info.heightPx!!
         val scale = longEdge.toDouble() / maxOf(width, height)
-        return camera.render(scene, (width * scale).roundToInt(), (height * scale).roundToInt(), grain, quality)
+        return camera.render(
+            scene, (width * scale).roundToInt(), (height * scale).roundToInt(), grain, quality, orientation,
+        )
     }
+
+    private fun FakeFile.tagged(jpeg: ByteArray) =
+        if (storage == Storage.Upright) jpeg else withOrientation(jpeg, orientation)
 
     private companion object {
         const val PREVIEW_STEPS = 7

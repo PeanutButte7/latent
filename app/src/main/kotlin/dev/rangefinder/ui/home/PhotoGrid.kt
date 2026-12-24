@@ -7,26 +7,22 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,10 +39,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.rangefinder.R
 import dev.rangefinder.ui.common.rememberReduceMotion
 import kotlin.math.ln
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 
 private val GAP = 2.dp
 
@@ -55,21 +54,29 @@ private val GAP = 2.dp
 internal fun <T : Any> PhotoGrid(
     items: List<T>,
     id: (T) -> Long,
+    /** The best guess at the moment. May change with [layoutChanges]. */
     aspectRatio: (T) -> Float,
-    grid: LazyGridState,
+    layoutChanges: Flow<Any>,
+    grid: MasonryState,
     columns: GridColumnsState,
     selection: GridSelection,
-    contentPadding: PaddingValues,
+    bottomPadding: Dp,
     onOpen: (T) -> Unit,
     modifier: Modifier = Modifier,
-    cell: @Composable BoxScope.(item: T, square: Boolean) -> Unit,
+    cell: @Composable BoxScope.(item: T) -> Unit,
 ) {
     val currentItems by rememberUpdatedState(items)
     val currentAspectRatio by rememberUpdatedState(aspectRatio)
+    val content = remember(items) {
+        MasonryContent(LongArray(items.size) { id(items[it]) }) { currentAspectRatio(items[it]) }
+    }
     val reduceMotion by rememberUpdatedState(rememberReduceMotion())
     val finger = remember { FingerPosition() }
 
-    ShowNewItemsAtTop(items.firstOrNull()?.let(id), grid)
+    LaunchedEffect(content, grid, layoutChanges) {
+        val busy = snapshotFlow { finger.isDown || grid.isScrollInProgress || columns.scale != 1f }
+        combine(busy, layoutChanges) { isBusy, _ -> isBusy }.collect(grid::correct)
+    }
     LaunchedEffect(items) { selection.retain(items.map(id)) }
     AutoScrollWhileDragging(grid, selection, finger)
 
@@ -103,7 +110,7 @@ internal fun <T : Any> PhotoGrid(
                                 selection.isDragging -> {
                                     event.changes.find { it.id == first.id }?.let { change ->
                                         finger.position = change.position
-                                        grid.itemNear(change.position)?.let { selection.dragTo(it.key as Long) }
+                                        grid.idNear(change.position)?.let(selection::dragTo)
                                     }
                                     event.changes.forEach { it.consume() }
                                 }
@@ -115,9 +122,7 @@ internal fun <T : Any> PhotoGrid(
                                         event.changes[0].uptimeMillis,
                                         Offset(zoomed * VELOCITY_SCALE, 0f),
                                     )
-                                    columns.pinch(zoom, grid) { index ->
-                                        currentItems.getOrNull(index)?.let(currentAspectRatio) ?: 1.5f
-                                    }
+                                    columns.pinch(zoom, grid)
                                     event.changes.forEach { it.consume() }
                                 }
                                 pinching -> {
@@ -148,12 +153,12 @@ internal fun <T : Any> PhotoGrid(
                 }
             },
     ) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(columns.columns),
+        MasonryGrid(
+            content = content,
+            columns = { columns.columns },
             state = grid,
-            contentPadding = contentPadding,
-            horizontalArrangement = Arrangement.spacedBy(GAP),
-            verticalArrangement = Arrangement.spacedBy(GAP),
+            gap = GAP,
+            bottomPadding = bottomPadding,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
@@ -164,30 +169,29 @@ internal fun <T : Any> PhotoGrid(
                         columns.pivot.y / size.height.coerceAtLeast(1f),
                     )
                 },
-        ) {
-            items(items, key = { id(it) }, contentType = { "photo" }) { item ->
-                val square = columns.columns > 1
-                SelectableCell(
-                    id = id(item),
-                    selection = selection,
-                    onOpen = { onOpen(item) },
-                    onLongPress = {
-                        // Accessibility services long-press without a finger that could drag on.
-                        if (finger.isDown) selection.startDrag(id(item), currentItems.map(id))
-                        else selection.toggle(id(item))
-                    },
-                ) {
-                    cell(item, square)
-                }
+        ) { index ->
+            // The layout may ask once more for a photo that was just removed.
+            val item = items.getOrNull(index) ?: return@MasonryGrid
+            SelectableCell(
+                id = id(item),
+                selection = selection,
+                onOpen = { onOpen(item) },
+                onLongPress = {
+                    // Accessibility services long-press without a finger that could drag on.
+                    if (finger.isDown) selection.startDrag(id(item), currentItems.map(id))
+                    else selection.toggle(id(item))
+                },
+            ) {
+                cell(item)
             }
         }
     }
 }
 
-/** Written per pointer event and read once per frame, so deliberately not snapshot state. */
 private class FingerPosition {
+    /** Written per pointer event and read once per frame, so deliberately not snapshot state. */
     var position = Offset.Zero
-    var isDown = false
+    var isDown by mutableStateOf(false)
 }
 
 @Composable
@@ -229,21 +233,9 @@ private fun SelectableCell(
     }
 }
 
-/** A lazy grid holds on to the first visible item, which would leave new photos above the edge. */
-@Composable
-private fun ShowNewItemsAtTop(firstId: Long?, grid: LazyGridState) {
-    val seen = remember(grid) { arrayOf(firstId) }
-    SideEffect {
-        if (seen[0] != firstId) {
-            seen[0] = firstId
-            if (!grid.canScrollBackward) grid.requestScrollToItem(0)
-        }
-    }
-}
-
 /** Scrolls while the selecting finger is near the top or bottom edge, faster the closer it is. */
 @Composable
-private fun AutoScrollWhileDragging(grid: LazyGridState, selection: GridSelection, finger: FingerPosition) {
+private fun AutoScrollWhileDragging(grid: MasonryState, selection: GridSelection, finger: FingerPosition) {
     val edge = with(LocalDensity.current) { 72.dp.toPx() }
     LaunchedEffect(selection.isDragging, edge) {
         if (!selection.isDragging) return@LaunchedEffect
@@ -256,14 +248,14 @@ private fun AutoScrollWhileDragging(grid: LazyGridState, selection: GridSelectio
             last = now
             val position = finger.position
             if (position == Offset.Unspecified) continue
-            val height = grid.layoutInfo.viewportSize.height
+            val height = grid.viewportHeight
             val push = when {
                 position.y < edge -> (position.y - edge) / edge
                 position.y > height - edge -> (position.y - (height - edge)) / edge
                 else -> continue
             }.coerceIn(-1f, 1f)
             if (grid.scrollBy(push * MAX_EDGES_PER_SECOND * edge * seconds) != 0f) {
-                grid.itemNear(position)?.let { selection.dragTo(it.key as Long) }
+                grid.idNear(position)?.let(selection::dragTo)
             }
         }
     }

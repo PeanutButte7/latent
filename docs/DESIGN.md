@@ -12,7 +12,8 @@ component already does by default, the Material default wins.
    dynamic colour from the wallpaper. No custom fonts.
 2. **Custom only where Material has nothing.** Custom drawing, gestures and motion are allowed
    only for: the live-view surface and its overlays, the shutter button, the settings dial, the
-   photo viewer's zoom and swipe-to-dismiss, and pinch-to-change-columns in the grid.
+   photo viewer's zoom and swipe-to-dismiss, pinch-to-change-columns in the grid, and the
+   grid's masonry layout (the stock one moves photos to other columns when a size changes).
 3. **The remote screen should feel like the phone's own camera app.** Someone who has used the
    Pixel camera should need no instruction. Same layout logic, same gestures, same vocabulary.
 4. **Status is always honest and visible.** The user always knows whether the camera is connected,
@@ -36,9 +37,17 @@ Navigation uses predictive back everywhere.
 
 - Grid density is 1, 2 or 3 columns. A top-bar button cycles it, and pinching the grid changes it.
   The choice persists.
-- Cells keep the photo's aspect ratio in 1-column mode and are square crops in 2 and 3 columns.
-- Each cell shows the small thumbnail at once, then replaces it with the sharp preview when that
-  arrives (crossfade, no layout change). Previews are cached on disk so a second visit is instant.
+- Photos are shown whole, at their own aspect ratio, at every density: a masonry in 2 and 3 columns,
+  where the next photo goes into the shortest column. Nothing is cropped.
+- A cell has its final size before its image arrives. What was learned about a photo is remembered;
+  one never seen before is assumed to be portrait. If that was wrong, photos on screen stay in
+  their column, and nothing moves under a finger or during a scroll.
+- A photo is never shown on its side, not even briefly. The camera's thumbnails may lie on their side
+  without saying so, so a thumbnail stays a plain placeholder until it is known which way up it
+  belongs.
+- Each cell shows the small thumbnail first. Only if that is too small for the cell does the sharp
+  preview replace it (crossfade, no layout change). Both are cached on disk, so a second visit is
+  instant.
 - Badges on a cell: imported (check), RAW, movie. Nothing else.
 - Long-press starts selection; dragging after a long-press extends it. In selection mode the top
   bar shows the count and an Import action.
