@@ -8,7 +8,6 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import dev.rangefinder.BuildConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -40,7 +39,8 @@ class AppSettings(context: Context) {
     val volumeKeyShutter: Flow<Boolean> = read(VOLUME_KEY_SHUTTER, true)
     suspend fun setVolumeKeyShutter(enabled: Boolean) = write(VOLUME_KEY_SHUTTER, enabled)
 
-    val demoMode: Flow<Boolean> = read(DEMO_MODE, BuildConfig.DEBUG)
+    /** Read once, when the process starts. */
+    val demoMode: Flow<Boolean> = read(DEMO_MODE, false)
     suspend fun setDemoMode(enabled: Boolean) = write(DEMO_MODE, enabled)
 
     private fun <T> read(key: Preferences.Key<T>, default: T): Flow<T> =

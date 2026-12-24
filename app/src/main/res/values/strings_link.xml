@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="link_geotag_channel">Geotagging</string>
+    <string name="link_geotag_title">Geotagging is on</string>
+    <string name="link_geotag_active">Sending your location to the camera</string>
+    <string name="link_geotag_waiting_for_camera">Waiting for the camera</string>
+    <string name="link_geotag_waiting_for_fix">Connected, waiting to send a location</string>
+    <string name="link_geotag_blocked">Bluetooth is off or not allowed</string>
+</resources>
