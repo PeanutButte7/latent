@@ -1,24 +1,379 @@
 package dev.rangefinder.ui.settings
 
-import androidx.compose.foundation.layout.Box
+import android.content.Context
+import android.provider.Settings
+import android.text.format.DateUtils
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.rangefinder.AppGraph
+import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.R
+import dev.rangefinder.link.BlockReason
+import dev.rangefinder.link.GeotagState
+import dev.rangefinder.link.LinkState
+import dev.rangefinder.link.fake.FakeCameraLink
+import dev.rangefinder.settings.AppSettings
+import dev.rangefinder.ui.common.openAppSettings
+import dev.rangefinder.ui.common.openSystemPage
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 
-/** Placeholder. Forgetting the camera needs no callback: the nav graph reacts to it. */
+/** Forgetting the camera needs no callback: the nav graph reacts to it. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
 ) {
-    Surface(Modifier.fillMaxSize()) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineMedium)
+    val graph = LocalAppGraph.current
+    // Null for the first few milliseconds. Drawing defaults then would make the switches jump.
+    val values by remember(graph) { graph.settings.values() }.collectAsStateWithLifecycle(null)
+    val snackbar = remember { SnackbarHostState() }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    // Segmented list items are drawn on `surface` and need a tinted page behind them.
+    val background = MaterialTheme.colorScheme.surfaceContainer
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = background,
+        topBar = {
+            LargeFlexibleTopAppBar(
+                title = { Text(stringResource(R.string.settings_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            painterResource(R.drawable.ic_setup_arrow_back),
+                            contentDescription = stringResource(R.string.setup_back),
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = background,
+                    scrolledContainerColor = background,
+                ),
+                scrollBehavior = scrollBehavior,
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(padding)
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            values?.let {
+                CameraSection(graph)
+                GeotaggingSection(graph, enabled = it.geotagging)
+                ImportSection(graph, it)
+                RemoteSection(graph, it)
+                TroubleshootingSection(graph, it, snackbar)
+                AboutSection()
+            }
         }
     }
+}
+
+private data class SettingsValues(
+    val geotagging: Boolean,
+    val autoImport: Boolean,
+    val gridOverlay: Boolean,
+    val volumeKeyShutter: Boolean,
+    val demoMode: Boolean,
+)
+
+private fun AppSettings.values(): Flow<SettingsValues> =
+    combine(geotagging, autoImport, gridOverlay, volumeKeyShutter, demoMode, ::SettingsValues)
+
+@Composable
+private fun CameraSection(graph: AppGraph) {
+    val context = LocalContext.current
+    val paired by graph.link.paired.collectAsStateWithLifecycle()
+    val state by graph.link.state.collectAsStateWithLifecycle()
+    var confirmForget by rememberSaveable { mutableStateOf(false) }
+    // Gone for a moment while the nav graph leads back to pairing.
+    val camera = paired ?: return
+
+    SettingsGroup(stringResource(R.string.settings_camera), buildList {
+        val model = camera.model
+        val title = if (model == null || model == camera.name) camera.name else "${camera.name} ($model)"
+        val fix = (state as? LinkState.Blocked)?.let { blocked -> { context.openFixFor(blocked.reason) } }
+        item(title, linkStateText(state), onClick = fix)
+        item(stringResource(R.string.settings_forget), onClick = { confirmForget = true })
+    })
+
+    if (confirmForget) {
+        ConfirmDialog(
+            title = stringResource(R.string.settings_forget_title, camera.name),
+            text = stringResource(R.string.settings_forget_text),
+            confirm = stringResource(R.string.settings_forget_confirm),
+            dismiss = stringResource(R.string.settings_cancel),
+            onConfirm = {
+                confirmForget = false
+                // Not the screen's scope: this screen goes away as soon as the pairing does.
+                graph.scope.launch { graph.link.forget() }
+            },
+            onDismiss = { confirmForget = false },
+        )
+    }
+}
+
+@Composable
+private fun linkStateText(state: LinkState): String = when (state) {
+    LinkState.Unpaired -> stringResource(R.string.settings_link_unpaired)
+    is LinkState.Blocked -> stringResource(
+        when (state.reason) {
+            BlockReason.BluetoothOff -> R.string.settings_link_bluetooth_off
+            BlockReason.MissingPermission -> R.string.settings_link_missing_permission
+            BlockReason.LocationOff -> R.string.settings_link_location_off
+        },
+    )
+    LinkState.Searching -> stringResource(R.string.settings_link_searching)
+    is LinkState.Bluetooth -> state.batteryPercent?.let {
+        stringResource(R.string.settings_link_bluetooth_battery, it)
+    } ?: stringResource(R.string.settings_link_bluetooth)
+    is LinkState.WifiStarting -> stringResource(R.string.settings_link_wifi_starting)
+    is LinkState.Wifi -> stringResource(R.string.settings_link_wifi)
+    is LinkState.Failed -> stringResource(R.string.settings_link_failed)
+}
+
+private fun Context.openFixFor(reason: BlockReason) = when (reason) {
+    // Asking directly needs the Bluetooth permission, which may be gone as well.
+    BlockReason.BluetoothOff -> openSystemPage(Settings.ACTION_BLUETOOTH_SETTINGS)
+    BlockReason.MissingPermission -> openAppSettings()
+    BlockReason.LocationOff -> openSystemPage(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+}
+
+@Composable
+private fun GeotaggingSection(graph: AppGraph, enabled: Boolean) {
+    val context = LocalContext.current
+    val locationOn = rememberDeviceLocationOn()
+    val state by graph.link.geotagging.collectAsStateWithLifecycle()
+    val linkState by graph.link.state.collectAsStateWithLifecycle()
+    fun store(on: Boolean) {
+        graph.scope.launch {
+            graph.settings.setGeotagging(on)
+            graph.link.setGeotagging(on)
+        }
+    }
+    val setup = rememberGeotaggingSetup(onAllowed = { store(true) })
+    // The permissions can be taken away in the system settings while the stored choice stays on.
+    val running = enabled && setup.lost == null
+    val missing = setup.missing ?: setup.lost?.takeIf { enabled }
+
+    SettingsGroup(stringResource(R.string.settings_geotagging), buildList {
+        switch(
+            title = stringResource(R.string.settings_geotagging_switch),
+            supporting = when {
+                !running -> stringResource(R.string.settings_geotagging_off)
+                !locationOn -> stringResource(R.string.settings_geotagging_no_location)
+                else -> geotagStateText(state, linkState)
+            },
+            checked = running,
+            onCheckedChange = { on -> if (on) setup.turnOn() else store(false) },
+        )
+        if (!running && missing != null) {
+            item(
+                title = stringResource(R.string.settings_open_app_settings),
+                supporting = when (missing) {
+                    GeotagPermission.Location -> stringResource(R.string.settings_missing_location)
+                    GeotagPermission.BackgroundLocation ->
+                        stringResource(R.string.settings_missing_background, allTheTimeLabel())
+                    GeotagPermission.Notifications -> stringResource(R.string.settings_missing_notifications)
+                },
+                onClick = context::openAppSettings,
+            )
+        }
+        if (running && !locationOn) {
+            item(
+                title = stringResource(R.string.settings_turn_on_location),
+                supporting = stringResource(R.string.settings_turn_on_location_text),
+                onClick = { context.openSystemPage(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
+            )
+        }
+    })
+
+    if (setup.explainingBackground) {
+        ConfirmDialog(
+            title = stringResource(R.string.settings_background_title),
+            text = stringResource(R.string.settings_background_text, allTheTimeLabel()),
+            confirm = stringResource(R.string.settings_background_confirm),
+            dismiss = stringResource(R.string.settings_background_dismiss),
+            onConfirm = setup::requestBackground,
+            onDismiss = setup::declineBackground,
+        )
+    }
+}
+
+/** The system's own, localised name for the option the user has to pick. */
+@Composable
+private fun allTheTimeLabel(): String = LocalContext.current.packageManager.backgroundPermissionOptionLabel.toString()
+
+@Composable
+private fun geotagStateText(state: GeotagState, link: LinkState): String = when (state) {
+    GeotagState.Off -> stringResource(R.string.settings_geotagging_starting)
+    GeotagState.Waiting -> stringResource(
+        when (link) {
+            is LinkState.Bluetooth, is LinkState.WifiStarting, is LinkState.Wifi ->
+                R.string.settings_geotagging_waiting_fix
+            else -> R.string.settings_geotagging_waiting_camera
+        },
+    )
+    is GeotagState.Active -> stringResource(
+        R.string.settings_geotagging_active,
+        DateUtils.formatDateTime(
+            LocalContext.current,
+            state.lastSyncMillis,
+            if (DateUtils.isToday(state.lastSyncMillis)) {
+                DateUtils.FORMAT_SHOW_TIME
+            } else {
+                DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE
+            },
+        ),
+    )
+}
+
+@Composable
+private fun ImportSection(graph: AppGraph, values: SettingsValues) {
+    SettingsGroup(stringResource(R.string.settings_import), buildList {
+        switch(
+            title = stringResource(R.string.settings_auto_import),
+            supporting = stringResource(R.string.settings_auto_import_text),
+            checked = values.autoImport,
+            onCheckedChange = { graph.scope.launch { graph.settings.setAutoImport(it) } },
+        )
+    })
+}
+
+@Composable
+private fun RemoteSection(graph: AppGraph, values: SettingsValues) {
+    SettingsGroup(stringResource(R.string.remote_title), buildList {
+        switch(
+            title = stringResource(R.string.settings_volume_shutter),
+            supporting = stringResource(R.string.settings_volume_shutter_text),
+            checked = values.volumeKeyShutter,
+            onCheckedChange = { graph.scope.launch { graph.settings.setVolumeKeyShutter(it) } },
+        )
+        switch(
+            title = stringResource(R.string.settings_grid_overlay),
+            supporting = stringResource(R.string.settings_grid_overlay_text),
+            checked = values.gridOverlay,
+            onCheckedChange = { graph.scope.launch { graph.settings.setGridOverlay(it) } },
+        )
+    })
+}
+
+@Composable
+private fun TroubleshootingSection(graph: AppGraph, values: SettingsValues, snackbar: SnackbarHostState) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    var sharing by remember { mutableStateOf(false) }
+    var restarting by remember { mutableStateOf(false) }
+
+    SettingsGroup(stringResource(R.string.settings_troubleshooting), buildList {
+        item(
+            title = stringResource(R.string.settings_share_log),
+            supporting = stringResource(R.string.settings_share_log_text),
+            enabled = !sharing,
+            onClick = {
+                sharing = true
+                scope.launch {
+                    try {
+                        context.startActivity(graph.diagnostics.createShareIntent(context))
+                    } finally {
+                        sharing = false
+                    }
+                }
+            },
+        )
+        item(
+            title = stringResource(R.string.settings_clear_log),
+            onClick = {
+                graph.diagnostics.clear()
+                scope.launch { snackbar.showSnackbar(resources.getString(R.string.settings_log_cleared)) }
+            },
+        )
+        switch(
+            title = stringResource(R.string.settings_demo),
+            supporting = stringResource(R.string.settings_demo_text),
+            checked = values.demoMode,
+            onCheckedChange = { graph.scope.launch { graph.settings.setDemoMode(it) } },
+        )
+        // The graph picks its link when the process starts, so the link tells what is running now.
+        if (values.demoMode != (graph.link is FakeCameraLink)) {
+            item(
+                title = stringResource(R.string.settings_restart),
+                supporting = stringResource(
+                    if (values.demoMode) R.string.settings_restart_demo_on else R.string.settings_restart_demo_off,
+                ),
+                enabled = !restarting,
+                onClick = {
+                    restarting = true
+                    graph.scope.launch { restartApp(context.applicationContext, graph.link) }
+                },
+            )
+        }
+    })
+}
+
+@Composable
+private fun AboutSection() {
+    SettingsGroup(stringResource(R.string.settings_about), buildList {
+        item(stringResource(R.string.settings_version), appVersion)
+        item(stringResource(R.string.settings_credits), stringResource(R.string.settings_credits_text))
+    })
+}
+
+@Composable
+private fun ConfirmDialog(
+    title: String,
+    text: String,
+    confirm: String,
+    dismiss: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = { TextButton(onConfirm) { Text(confirm) } },
+        dismissButton = { TextButton(onDismiss) { Text(dismiss) } },
+    )
 }
