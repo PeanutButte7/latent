@@ -82,6 +82,7 @@ import dev.rangefinder.media.ImportPhase
 import dev.rangefinder.settings.LiveViewTurn
 import dev.rangefinder.ui.common.rememberReduceMotion
 import dev.rangefinder.ui.nav.ViewerSource
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.launch
 
 /** Remote shooting, laid out like the phone's own camera app. Already inside the forced-dark theme. */
@@ -335,6 +336,12 @@ private fun KeepConnected(controller: RemoteController) {
             asked = true
             request.launch(missing.toTypedArray())
         }
+    }
+    // Closed for certain, though still on its way out. The library takes the camera back now, and nothing
+    // that was under way here may answer that by opening remote mode again.
+    val library = LocalAppGraph.current.media.camera
+    LaunchedEffect(controller, library) {
+        library.remoteOpen.dropWhile { !it }.collect { open -> if (!open) controller.onOpeningViewer() }
     }
     // Stopped rather than paused: the system's Wi-Fi dialog pauses this screen while connecting.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
