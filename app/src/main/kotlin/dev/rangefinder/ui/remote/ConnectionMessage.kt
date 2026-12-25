@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +29,8 @@ import dev.rangefinder.link.BlockReason
 import dev.rangefinder.link.LinkError
 import dev.rangefinder.link.LinkState
 import dev.rangefinder.link.WifiStep
+import dev.rangefinder.ui.common.ConnectIndicator
+import dev.rangefinder.ui.common.rememberWifiSwitch
 
 /** Stands in for the live view: what the app is waiting for, or what is wrong and how to fix it. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -39,6 +42,7 @@ internal fun ConnectionMessage(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val turnOnWifi = rememberWifiSwitch(onReconnect)
     val phase = state.phase
     val blocked = when (phase) {
         is Phase.Blocked -> phase.reason
@@ -55,7 +59,12 @@ internal fun ConnectionMessage(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val working = blocked == null && (phase == Phase.Connecting || phase == Phase.Live)
-        if (working) LoadingIndicator()
+        if (working) {
+            ConnectIndicator(
+                indeterminate = { LoadingIndicator() },
+                determinate = { progress -> CircularWavyProgressIndicator(progress) },
+            )
+        }
         Text(
             text = stringResource(
                 when {
@@ -85,6 +94,9 @@ internal fun ConnectionMessage(
             )
         }
         when {
+            phase == Phase.Failed(LinkError.PhoneWifiOff) -> Button(turnOnWifi) {
+                Text(stringResource(R.string.remote_turn_on_wifi))
+            }
             blocked != null -> Button({ context.openSettingsFor(blocked) }) {
                 Text(stringResource(R.string.remote_open_settings))
             }
@@ -120,6 +132,7 @@ private val LinkError.message: Int
         LinkError.CameraBusy -> R.string.remote_error_busy
         LinkError.WifiJoinDeclined -> R.string.remote_error_wifi_declined
         LinkError.WifiJoinFailed -> R.string.remote_error_wifi_failed
+        LinkError.PhoneWifiOff -> R.string.remote_error_wifi_off
         LinkError.CameraRefused -> R.string.remote_error_refused
         LinkError.Timeout -> R.string.remote_error_timeout
         LinkError.PairingRejected, LinkError.CameraNotInPairingMode, LinkError.Unknown ->

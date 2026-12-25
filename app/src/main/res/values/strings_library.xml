@@ -36,6 +36,7 @@
     <string name="library_error_busy">The camera is busy</string>
     <string name="library_error_join_declined">Wi-Fi connection was declined on this phone</string>
     <string name="library_error_join_failed">Could not join the camera\'s Wi-Fi</string>
+    <string name="library_error_wifi_off">Wi-Fi is off on this phone</string>
     <string name="library_error_refused">The camera refused the connection</string>
     <string name="library_error_timeout">The camera did not answer</string>
     <string name="library_error_unknown">Could not connect to the camera</string>
@@ -44,6 +45,7 @@
     <string name="library_action_cancel">Cancel</string>
     <string name="library_action_retry">Try again</string>
     <string name="library_action_bluetooth">Turn on Bluetooth</string>
+    <string name="library_action_wifi">Turn on Wi-Fi</string>
     <string name="library_action_permission">Allow</string>
     <string name="library_action_location">Turn on location</string>
     <string name="library_action_dismiss">Dismiss</string>
@@ -73,6 +75,8 @@
     <string name="library_page_busy_hint">Close any other camera app, then try again</string>
     <string name="library_page_join_declined">Accept the camera\'s network</string>
     <string name="library_page_join_declined_hint">Try again, and choose Connect when the phone asks</string>
+    <string name="library_page_wifi_off">Turn on Wi-Fi on this phone</string>
+    <string name="library_page_wifi_off_hint">The photos come over the camera\'s own Wi-Fi network</string>
     <string name="library_page_timeout">Check that the camera is on and close to the phone</string>
     <string name="library_page_restart">Turn the camera off and on</string>
     <string name="library_page_retry_hint">Then try again</string>

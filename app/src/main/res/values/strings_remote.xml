@@ -69,6 +69,7 @@
     <string name="remote_paused">Live view is paused while the camera sends photos</string>
     <string name="remote_reconnect">Reconnect</string>
     <string name="remote_resume">Resume live view</string>
+    <string name="remote_turn_on_wifi">Turn on Wi-Fi</string>
     <string name="remote_open_settings">Open settings</string>
     <string name="remote_blocked_bluetooth">Turn on Bluetooth to reach the camera</string>
     <string name="remote_blocked_permission">Allow nearby devices to connect to the camera</string>
@@ -77,6 +78,7 @@
     <string name="remote_error_busy">The camera is busy</string>
     <string name="remote_error_wifi_declined">This phone did not join the camera’s Wi-Fi</string>
     <string name="remote_error_wifi_failed">Could not join the camera’s Wi-Fi</string>
+    <string name="remote_error_wifi_off">Wi-Fi is off on this phone</string>
     <string name="remote_error_refused">The camera refused the connection</string>
     <string name="remote_error_timeout">The camera did not answer</string>
     <string name="remote_error_unknown">Could not connect to the camera</string>
