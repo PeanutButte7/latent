@@ -111,6 +111,7 @@ def make_materials():
         # Satin chrome: bright, slightly warm, never a mirror.
         "silver": material("silver", (0.74, 0.735, 0.72), 1.0, 0.34),
         "silver_bright": material("silver_bright", (0.82, 0.815, 0.80), 1.0, 0.2),
+        "silver_dark": material("silver_dark", (0.42, 0.42, 0.42), 1.0, 0.4),
         "leather": material("leather", (0.018, 0.018, 0.019), 0.0, 0.5),
         "black": material("black", (0.014, 0.014, 0.015), 0.0, 0.42),
         "black_metal": material("black_metal", (0.045, 0.045, 0.048), 0.8, 0.38),
@@ -545,7 +546,8 @@ def build_lens(root):
     parts.append(join("lens_front", [front], at, empty))
     for k in range(LEAVES):
         parts.append(leaf(k, at, empty))
-    parts.append(join("hood", build_hood(at), at, empty))
+    parts.append(join("hood_round", build_round_hood(at), at, empty))
+    parts.append(join("hood_slotted", build_slotted_hood(at), at, empty))
     return parts
 
 
@@ -574,7 +576,25 @@ def leaf(k, at, parent):
     return join(f"iris_{k}", [place(obj, at, "front")], tuple(Vector(at) + TURN["front"] @ pivot), parent)
 
 
-def build_hood(at):
+def build_round_hood(at):
+    """The short round hood on its knurled ring. Its flat front has an opening like a circle that was
+    flattened on all sides: it touches the rim at the left and right, and leaves a segment above and below."""
+    ring = knurled("adapter", 27.0, 13.7, 18.9, 170, 0.3, "silver_dark", at, "front", 0.35, cap_end=False)
+    groove = lathe("groove", [(26.3, 18.5), (26.3, 19.4)], "black_metal", at, "front", 96, cap_end=False)
+    circle = lambda r, z: [(x, y, z) for x, y in rounded_rect(2 * r, 2 * r, r, 20)]
+    opening = lambda grow, z: [(x, y, z) for x, y in rounded_rect(50.4 + 2 * grow, 34.6 + 2 * grow, 10.5 + grow, 20)]
+    outside = loft("barrel", [circle(26.2, 19.2), circle(26.9, 19.3), circle(27.1, 19.6), circle(27.7, 28.1), circle(27.55, 28.6),
+                              circle(27.25, 28.8)],
+                   "silver", False, False)
+    # Apart from the rounded edges on both sides of it, whose shading would run far into so long faces.
+    lip = loft("lip", [circle(27.25, 28.8), opening(0.2, 28.8)], "silver", False, False)
+    rim = loft("rim", [opening(0.2, 28.8), opening(0, 28.65), opening(-0.1, 28.3)], "silver", False, False)
+    inside = loft("inside", [opening(-0.1, 28.3), opening(-0.1, 27.4), circle(26.0, 26.6), circle(25.6, 22.4), circle(24.4, 22.2),
+                             circle(24.2, 19.8), circle(23.4, 19.6), circle(23.2, 17.0)], "black", False, False)
+    return [ring, groove] + [place(o, at, "front") for o in (outside, lip, rim, inside)]
+
+
+def build_slotted_hood(at):
     """The square hood of metal, open at its sides, and the ring that holds it on the lens."""
     ring = knurled("adapter", 27.2, 13.7, 18.4, 90, 0.4, "silver", at, "front", 0.45, cap_end=False)
     # Once round the wall: up its outside, over the lip and back down its inside.

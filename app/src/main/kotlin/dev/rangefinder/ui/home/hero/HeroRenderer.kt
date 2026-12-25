@@ -37,6 +37,7 @@ import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
 import com.google.android.filament.utils.KTX1Loader
 import com.google.android.filament.utils.Utils
+import dev.rangefinder.settings.LensHood
 import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.math.abs
@@ -54,12 +55,12 @@ internal enum class HeroPicture(val node: String, val material: String) {
  *
  * Use from the main thread. The callbacks come there, too.
  *
- * @param onModel the model is loaded, once without and once with its lens hood, or null if it has none.
- *   Nothing is drawn before [frame] is called, which says which of them it is to be.
+ * @param onModel the model is loaded. Nothing is drawn before [frame] is called, whose [HeroFraming.model]
+ *   says how it is to look.
  */
 internal class HeroRenderer(
     private val assets: AssetManager,
-    private val onModel: (bare: HeroModel, hooded: HeroModel?) -> Unit,
+    private val onModel: (HeroKit) -> Unit,
     private val onFirstFrame: () -> Unit,
     private val timing: (String) -> Unit,
 ) : TextureView.SurfaceTextureListener {
@@ -102,7 +103,7 @@ internal class HeroRenderer(
             timing("hero: model loaded after ${created.elapsedNow().inWholeMilliseconds} ms")
             surface?.let { swapChain = studio.engine.createSwapChain(it, SwapChainFlags.CONFIG_TRANSPARENT) }
             Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
-            main.post { if (!released) onModel(studio.bare, studio.hooded) }
+            main.post { if (!released) onModel(studio.kit) }
         }
     }
 
@@ -247,8 +248,7 @@ private class Studio(assets: AssetManager) {
     val engine: Engine
     val renderer: Renderer
     val view: View
-    val bare: HeroModel
-    val hooded: HeroModel?
+    val kit: HeroKit
 
     private val scene: Scene
     private val camera: Camera
@@ -263,8 +263,10 @@ private class Studio(assets: AssetManager) {
     private val key: Int
     private val glint: Int
     private var hasGlint = false
-    private val hood: Int?
-    private var hasHood = true
+    private val hoods: Map<LensHood, Int>
+
+    /** Those in the scene. All of them, as loaded. */
+    private val shownHoods: MutableSet<LensHood>
 
     private val parts: Map<String, Node>
     private val lamps: List<MaterialInstance>
@@ -321,16 +323,19 @@ private class Studio(assets: AssetManager) {
         asset = load(assets, "hero/camera.glb")
         shadow = load(assets, "hero/shadow.glb")
 
-        hood = find("hood")
-        // The box of the whole file has the hood in it, whether it is on or not.
-        val bounds = checkNotNull(boundsOf(asset.root, except = hood)) { "Nothing in camera.glb" }
+        hoods = LensHood.entries.mapNotNull { hood -> hood.node?.let(::find)?.let { hood to it } }.toMap()
+        shownHoods = hoods.keys.toMutableSet()
+        // The box of the whole file has every hood in it, whether it is on or not.
+        val bounds = checkNotNull(boundsOf(asset.root, except = hoods.values)) { "Nothing in camera.glb" }
         val partBounds = HeroPart.entries.mapNotNull { part ->
             val entity = part.node?.let(::find) ?: return@mapNotNull null
-            boundsOf(entity, except = hood)?.let { part to it }
+            boundsOf(entity, except = hoods.values)?.let { part to it }
         }.toMap()
-        bare = HeroModel(bounds, partBounds)
-        hooded = hood?.let(::boundsOf)?.let { HeroModel(checkNotNull(boundsOf(asset.root)), partBounds, it) }
-        // Of the camera alone: the hood is too far from the ground for a shadow of its own.
+        kit = HeroKit(
+            HeroModel(bounds, partBounds),
+            hoods.mapNotNull { (hood, entity) -> boundsOf(entity)?.let { hood to it } }.toMap(),
+        )
+        // Of the camera alone: a hood is too far from the ground for a shadow of its own.
         Matrix.setIdentityM(shadowPlace, 0)
         Matrix.translateM(shadowPlace, 0, bounds.center.x, bounds.center.y - bounds.half.y, bounds.center.z)
         Matrix.scaleM(shadowPlace, 0, 2 * bounds.half.x, 1f, 2 * bounds.half.z)
@@ -374,13 +379,13 @@ private class Studio(assets: AssetManager) {
     }
 
     /** Of a node and all below it. The model has not been moved yet when this is called. */
-    private fun boundsOf(entity: Int, except: Int? = null): Bounds? {
+    private fun boundsOf(entity: Int, except: Collection<Int> = emptyList()): Bounds? {
         val transforms = engine.transformManager
         val renderables = engine.renderableManager
         var low = Vec3(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
         var high = low * -1f
         fun visit(node: Int) {
-            if (node == except) return
+            if (node in except) return
             val place = transforms.getInstance(node)
             val drawn = renderables.getInstance(node)
             if (drawn != 0 && place != 0) {
@@ -417,7 +422,7 @@ private class Studio(assets: AssetManager) {
     fun apply(frame: HeroFrame, framing: HeroFraming, width: Int, height: Int) {
         view.viewport = Viewport(0, 0, width, height)
         val model = framing.model
-        putHoodOn(model.hood != null)
+        putOn(model.look.hood)
         val pose = frame.pose
         val (left, right, bottom, top) = framing.frustum(pose.zoom, NEAR)
         camera.setProjection(Camera.Projection.PERSPECTIVE, left, right, bottom, top, NEAR, FAR)
@@ -452,11 +457,14 @@ private class Studio(assets: AssetManager) {
         applyGlint(frame, model, eye)
     }
 
-    private fun putHoodOn(on: Boolean) {
-        val hood = hood ?: return
-        if (on == hasHood) return
-        if (on) scene.addEntity(hood) else scene.remove(hood)
-        hasHood = on
+    private fun putOn(new: LensHood) {
+        for ((hood, entity) in hoods) {
+            if (hood == new) {
+                if (shownHoods.add(hood)) scene.addEntity(entity)
+            } else if (shownHoods.remove(hood)) {
+                scene.remove(entity)
+            }
+        }
     }
 
     private inline fun place(name: String, change: (FloatArray) -> Unit) {

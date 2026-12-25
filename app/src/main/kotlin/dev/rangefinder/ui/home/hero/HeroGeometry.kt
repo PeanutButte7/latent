@@ -2,6 +2,8 @@ package dev.rangefinder.ui.home.hero
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import dev.rangefinder.settings.CameraLook
+import dev.rangefinder.settings.LensHood
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -29,18 +31,49 @@ internal data class Vec3(val x: Float, val y: Float, val z: Float) {
 }
 
 /** A box around something, along the axes. */
-internal data class Bounds(val center: Vec3, val half: Vec3)
+internal data class Bounds(val center: Vec3, val half: Vec3) {
+    /** The box around both. */
+    operator fun plus(o: Bounds): Bounds {
+        val (a, b) = center - half to o.center - o.half
+        val (c, d) = center + half to o.center + o.half
+        val low = Vec3(min(a.x, b.x), min(a.y, b.y), min(a.z, b.z))
+        val high = Vec3(max(c.x, d.x), max(c.y, d.y), max(c.z, d.z))
+        return Bounds((low + high) * 0.5f, (high - low) * 0.5f)
+    }
+}
 
 /**
  * The size of the model and where its parts are, both in the units of its file.
  *
- * @param hood where the lens hood is; null if there is none on it. It is not one of the [parts], as it
- *   counts as the lens, but is square.
+ * @param hood where the lens hood of the [look] is; null if there is none on it. It is not one of the
+ *   [parts], but counts as the lens.
  */
-internal data class HeroModel(val bounds: Bounds, val parts: Map<HeroPart, Bounds>, val hood: Bounds? = null) {
+internal data class HeroModel(
+    val bounds: Bounds,
+    val parts: Map<HeroPart, Bounds>,
+    val look: CameraLook = CameraLook(),
+    val hood: Bounds? = null,
+) {
     /** The app shows every model at the same width, whatever units its file is in. */
     val scale get() = MODEL_WIDTH / (2 * bounds.half.x)
 }
+
+/** What camera.glb holds: the camera itself, and what can be put on it. */
+internal class HeroKit(val bare: HeroModel, private val hoods: Map<LensHood, Bounds>) {
+    /** The camera as in [look]. What the file does not have is left out. */
+    fun model(look: CameraLook): HeroModel {
+        val hood = hoods[look.hood] ?: return bare
+        return bare.copy(bounds = bare.bounds + hood, look = look, hood = hood)
+    }
+}
+
+/** The name of its node in camera.glb. */
+internal val LensHood.node: String?
+    get() = when (this) {
+        LensHood.None -> null
+        LensHood.Round -> "hood_round"
+        LensHood.Slotted -> "hood_slotted"
+    }
 
 /** How the model is turned, in degrees, and how close it is. */
 internal data class HeroPose(
@@ -141,7 +174,7 @@ internal fun partAt(position: Offset, model: HeroModel, framing: HeroFraming, po
         // An ellipse: the corners of the box around a round part are not part of it.
         val x = away.x / max(box.width / 2, reach)
         val y = away.y / max(box.height / 2, reach)
-        val isSquare = part == HeroPart.RearScreen || bounds === model.hood
+        val isSquare = part == HeroPart.RearScreen || (bounds === model.hood && model.look.hood == LensHood.Slotted)
         val inside = if (isSquare) max(abs(x), abs(y)) else hypot(x, y)
         if (inside <= 1f) part to inside else null
     }.minByOrNull { it.second }?.first

@@ -6,6 +6,8 @@ import androidx.compose.ui.util.lerp
 import dev.rangefinder.camera.RemoteSetting
 import dev.rangefinder.camera.SettingId
 import dev.rangefinder.camera.SettingOption
+import dev.rangefinder.settings.CameraLook
+import dev.rangefinder.settings.LensHood
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -23,11 +25,14 @@ class HeroTest {
             HeroPart.RearScreen to Bounds(Vec3(0.017f, 0.028f, -0.018f), Vec3(0.034f, 0.022f, 0.001f)),
         ),
     )
-    private val hooded = HeroModel(
-        Bounds(Vec3(0f, 0.036f, 0.0148f), Vec3(0.068f, 0.036f, 0.0356f)),
-        model.parts,
-        hood = Bounds(Vec3(0.004f, 0.033f, 0.0403f), Vec3(0.0306f, 0.0272f, 0.0101f)),
+    private val kit = HeroKit(
+        model,
+        mapOf(
+            LensHood.Round to Bounds(Vec3(0.004f, 0.033f, 0.0378f), Vec3(0.0277f, 0.0277f, 0.0076f)),
+            LensHood.Slotted to Bounds(Vec3(0.004f, 0.033f, 0.0403f), Vec3(0.0306f, 0.0272f, 0.0101f)),
+        ),
     )
+    private fun hooded(hood: LensHood) = kit.model(CameraLook(hood))
     private val body = Bounds(Vec3(0f, 0.036f, -0.003f), Vec3(0.068f, 0.036f, 0.017f))
     private val region = Rect(0f, 360f, 1440f, 1180f)
     private val framing = HeroFraming(1440f, 1400f, region, model)
@@ -49,8 +54,8 @@ class HeroTest {
         }
 
     @Test
-    fun `the model hardly leaves its region whichever way it is turned, with the hood or without`() {
-        for (model in listOf(model, hooded)) {
+    fun `the model hardly leaves its region whichever way it is turned, with any hood or none`() {
+        for (model in LensHood.entries.map(::hooded)) {
             val framing = HeroFraming(1440f, 1400f, region, model)
             fun check(pose: HeroPose, room: Float) = corners(model, framing, pose).forEach { point ->
                 assertTrue("$point at $pose", point.x in region.left - room..region.right + room)
@@ -82,7 +87,17 @@ class HeroTest {
     }
 
     @Test
-    fun `the hood is the lens right into its corners`() {
+    fun `either hood is the lens, the square one right into its corners`() {
+        for (type in listOf(LensHood.Round, LensHood.Slotted)) {
+            val model = hooded(type)
+            val framing = HeroFraming(1440f, 1400f, region, model)
+            val hood = checkNotNull(model.hood)
+            // Its front, close to the left edge: past the lens itself.
+            val edge = hood.center + Vec3(-hood.half.x * 0.9f, 0f, hood.half.z)
+            val position = framing.project(turned((edge - model.bounds.center) * model.scale, rest.yaw), rest)
+            assertEquals(HeroPart.Lens, partAt(position, model, framing, rest, reach))
+        }
+        val hooded = hooded(LensHood.Slotted)
         val framing = HeroFraming(1440f, 1400f, region, hooded)
         val hood = checkNotNull(hooded.hood)
         val corner = hood.center + Vec3(-hood.half.x * 0.95f, -hood.half.y * 0.95f, hood.half.z)
@@ -92,6 +107,16 @@ class HeroTest {
         val button = hooded.parts.getValue(HeroPart.ShutterButton).center
         val above = framing.project(turned((button - hooded.bounds.center) * hooded.scale, rest.yaw), rest)
         assertEquals(HeroPart.ShutterButton, partAt(above, hooded, framing, rest, reach))
+    }
+
+    @Test
+    fun `a hood makes the model longer, and one that the file does not have is left out`() {
+        assertEquals(model, kit.model(CameraLook()))
+        val hooded = hooded(LensHood.Round)
+        assertEquals("the back stays", model.bounds.center.z - model.bounds.half.z, hooded.bounds.center.z - hooded.bounds.half.z, 1e-5f)
+        assertEquals(0.0454f, hooded.bounds.center.z + hooded.bounds.half.z, 1e-5f)
+        assertEquals("as wide, so as large", model.scale, hooded.scale, 1e-3f)
+        assertEquals(model, HeroKit(model, emptyMap()).model(CameraLook(LensHood.Round)))
     }
 
     @Test

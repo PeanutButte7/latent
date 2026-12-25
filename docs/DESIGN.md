@@ -95,8 +95,9 @@ Navigation uses predictive back everywhere.
   three-quarter view at eye level, fully lit, with the lamp and the rear screen on, and **the lens opens**:
   nine metal leaves turn out of the way and a glint runs over the glass. They close as soon as the
   connection goes. **Failed**: shakes its head once.
-- It has the square lens hood on if that is switched on in Settings. The hood is part of the lens: a tap on
-  it opens Remote.
+- It looks like the user's own camera: Settings has a choice of lens hoods, the short round one or the
+  square one with slots, and none to begin with. What else may be chosen later belongs in the same place
+  (`CameraLook`). A hood is part of the lens: a tap on it opens Remote.
 - It shows only what the app knows, and what it does not know stays neutral. The rear screen has the
   newest photo that is already on the phone, the dials and the ISO window have what Remote saw last, the
   lamp blinks as imported data arrives and is red when the battery is low, and a photo taken presses the
