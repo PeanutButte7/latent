@@ -36,6 +36,7 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Demo-mode link. Remembers nothing between launches; [startPaired] decides how it begins.
+ * Wi-Fi takes as long as it was measured to take with an X100V and a Pixel 7 Pro.
  *
  * To try the unhappy paths of pairing, two more cameras turn up after the X100V: [NOT_READY] is
  * not in pairing mode, and [FAULTY] fails once with each of [PAIRING_ERRORS] before it pairs.
@@ -110,9 +111,10 @@ class FakeCameraLink(
 
         try {
             _state.value = LinkState.WifiStarting(WifiStep.AskingCamera)
-            delay(700.milliseconds)
+            delay(ASKING)
             _state.value = LinkState.WifiStarting(WifiStep.JoiningNetwork)
-            delay(900.milliseconds)
+            delay(JOINING)
+            _state.value = LinkState.WifiStarting(WifiStep.Configuring)
             val camera = connector.connect(
                 sockets = { Socket() },
                 params = ConnectParams(
@@ -191,6 +193,9 @@ class FakeCameraLink(
 
     companion object {
         private val X100V = PairedCamera(address = "02:00:00:01:00:56", name = "X100V", model = "X100V")
+        /** 1.4 s until the camera is asked, and 5.7 s until its access point is up. */
+        private val ASKING = 7100.milliseconds
+        private val JOINING = 7400.milliseconds
         private val BLUETOOTH = LinkState.Bluetooth(batteryPercent = 78)
 
         val NOT_READY = DiscoveredCamera("02:00:00:01:00:57", "Demo: not ready", rssi = -71, inPairingMode = false)

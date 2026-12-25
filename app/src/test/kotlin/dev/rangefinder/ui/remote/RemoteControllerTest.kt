@@ -177,7 +177,7 @@ class RemoteControllerTest {
         assertFalse(s.state.canShoot)
         s.goLive()
         assertEquals(LinkState.Searching, seen.first())
-        assertEquals(4, seen.count { it is LinkState.WifiStarting })
+        assertEquals(3, seen.count { it is LinkState.WifiStarting })
         assertEquals(CameraMode.Remote, s.camera.mode.value)
         assertEquals(412, s.state.status.shotsRemaining)
         assertEquals(78, s.state.batteryPercent)

@@ -9,11 +9,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 /**
  * An X100V that lives in memory. It never opens a socket. The card belongs to the connector, so
- * photos taken in one session are still there after reconnecting.
+ * photos taken in one session are still there after reconnecting. Connecting takes the 1.5 s it took
+ * a real X100V after a Bluetooth handover; without one the camera also has somebody press OK.
  *
  * @param dispatcher runs rendering, encoding and callbacks. Tests pass a test dispatcher.
  * @param timeSource measures work already done, so that it counts towards the simulated latency.
@@ -41,11 +43,13 @@ class FakeCameraConnector(
         onStatus(ConnectStatus.OpeningSocket)
         delay(150.milliseconds)
         onStatus(ConnectStatus.Handshake)
-        delay(150.milliseconds)
-        onStatus(ConnectStatus.WaitingForCameraConfirmation)
-        delay(700.milliseconds)
+        delay(350.milliseconds)
+        if (!params.viaBluetoothHandover) {
+            onStatus(ConnectStatus.WaitingForCameraConfirmation)
+            delay(700.milliseconds)
+        }
         onStatus(ConnectStatus.ConfiguringSession)
-        delay(400.milliseconds)
+        delay(1.seconds)
         val camera = FakeCamera(card, encoder, dispatcher, timeSource, focusFailureRate, turnEvery, reportsTurns)
         onStatus(ConnectStatus.Ready)
         return camera
