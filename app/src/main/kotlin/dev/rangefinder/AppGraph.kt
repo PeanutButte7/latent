@@ -9,6 +9,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import dev.rangefinder.camera.CameraConnector
 import dev.rangefinder.camera.fake.FakeCameraConnector
 import dev.rangefinder.camera.fake.FakeLiveView
+import dev.rangefinder.camera.fake.FakeOriginals
 import dev.rangefinder.camera.fuji.FujiCameraConnector
 import dev.rangefinder.diag.DiagnosticsLog
 import dev.rangefinder.link.CameraLink
@@ -119,10 +120,22 @@ class AppGraph(
                 .copy(pauseAfterPhoto = 850.milliseconds),
             // Like files/demo, too: with files/demo-info-tells each file's info says which way up it belongs.
             infoTellsOrientation = BuildConfig.DEBUG && File(appContext.filesDir, "demo-info-tells").exists(),
+            originals = demoOriginals(),
         ),
         scope = scope,
         startPaired = false,
     )
+
+    /**
+     * For measuring imports: `files/demo-originals` holds bytes per second and the size of a photo,
+     * such as "2000000 20000000". 0 bytes per second is as fast as the phone takes them.
+     */
+    private fun demoOriginals(): FakeOriginals {
+        val file = File(appContext.filesDir, "demo-originals")
+        if (!BuildConfig.DEBUG || !file.exists()) return FakeOriginals()
+        val (rate, size) = file.readText().trim().split(' ')
+        return FakeOriginals(rate.toInt().takeIf { it > 0 }, size.toLong())
+    }
 
     private fun createRealLink(): CameraLink = RealCameraLink(
         context = appContext,

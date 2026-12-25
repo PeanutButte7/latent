@@ -5,7 +5,11 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.net.Uri
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import dev.rangefinder.camera.MediaInfo
 import dev.rangefinder.camera.MediaKind
 import kotlinx.coroutines.Dispatchers
@@ -24,11 +28,14 @@ interface ImportStore {
 }
 
 interface PendingImport {
-    /** Throws [IOException]. */
-    suspend fun open(): OutputStream
+    /** Opens the file for writing after its first [from] bytes. Throws [IOException], also if there are fewer. */
+    suspend fun open(from: Long): OutputStream
 
-    /** Makes the file visible and returns its MediaStore id. Throws [IOException]. */
-    suspend fun publish(): Long
+    /**
+     * Makes the file visible and returns its MediaStore id. Throws [IOException], also if it does not
+     * have [size] bytes.
+     */
+    suspend fun publish(size: Long): Long
 
     /** Deletes the file. Does nothing the second time. */
     suspend fun discard()
@@ -68,10 +75,22 @@ class MediaStoreImportStore(private val resolver: ContentResolver) : ImportStore
     private inner class Pending(private val uri: Uri, private val info: MediaInfo) : PendingImport {
         private var settled = false
 
-        override suspend fun open(): OutputStream =
-            mediaStoreCall { resolver.openOutputStream(uri, "w") } ?: throw IOException("Cannot write to $uri")
+        override suspend fun open(from: Long): OutputStream = mediaStoreCall {
+            val file = resolver.openFileDescriptor(uri, "rw") ?: throw IOException("Cannot write to $uri")
+            try {
+                if (file.statSize < from) throw IOException("$uri has ${file.statSize} bytes instead of $from")
+                Os.ftruncate(file.fileDescriptor, from)
+                Os.lseek(file.fileDescriptor, from, OsConstants.SEEK_SET)
+            } catch (e: Exception) {
+                file.close()
+                throw if (e is ErrnoException) IOException("Cannot write to $uri", e) else e
+            }
+            ParcelFileDescriptor.AutoCloseOutputStream(file)
+        }
 
-        override suspend fun publish(): Long {
+        override suspend fun publish(size: Long): Long {
+            val written = mediaStoreCall { resolver.openFileDescriptor(uri, "r")?.use { it.statSize } }
+            if (written != size) throw IOException("$uri has $written bytes instead of $size")
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.IS_PENDING, 0)
                 info.capturedAtMillis?.let { put(MediaStore.MediaColumns.DATE_TAKEN, it) }

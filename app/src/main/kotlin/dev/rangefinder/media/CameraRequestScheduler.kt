@@ -45,7 +45,7 @@ enum class RequestPriority {
      */
     Index,
 
-    /** Originals nobody asked for. Gives way to anything on screen, even mid-transfer. */
+    /** Originals nobody asked for. */
     AutoImport,
 
     /**
@@ -126,11 +126,17 @@ class CameraRequestScheduler(
         if (_session.value === session) replaceSession(null)
     }
 
-    /** Detaches the current session and aborts a download that is under way in it. */
-    fun release() = synchronized(lock) {
-        replaceSession(null)
-        running?.takeIf { it.abortable }?.job?.cancel()
-        Unit
+    /** Ends the current session, which a download under way in it finds out from [mustYield]. */
+    fun release() = replaceSession(null)
+
+    /**
+     * For a long request running in [session] to ask now and then: whether it should end early, because
+     * something on screen waits for the camera or because the session is over.
+     */
+    fun mustYield(session: GallerySession): Boolean = synchronized(lock) {
+        _session.value !== session || requests.values.any {
+            it !== running && it.waiters.isNotEmpty() && it.priority() <= RequestPriority.VisiblePreview
+        }
     }
 
     private fun replaceSession(session: GallerySession?) = synchronized(lock) {
@@ -143,9 +149,8 @@ class CameraRequestScheduler(
 
     /**
      * @param boundTo fail with [GalleryLostException] instead of running in any other session.
-     * @param abortable whether [block] may be cancelled once started. Only true for downloads:
-     * small transfers are cheaper to finish, and [block] should cache what it fetched.
-     * An aborted [block] may be started again from the beginning.
+     * @param abortable whether [block] is cancelled along with its last caller once started. Only true
+     * for downloads: small transfers are cheaper to finish, and [block] should cache what it fetched.
      */
     suspend fun <T> request(
         key: String,
@@ -162,7 +167,6 @@ class CameraRequestScheduler(
             val request = shared
                 ?: Request(key, sequence++, boundTo, abortable, block).also { requests[key] = it }
             request.waiters += waiter
-            if (request !== running) preemptFor(priority)
             request
         }
         wake.trySend(Unit)
@@ -182,20 +186,6 @@ class CameraRequestScheduler(
         }
     }
 
-    private fun preemptFor(priority: RequestPriority) {
-        val current = running ?: return
-        if (priority <= RequestPriority.VisiblePreview &&
-            current.abortable &&
-            current.priority() == RequestPriority.AutoImport &&
-            current.preemptions < MAX_PREEMPTIONS &&
-            !current.preempted
-        ) {
-            current.preempted = true
-            current.preemptions++
-            current.job?.cancel()
-        }
-    }
-
     private fun takeNext(): Pair<Request<*>, GallerySession>? = synchronized(lock) {
         val session = _session.value ?: return null
         val next = requests.values
@@ -210,9 +200,8 @@ class CameraRequestScheduler(
             val job = async(start = CoroutineStart.LAZY) { request.block(session) }
             synchronized(lock) {
                 request.job = job
-                // All of these can happen between being picked and getting here.
-                val released = _session.value !== session
-                if (request.preempted || (request.abortable && (request.abandoned || released))) job.cancel()
+                // This can happen between being picked and getting here.
+                if (request.abortable && request.abandoned) job.cancel()
             }
             try {
                 Result.success(job.await())
@@ -225,8 +214,6 @@ class CameraRequestScheduler(
             executed++
             running = null
             request.job = null
-            val wasPreempted = request.preempted
-            request.preempted = false
             outcome.fold(
                 onSuccess = { request.succeed(it) },
                 onFailure = { error ->
@@ -237,7 +224,6 @@ class CameraRequestScheduler(
                         request.waiters.isEmpty() -> request.fail(error)
                         // Unbound requests stay queued for the next session.
                         lost -> if (request.boundTo != null) request.fail(GalleryLostException())
-                        error is CancellationException && wasPreempted -> Unit // Still queued.
                         error is CancellationException ->
                             request.fail(IllegalStateException("Camera request was cancelled", error))
                         else -> request.fail(error)
@@ -260,8 +246,6 @@ class CameraRequestScheduler(
         val result = CompletableDeferred<T>()
         val waiters = mutableListOf<Waiter>()
         var job: Job? = null
-        var preempted = false
-        var preemptions = 0
         var abandoned = false
 
         fun priority() = waiters.minOfOrNull { it.priority } ?: RequestPriority.AutoImport
@@ -286,8 +270,6 @@ class CameraRequestScheduler(
     }
 
     private companion object {
-        /** After this many restarts an automatic import runs through, or it would never finish. */
-        const val MAX_PREEMPTIONS = 3
         val QUIET = 300.milliseconds
     }
 }

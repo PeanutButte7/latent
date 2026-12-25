@@ -1,6 +1,8 @@
 package dev.rangefinder.camera.fuji
 
 import dev.rangefinder.camera.CameraException
+import dev.rangefinder.camera.DownloadEnd
+import dev.rangefinder.camera.DownloadedPart
 import dev.rangefinder.camera.MediaKind
 import dev.rangefinder.camera.TransferProgress
 import java.io.ByteArrayOutputStream
@@ -157,6 +159,44 @@ class FujiGalleryTest : FujiCameraTestBase() {
         gallery.download(handle, whole)
         assertArrayEquals(server.files[1].content, whole.toByteArray())
     }
+
+    private fun carriesOn(bluetooth: Boolean) = test {
+        addPhotos(2, size = 3_500_000)
+        val gallery = connect(bluetooth).openGallery()
+        val handle = gallery.handles().first()
+        val content = server.files[1].content
+        val out = ByteArrayOutputStream()
+        assertEquals(DownloadEnd.Stopped, gallery.download(handle, out, null, { true }) {})
+        assertEquals(1 shl 20, out.size())
+        assertEquals("sizes are put back", 0L, server.value(Prop.CORRECT_FILE_SIZE))
+        assertEquals("compression is put back", 0L, server.value(Prop.COMPRESS_SMALL))
+        gallery.thumbnail(handle)
+
+        val part = DownloadedPart(out.size().toLong(), content.size.toLong(), content.copyOf(65_540))
+        val progress = mutableListOf<TransferProgress>()
+        assertEquals(DownloadEnd.Complete, gallery.download(handle, out, part, { false }, progress::add))
+        assertArrayEquals(content, out.toByteArray())
+        assertTrue(progress.first().bytesTransferred > part.bytes)
+        assertEquals(TransferProgress(3_500_000, 3_500_000), progress.last())
+        assertEquals(3_500_000L, gallery.info(handle).sizeBytes)
+        assertTrue(timings.toString(), timings.any { "stopped, 1048576 bytes from 0" in it })
+        assertTrue(timings.toString(), timings.any { "complete, 2451424 bytes from 1048576" in it })
+
+        // Another file, by its beginning and by its size.
+        val nothing = ByteArrayOutputStream()
+        val other = gallery.handles().last()
+        assertEquals(DownloadEnd.Changed, gallery.download(other, nothing, part, { false }) {})
+        val shorter = DownloadedPart(part.bytes, 3_400_000, part.beginning)
+        assertEquals(DownloadEnd.Changed, gallery.download(handle, nothing, shorter, { false }) {})
+        assertEquals(0, nothing.size())
+        gallery.thumbnail(other)
+    }
+
+    @Test
+    fun `a stopped download carries on with numbered objects`() = carriesOn(bluetooth = false)
+
+    @Test
+    fun `a stopped download carries on with real handles`() = carriesOn(bluetooth = true)
 
     @Test
     fun `failures of the caller's sink and callback do not break the session`() = test {

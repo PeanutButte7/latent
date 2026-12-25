@@ -10,7 +10,10 @@ import androidx.core.app.NotificationCompat
 import dev.rangefinder.MainActivity
 import dev.rangefinder.R
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
 
 /** Starts [ImportService] while imports run, and says how they ended. */
 internal class ImportNotifier(
@@ -31,13 +34,18 @@ internal class ImportNotifier(
         )
         scope.launch {
             var previous = ImportPhase.Idle
-            imports.phase.collect { phase ->
+            imports.phase.collectLatest { phase ->
                 when (phase) {
                     ImportPhase.Running -> {
                         notifications.cancel(RESULT_ID)
                         startService()
                     }
-                    ImportPhase.Waiting -> if (previous == ImportPhase.Running) showPaused()
+                    ImportPhase.RemoteOpen -> showPaused(R.string.library_import_paused_remote)
+                    ImportPhase.Waiting -> {
+                        // Not for the moment it takes to get the photos back from Remote.
+                        delay(2.seconds)
+                        if (previous != ImportPhase.Idle) showPaused(R.string.library_import_paused)
+                    }
                     ImportPhase.Idle -> if (previous != ImportPhase.Idle) showResult()
                 }
                 previous = phase
@@ -74,12 +82,12 @@ internal class ImportNotifier(
 
     fun showProgress() = notifications.notify(PROGRESS_ID, progress())
 
-    private fun showPaused() {
+    private fun showPaused(title: Int) {
         val left = imports.queue.value.remaining
         notifications.notify(
             RESULT_ID,
             base()
-                .setContentTitle(context.getString(R.string.library_import_paused))
+                .setContentTitle(context.getString(title))
                 .setContentText(context.resources.getQuantityString(R.plurals.library_import_left, left, left))
                 .setAutoCancel(true)
                 .build(),

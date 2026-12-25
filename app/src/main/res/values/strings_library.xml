@@ -111,6 +111,7 @@
     <string name="library_importing">Importing %1$d of %2$d</string>
     <string name="library_cancel_import">Cancel import</string>
     <string name="library_import_paused">Import paused</string>
+    <string name="library_import_paused_remote">Import paused while Remote is open</string>
     <plurals name="library_import_left">
         <item quantity="one">%d waiting to import</item>
         <item quantity="other">%d waiting to import</item>

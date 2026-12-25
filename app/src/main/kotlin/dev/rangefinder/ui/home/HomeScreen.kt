@@ -162,11 +162,7 @@ fun HomeScreen(
         },
         floatingActionButton = {
             LargeFloatingActionButton(
-                onClick = {
-                    onOpenRemote()
-                    // After leaving, so that the library does not take the camera straight back.
-                    media.camera.releaseCamera()
-                },
+                onClick = onOpenRemote,
             ) {
                 Icon(
                     painterResource(R.drawable.ic_library_camera),
