@@ -527,6 +527,7 @@ internal class RemoteController(
     }
 
     private suspend fun captureOverWifi(shot: RemoteUiState, pressed: TimeMark) {
+        timing("capture: asked for ${pressed.elapsedNow().inWholeMilliseconds} ms after the press")
         val (remote, taken) = onRemote { it to it.capture() }
         // The next photo does not wait for any of this.
         commandScope.launch {

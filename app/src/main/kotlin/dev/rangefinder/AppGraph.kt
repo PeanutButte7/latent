@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.rangefinder.camera.CameraConnector
 import dev.rangefinder.camera.fake.FakeCameraConnector
+import dev.rangefinder.camera.fake.FakeLiveView
 import dev.rangefinder.camera.fuji.FujiCameraConnector
 import dev.rangefinder.diag.DiagnosticsLog
 import dev.rangefinder.link.CameraLink
@@ -106,6 +107,8 @@ class AppGraph(
             turnEvery = 20.seconds,
             // Like files/demo: with files/demo-photos-tell only its photos show how the camera is held.
             reportsTurns = !(BuildConfig.DEBUG && File(appContext.filesDir, "demo-photos-tell").exists()),
+            // Likewise files/demo-fast, to measure the viewfinder at a high frame rate.
+            liveView = if (BuildConfig.DEBUG && File(appContext.filesDir, "demo-fast").exists()) FakeLiveView.Fast else FakeLiveView(),
         ),
         scope = scope,
         startPaired = false,
