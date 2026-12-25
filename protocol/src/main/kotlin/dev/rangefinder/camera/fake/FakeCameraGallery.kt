@@ -23,7 +23,13 @@ internal class FakeCameraGallery(private val camera: FakeCamera) : CameraGallery
 
     override suspend fun handles(): List<MediaHandle> = camera.transaction(CameraMode.Gallery) {
         delay(120.milliseconds)
-        camera.card.handlesNewestFirst()
+        val handles = camera.card.handlesNewestFirst()
+        // The first time, the dates of both ends are compared to find out which end is the newest.
+        if (camera.described.isEmpty() && handles.size > 1) {
+            describe(handles.first())
+            describe(handles.last())
+        }
+        handles
     }
 
     override suspend fun info(handle: MediaHandle): MediaInfo = camera.transaction(CameraMode.Gallery) {
@@ -32,7 +38,7 @@ internal class FakeCameraGallery(private val camera: FakeCamera) : CameraGallery
     }
 
     override suspend fun thumbnail(handle: MediaHandle): ByteArray = camera.transaction(CameraMode.Gallery) {
-        describe(handle)
+        describe(handle, again = camera.lastDescribed != handle)
         val started = camera.timeSource.markNow()
         val file = camera.card.file(handle)
         val plain = file.render(longEdge = 640, grain = 0, quality = 75)
@@ -92,10 +98,15 @@ internal class FakeCameraGallery(private val camera: FakeCamera) : CameraGallery
         }
     }
 
-    /** The slow part of nearly everything: on the X100V each file's info takes this long to read. */
-    private suspend fun describe(handle: MediaHandle) {
+    /**
+     * The slow part of nearly everything: on the X100V each file's info takes this long to read. It is
+     * remembered, but a thumbnail needs it read [again] unless it was the last thing read.
+     */
+    private suspend fun describe(handle: MediaHandle, again: Boolean = false) {
         camera.card.file(handle)
-        if (camera.described.add(handle)) delay(140.milliseconds)
+        if (!camera.described.add(handle) && !again) return
+        delay(140.milliseconds)
+        camera.lastDescribed = handle
     }
 
     /** The pixels as stored, without saying which way up they belong. */
