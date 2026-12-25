@@ -48,7 +48,8 @@ Navigation uses predictive back everywhere.
   moves under a finger or during a scroll.
 - A photo is never shown on its side, not even briefly. The camera's thumbnails may lie on their side
   without saying so, so a thumbnail stays a plain placeholder until it is known which way up it
-  belongs.
+  belongs. That placeholder is the photo's average colour as soon as its thumbnail was ever seen: one
+  colour looks the same either way up. Nothing more detailed than that.
 - Each cell shows the small thumbnail first. Only if that is too small for the cell does the sharp
   preview replace it (crossfade, no layout change). For a square it never is: there the preview is
   fetched only to find out which way up the photo belongs, or if there is no thumbnail. Both are

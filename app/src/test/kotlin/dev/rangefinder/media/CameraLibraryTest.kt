@@ -177,6 +177,28 @@ class CameraLibraryTest {
     }
 
     @Test
+    fun `orientations in the file infos stay proven on the next visit`() = runTest {
+        val first = MediaHarness(this, folder.newFile(), itemCount = 40, infoTellsOrientation = true)
+        first.connect()
+        first.library.learnOrientation(first.library.state.value.items.first(), RequestPriority.VisiblePreview)
+        runCurrent()
+        // As if the newest had been taken since.
+        val snapshots = MemorySnapshots()
+        first.snapshots.saved.forEach { (camera, files) -> snapshots.saved[camera] = files.drop(10) }
+        val second = MediaHarness(
+            this, folder.newFile(), itemCount = 40, shapesFile = first.shapesFile.apply {
+                val old = snapshots.saved.values.single().map { it.fileName }
+                writeText(readLines().filter { it.substringBefore('|') in old }.joinToString("\n", postfix = "\n"))
+            },
+            snapshots = snapshots, infoTellsOrientation = true,
+        )
+        second.connect()
+        val new = second.library.state.value.items.take(10).filter { it.file.value!!.info.kind != MediaKind.Movie }
+        assertTrue(new.all { it.shape.value != null })
+        assertTrue(second.previews.files.isEmpty())
+    }
+
+    @Test
     fun `without a word in the file infos every orientation is learned from its preview`() = runTest {
         val media = MediaHarness(this, folder.newFile(), itemCount = 40)
         media.connect()

@@ -379,6 +379,11 @@ class CameraLibrary(
         if (infoOrientation == InfoOrientation.Proven) shapeFromInfo(file.info)?.let { learn(item, file, it) }
     }
 
+    private fun CameraItem.confirmsInfo(): Boolean {
+        val claimed = file.value?.info?.orientation ?: return false
+        return isTurned(claimed) && shape.value?.orientation == claimed
+    }
+
     private suspend fun compareInfo(file: CameraFile, header: JpegHeader) {
         val before = infoOrientation
         val now = before.compared(file.info, header)
@@ -481,6 +486,11 @@ class CameraLibrary(
                     shapes.find(file)?.let(item::learn)
                     shapes.findColor(file)?.let(item::learnColor)
                 }
+            }
+            // Proven in an earlier session, so new photos need no preview for it either. Shapes are only
+            // taken from the file info after that, so they cannot have confirmed themselves.
+            if (infoOrientation == InfoOrientation.Unproven && known.any { it.confirmsInfo() }) {
+                infoOrientation = InfoOrientation.Proven
             }
             // Never overwrite a list that came from the camera in the meantime.
             _state.update { if (it.phase == LibraryPhase.Live || it.items.isNotEmpty()) it else it.copy(items = known) }
