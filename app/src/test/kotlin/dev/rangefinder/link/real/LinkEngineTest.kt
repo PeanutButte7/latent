@@ -362,7 +362,7 @@ class LinkEngineTest {
 
         assertEquals(LinkState.Wifi(camera), setup.state)
         assertEquals(
-            WifiStep.entries,
+            WifiStep.entries - WifiStep.WaitingForCameraConfirmation,
             setup.states.filterIsInstance<LinkState.WifiStarting>().map { it.step },
         )
         assertEquals(listOf("0400"), setup.body.written(Fuji.wifiTrigger))
@@ -382,6 +382,77 @@ class LinkEngineTest {
         assertEquals(DisconnectReason.ClosedByApp, camera.disconnected.value)
         assertTrue(setup.wifi.leases.single().released)
         assertTrue(setup.log.none { "secret123" in it || "secret123".encodeToByteArray().toHex() in it })
+    }
+
+    @Test
+    fun `with the phone's wifi off the camera is left alone`() = runTest {
+        val setup = Setup(this, paired = true).connected()
+        setup.wifi.isOn = false
+        assertEquals(LinkError.PhoneWifiOff, failureOf { setup.link.openWifi() })
+        assertEquals(LinkState.Failed(LinkError.PhoneWifiOff), setup.state)
+        assertEquals(0, setup.body.written(Fuji.wifiTrigger).size)
+        setup.wifi.isOn = true
+        assertEquals(LinkState.Wifi(setup.link.openWifi()), setup.state)
+    }
+
+    @Test
+    fun `once joined it no longer says joining`() = runTest {
+        val connector = object : CameraConnector {
+            override suspend fun connect(
+                sockets: SocketProvider,
+                params: ConnectParams,
+                onStatus: (ConnectStatus) -> Unit,
+            ): Camera {
+                onStatus(ConnectStatus.OpeningSocket)
+                awaitCancellation()
+            }
+        }
+        val setup = Setup(this, paired = true, connector = connector).connected()
+        val opening = async { failureOf { setup.link.openWifi() } }
+        advanceTimeBy(2_000)
+        assertEquals(LinkState.WifiStarting(WifiStep.Configuring), setup.state)
+        setup.link.closeWifi()
+        opening.await()
+    }
+
+    @Test
+    fun `a photo taken over bluetooth while joining starts the access point again`() = runTest {
+        val setup = Setup(this, paired = true).connected()
+        var joins = 0
+        setup.wifi.beforeJoin = { if (joins++ == 0) awaitCancellation() }
+        val opening = async { setup.link.openWifi() }
+        advanceTimeBy(3_000)
+        assertEquals(LinkState.WifiStarting(WifiStep.JoiningNetwork), setup.state)
+        setup.link.bluetoothShutter(ShutterAction.FullPress)
+        setup.link.bluetoothShutter(ShutterAction.Release)
+        runCurrent()
+        assertEquals(LinkState.WifiStarting(WifiStep.AskingCamera), setup.state)
+        assertEquals(LinkState.Wifi(opening.await()), setup.state)
+        assertEquals(2, setup.body.written(Fuji.wifiTrigger).size)
+        assertTrue(setup.states.none { it is LinkState.Failed })
+    }
+
+    @Test
+    fun `an access point that will not stay up is a failure`() = runTest {
+        val setup = Setup(this, paired = true).connected()
+        setup.wifi.beforeJoin = {
+            setup.body.connection.notify(Fuji.wifiStatus, 0, 0x80.toByte())
+            awaitCancellation()
+        }
+        assertEquals(LinkError.WifiJoinFailed, failureOf { setup.link.openWifi() })
+        assertEquals(2, setup.body.written(Fuji.wifiTrigger).size)
+    }
+
+    @Test
+    fun `background setup does not slow down a handover that has started`() = runTest {
+        val setup = Setup(this, paired = true)
+        // As when connecting ahead of use: right after the handshake, before the rest of the setup.
+        val opening = launch(UnconfinedTestDispatcher(testScheduler)) { setup.link.openWifi() }
+        advanceTimeBy(500)
+        assertEquals(LinkState.WifiStarting(WifiStep.AskingCamera), setup.state)
+        assertTrue(setup.body.connection.hurried)
+        opening.join()
+        assertFalse(setup.body.connection.hurried)
     }
 
     @Test
