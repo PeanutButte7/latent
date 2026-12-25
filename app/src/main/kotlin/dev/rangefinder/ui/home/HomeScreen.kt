@@ -1,6 +1,7 @@
 package dev.rangefinder.ui.home
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -110,6 +111,8 @@ fun HomeScreen(
     val importedGrid = rememberMasonryState()
     val gridTimer = rememberGridTimer(media.camera, cameraGrid, columns)
     if (tab == ViewerSource.Camera && columns != null) LoadAhead(media.camera, cameraGrid, columns)
+    // For benchmarks, and for Android to learn what a start needs.
+    ReportDrawnWhen { gridTimer.hasPictures }
     val selection = remember(tab) { GridSelection() }
     val onStatusAction = rememberStatusActions(model)
     val startImport = rememberImportStarter()

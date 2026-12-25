@@ -1,0 +1,121 @@
+package dev.rangefinder.baselineprofile
+
+import androidx.benchmark.macro.MacrobenchmarkScope
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
+import java.util.regex.Pattern
+import org.junit.rules.ExternalResource
+
+internal const val APP = "dev.rangefinder"
+
+/** Has the app start with the demo camera already paired. See `DevSwitches` in the app. */
+class DemoCamera : ExternalResource() {
+    override fun before() {
+        set("1")
+        // Without it the app does not connect by itself.
+        shell("pm grant $APP android.permission.NEARBY_WIFI_DEVICES")
+    }
+
+    override fun after() = set("0")
+
+    private fun set(value: String) {
+        for (switch in listOf("demo", "demo-paired")) shell("setprop debug.rangefinder.$switch $value")
+    }
+
+    private fun shell(command: String) {
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).executeShellCommand(command)
+    }
+}
+
+/** The camera takes about 16 s to connect, and then 140 ms for each of its 240 photos. */
+private const val CONNECTED_WITHIN = 40_000L
+private const val READ_WITHIN = 120_000L
+private const val SOON = 10_000L
+
+private val photo: BySelector = By.desc(Pattern.compile("DSCF.*"))
+
+/** Without a limit this waits 10 s for a progress indicator to stand still. */
+private fun MacrobenchmarkScope.settle() = device.waitForIdle(1_000)
+
+internal fun MacrobenchmarkScope.start() {
+    pressHome()
+    startActivityAndWait()
+}
+
+internal fun MacrobenchmarkScope.await(selector: BySelector, within: Long = SOON): UiObject2 =
+    checkNotNull(device.wait(Until.findObject(selector), within)) { "Not on screen: $selector" }
+
+/** Waits until all files are read, which is when the app stores the list for its next start. */
+internal fun MacrobenchmarkScope.visitLibrary() {
+    start()
+    await(By.text("Connected to X100V"), CONNECTED_WITHIN + READ_WITHIN)
+    settle()
+}
+
+internal fun MacrobenchmarkScope.awaitPhotos() {
+    await(photo)
+    settle()
+}
+
+internal fun MacrobenchmarkScope.awaitConnected() {
+    await(By.textStartsWith("Connected to X100V"), CONNECTED_WITHIN)
+}
+
+internal fun MacrobenchmarkScope.scrollGrid() {
+    repeat(3) { swipe(from = 0.8f, to = 0.35f) }
+    repeat(3) { swipe(from = 0.4f, to = 0.8f) }
+}
+
+internal fun MacrobenchmarkScope.cycleColumns() {
+    // Three times, to end up where it began.
+    repeat(3) {
+        await(By.descStartsWith("Grid size:")).click()
+        settle()
+        scrollGrid()
+    }
+}
+
+internal fun MacrobenchmarkScope.openAndCloseViewer() {
+    // A tap on a grid that still moves only stops it.
+    Thread.sleep(1_500)
+    val middle = device.displayHeight / 2
+    device.click(device.displayWidth / 2, middle)
+    await(By.text("Info"))
+    repeat(2) {
+        device.swipe(device.displayWidth * 4 / 5, middle, device.displayWidth / 5, middle, 12)
+        settle()
+    }
+    device.pressBack()
+    await(By.desc("Open remote"))
+}
+
+internal fun MacrobenchmarkScope.useRemote() {
+    await(By.desc("Open remote")).click()
+    await(By.desc("Live view"))
+    Thread.sleep(LIVE_VIEW)
+    await(By.desc("Take photo")).click()
+    Thread.sleep(LIVE_VIEW)
+    device.pressBack()
+    await(By.desc("Open remote"))
+}
+
+internal fun MacrobenchmarkScope.openAndCloseSettings() {
+    await(By.desc("Settings")).click()
+    await(By.text("Geotagging"))
+    settle()
+    device.pressBack()
+    await(By.desc("Open remote"))
+}
+
+/** Long enough for live view to start and show a good number of frames. */
+private const val LIVE_VIEW = 5_000L
+
+private fun MacrobenchmarkScope.swipe(from: Float, to: Float) {
+    val height = device.displayHeight
+    device.swipe(device.displayWidth / 2, (height * from).toInt(), device.displayWidth / 2, (height * to).toInt(), 8)
+    settle()
+}

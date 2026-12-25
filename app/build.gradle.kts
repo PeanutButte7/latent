@@ -1,5 +1,8 @@
+import com.android.build.api.variant.BuildConfigField
+
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.androidx.baselineprofile)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
@@ -33,13 +36,6 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             buildConfigField("boolean", "DEV_SWITCHES", "false")
         }
-        // The release build, except that it can be driven without a camera and watched over USB.
-        create("benchmark") {
-            initWith(getByName("release"))
-            matchingFallbacks += "release"
-            isProfileable = true
-            buildConfigField("boolean", "DEV_SWITCHES", "true")
-        }
     }
 
     buildFeatures {
@@ -53,8 +49,19 @@ android {
     }
 }
 
+// The baseline profile plugin derives these from release: one to measure, one to record the profile
+// from. Unlike release they can be driven without a camera and watched over USB.
+androidComponents {
+    for (buildType in listOf("benchmarkRelease", "nonMinifiedRelease")) {
+        onVariants(selector().withBuildType(buildType)) { variant ->
+            variant.buildConfigFields?.put("DEV_SWITCHES", BuildConfigField("boolean", "true", null))
+        }
+    }
+}
+
 dependencies {
     implementation(project(":protocol"))
+    baselineProfile(project(":baselineprofile"))
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
@@ -75,6 +82,7 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.androidx.exifinterface)
+    implementation(libs.androidx.profileinstaller)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

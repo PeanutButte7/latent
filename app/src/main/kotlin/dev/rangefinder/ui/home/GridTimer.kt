@@ -1,5 +1,8 @@
 package dev.rangefinder.ui.home
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -30,6 +33,10 @@ internal class GridTimer(
     private var requestsBefore = 0
     private var reported = 0
     private var isLaidOut = false
+
+    /** Every photo on screen has had a picture at least once. */
+    var hasPictures by mutableStateOf(false)
+        private set
 
     /** [what] is asked for from now on. Call [laidOut] once the cells on screen are those of the new layout. */
     fun start(what: String) {
@@ -68,6 +75,7 @@ internal class GridTimer(
             val next = CellContent.entries[reported]
             if (!visible.all { id -> cells[id]?.let { it >= next } == true }) return
             reported++
+            if (next == CellContent.Picture) hasPictures = true
             log(
                 "grid: $what, all ${visible.size} cells have ${next.inWords} after " +
                     "${since.elapsedNow().inWholeMilliseconds} ms and ${requests() - requestsBefore} camera requests",

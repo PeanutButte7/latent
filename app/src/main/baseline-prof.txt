@@ -1,0 +1,4 @@
+# The generated profile next to the release build only knows what the demo camera exercises. The real
+# link and the camera protocol never run on an emulator, so all of the app's own code is named here.
+HSPLdev/rangefinder/**->**(**)**
+Ldev/rangefinder/**;
