@@ -18,6 +18,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
@@ -38,6 +39,9 @@ internal class MasonryState(restored: MasonryAnchor? = null) : ScrollableState {
 
     /** Stands for all of [layout] in the snapshot system. */
     private var version by mutableIntStateOf(0)
+
+    /** Counts new layouts, for observers outside of it: the layout itself must not depend on this. */
+    private var layouts by mutableIntStateOf(0)
     private var focus = Offset.Zero
     private var remainder = 0f
     private var forward = true
@@ -84,6 +88,12 @@ internal class MasonryState(restored: MasonryAnchor? = null) : ScrollableState {
     /** The photo at [position] in the viewport, or the closest one if that is a gap. */
     fun idNear(position: Offset): Long? = layout.idNear(position.x, position.y)
 
+    /** Ids of the photos on screen. */
+    fun visibleIds(): List<Long> {
+        layouts
+        return read { content?.let { shown -> visible().map { shown.ids[it] } }.orEmpty() }
+    }
+
     /** What is at [position] stays there if the number of columns changes next. */
     fun keepInPlace(position: Offset) {
         focus = position
@@ -103,8 +113,10 @@ internal class MasonryState(restored: MasonryAnchor? = null) : ScrollableState {
         bottomPadding: Int,
     ): MasonryScroll {
         version // Measures again after every change.
+        val before = layout.plan
         layout.prepare(content, columns, width, height, gap, bottomPadding, focus.x, focus.y)
         focus = Offset.Zero
+        if (layout.plan !== before) Snapshot.withoutReadObservation { layouts++ }
         return layout
     }
 

@@ -13,12 +13,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -93,6 +95,7 @@ internal fun CameraCell(
     imported: State<ImportedIndex?>,
     imageLoader: ImageLoader,
     square: Boolean,
+    timer: GridTimer,
 ) {
     val file by item.file.collectAsState()
     LaunchedEffect(item) {
@@ -102,12 +105,13 @@ internal fun CameraCell(
             // An unreadable file keeps its placeholder.
         }
     }
+    DisposableEffect(item) { onDispose { timer.onGone(item.id) } }
     val current = file
     val isImported by remember(current, imported) {
         derivedStateOf { current != null && imported.value?.find(current) != null }
     }
     CellFrame(current?.info?.fileName, current?.info?.kind, isImported) {
-        if (current != null) CameraPhoto(item, current, imageLoader, square)
+        if (current != null) CameraPhoto(item, current, imageLoader, square, timer)
     }
 }
 
@@ -116,13 +120,22 @@ internal fun CameraCell(
  * cell is too large for a thumbnail. Until then the cell stays empty rather than sideways.
  */
 @Composable
-private fun CameraPhoto(item: CameraItem, file: CameraFile, imageLoader: ImageLoader, square: Boolean) {
+private fun CameraPhoto(
+    item: CameraItem,
+    file: CameraFile,
+    imageLoader: ImageLoader,
+    square: Boolean,
+    timer: GridTimer,
+) {
     val context = LocalContext.current
     val shape by item.shape.collectAsState()
     val thumbnailEdge by item.thumbnailEdge.collectAsState()
     var cellEdge by remember { mutableIntStateOf(0) }
+    var hasThumbnail by remember(item, file.key) { mutableStateOf(false) }
+    var hasPreview by remember(item, file.key) { mutableStateOf(false) }
     val isMovie = file.info.kind == MediaKind.Movie
     Box(Modifier.fillMaxSize().onSizeChanged { cellEdge = maxOf(it.width, it.height) }) {
+        val sharpens = !isMovie && needsPreview(cellEdge, thumbnailEdge, shape, small = square)
         if (shape != null || isMovie) {
             val thumbnail = remember(item, file.key, shape) {
                 ImageRequest.Builder(context)
@@ -131,16 +144,25 @@ private fun CameraPhoto(item: CameraItem, file: CameraFile, imageLoader: ImageLo
                     .transformations(LetterboxCrop(displaySize(file.info, shape)))
                     .build()
             }
-            AsyncImage(thumbnail, null, imageLoader, Modifier.fillMaxSize(), contentScale = photoScale(square))
+            AsyncImage(
+                thumbnail, null, imageLoader, Modifier.fillMaxSize(), contentScale = photoScale(square),
+                onSuccess = { hasThumbnail = true },
+            )
         }
-        if (!isMovie && needsPreview(cellEdge, thumbnailEdge, shape, small = square)) {
+        if (sharpens) {
             val preview = remember(item, file.key) {
                 ImageRequest.Builder(context)
                     .data(CameraImage(item, file.key, Rendition.Preview, RequestPriority.VisiblePreview))
                     .crossfade(150)
                     .build()
             }
-            AsyncImage(preview, null, imageLoader, Modifier.fillMaxSize(), contentScale = photoScale(square))
+            AsyncImage(
+                preview, null, imageLoader, Modifier.fillMaxSize(), contentScale = photoScale(square),
+                onSuccess = { hasPreview = true },
+            )
+        }
+        if (hasThumbnail || hasPreview) {
+            LaunchedEffect(sharpens, hasPreview) { timer.onPicture(item.id, isSharp = !sharpens || hasPreview) }
         }
     }
 }

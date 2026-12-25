@@ -118,10 +118,13 @@ class CameraLibrary(
     private val shapes: PhotoShapes,
     private val scope: CoroutineScope,
     private val log: (String) -> Unit = {},
-    private val timing: (String) -> Unit = {},
+    internal val timing: (String) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(CameraLibraryState())
     val state: StateFlow<CameraLibraryState> = _state.asStateFlow()
+
+    /** How many requests the camera has answered or refused, for the timing log. */
+    internal val requestCount: Int get() = scheduler.executed
 
     /** Counts confirmed files, for observers that derive something from all of them. */
     private val confirmations = MutableStateFlow(0)
