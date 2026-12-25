@@ -42,7 +42,7 @@ switch demo 1; switch demo-paired 1; switch demo-away 1
 start; sleep 6; shot 1-away
 switch demo-away 0
 start; sleep 10; shot 2-connecting
-# "Cancel" under the message, which keeps it at Bluetooth.
+# "Cancel" under the message. Does not work yet: the app connects again, so this shows connecting.
 "$adb" shell input tap "$(x 50)" "$(y 56)"; sleep 3; shot 3-nearby
 start; sleep 45; shot 4-connected
 swipe 80 27 25 27 250; sleep 3; shot 5-spun

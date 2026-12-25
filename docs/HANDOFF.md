@@ -63,6 +63,11 @@ Debug builds mirror the diagnostics trace to logcat under tag `RF`
   Remote is left, and the interrupted file carries on where it stopped.
 - If the camera has forgotten the phone, the app shows a general error and then looks for the camera
   for ever. The fix is to pair again, which means forgetting the camera: a product decision.
+- The 3D camera on Home (see below) has never been seen on a phone, only on an emulator. Its engine
+  takes about a second for the first frame; coming back to Home a picture of the model stands in, a
+  cold start shows the model fading in instead. A first failed connect makes it shake once: unit
+  tested, never seen. Shots remaining, live battery over Wi-Fi, the aperture ring and photos taken
+  while disconnected are not on the model, because Home does not know them.
 - Every `// UNVERIFIED:` comment in `protocol/…/fuji` and `app/…/link/real` marks a guess about the
   camera that has not been checked. The work of 2026-12-25 added more; each says which log line
   settles it.
@@ -72,7 +77,10 @@ Debug builds mirror the diagnostics trace to logcat under tag `RF`
 - A debug-only switch forces the demo camera on an emulator:
   `adb shell run-as dev.rangefinder touch files/demo`. The `benchmarkRelease` build takes
   `adb shell setprop debug.rangefinder.demo 1` instead; `DevSwitches.kt` lists the others.
-- Emulators need 4 to 5 GB of memory each with software rendering. Run one.
+- Emulators need 4 to 5 GB of memory each. Run one. Start it with `-gpu host`: with
+  `-gpu swiftshader_indirect` the emulator itself crashes as soon as the 3D model is drawn.
+- `tools/hero-shots.sh` takes the pictures in `docs/screenshots/hero/app-*.png`. Its "nearby" step
+  does not work yet (the cancel is followed by a new connect), so that picture is missing.
 - Protocol knowledge comes from Fudge/libfuji (GPL-3.0), furble and fuji-cam-wifi-tool. Keep the
   repository private.
 
@@ -104,7 +112,20 @@ before/after only. Nothing here has run on the real camera.
 | Cold start, debug build: first frame / grid drawn | 1.91 s / 2.41 s | 1.37 s / 1.53 s |
 | Cold start, minified build: first frame / grid drawn | 0.79 s / 0.83 s | 0.74 s / 0.78 s |
 | Minified build with the baseline profile | | 0.74 s / 0.87 s: no gain on the emulator; measure on the phone |
-| APK | 41 MB (debug only) | 4.7 MB (`release`, R8) |
+| APK | 41 MB (debug only) | 4.7 MB (`release`, R8), then 12.5 MB with the 3D model (6.7 MB of it Filament's native code) |
+
+The model's own cost, measured later the same day with `-gpu host` (so compare these only with each
+other), same APK with and without `debug.rangefinder.no-hero`:
+
+| What | Without the model | With it |
+|---|---|---|
+| Cold start, minified: first frame / grid drawn (median of 10) | 214 ms / 240 ms | 210 ms / 236 ms |
+| Grid fling, 3 columns, 10 flings | 1.9 % janky, 90th percentile 17 ms | 1.3 % janky, 17 ms |
+| Memory (PSS) on Home, connected | 72 MB | 141 MB |
+| Model visible after Home is composed | | about 1.0 s at a cold start; at once when coming back (stand-in picture), was 1.5 s |
+
+`EveryScreen` passes on the minified build with the model, and the baseline profile was recorded
+again afterwards.
 
 What changed, by area:
 
@@ -128,6 +149,15 @@ What changed, by area:
   page before the cached library; a `release` build type with R8, signed with the debug key; a
   `benchmarkRelease` build that keeps the demo switches; a `:baselineprofile` module with a
   generated profile. See `CLAUDE.md` for the tasks, `tools/cold-start.sh` for the measurement.
+
+- **The camera on Home.** A 3D model of the X100V (made by `tools/camera-model`, drawn with
+  Filament, `ui/home/hero`) fills the top half of Home with the status row; tabs and photos have the
+  bottom half and push the model away when scrolled. It can be turned, flung and pinched; a double
+  tap turns it back. Lens, shutter button and body open Remote (never take a photo); the rear screen
+  opens the newest photo. It follows the link (dark and turned away when the camera is not found,
+  turning towards the front while connecting), shows the battery lamp, blinks during imports, shows
+  the dials as Remote last saw them and the newest photo on its rear screen. It draws only when
+  something moves. `docs/DESIGN.md` has the rules.
 
 Looked at and not done, with reasons:
 
@@ -159,6 +189,8 @@ Besides the list under "Next session with the phone plugged in":
 | Does the camera carry on a download at an offset? | `carrying on at … same beginning`, or `The camera did not carry on with …` |
 | Real import rate and our share of it | `[timing] import …` and `download …` |
 | Cold start on the phone | `start: first frame`, `start: a picture in every cell` |
+| How long the 3D model takes on the phone | `hero: model loaded after`, `hero: first frame after`; `hero: no model:` if the engine fails |
+| Does the model's shutter dial show what the camera chose when its dial is at A? | `[hero] dials: shutter …`, after opening Remote once |
 
 If later joins stay slow, check first that the location permission is granted and location is on:
 without them Android hides the access point's address and nothing is remembered.
