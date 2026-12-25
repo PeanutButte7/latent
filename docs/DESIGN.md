@@ -75,10 +75,16 @@ Navigation uses predictive back everywhere.
 
 ### The camera on Home
 
-- It is there whether connected or not, and how it looks says how the link is. **Out of reach**: turned
-  away, dim and cool, with everything dark. **In reach over Bluetooth**: a little further round, half
-  lit. **Connecting**: turns to the viewer as far as connecting has come. **Connected**: three-quarter
-  view, fully lit, with the lamp and the rear screen on. **Failed**: shakes its head once.
+- It is there whether connected or not, and how it looks says how the link is. Angle, distance and
+  light all change, so that a glance is enough. **Out of reach**: far off, seen from behind and above,
+  dim and cool, with everything dark. **In reach over Bluetooth**: closer, its front turned
+  part of the way to the viewer, half lit, the lens still closed. **Connecting**: comes closer, lower and
+  round to the front as far as connecting has come. **Connected**: as large as its space allows, a
+  three-quarter view at eye level, fully lit, with the lamp and the rear screen on, and **the lens opens**:
+  nine metal leaves turn out of the way and a glint runs over the glass. They close as soon as the
+  connection goes. **Failed**: shakes its head once.
+- It has the square lens hood on if that is switched on in Settings. The hood is part of the lens: a tap on
+  it opens Remote.
 - It shows only what the app knows, and what it does not know stays neutral. The rear screen has the
   newest photo that is already on the phone, the dials and the ISO window have what Remote saw last, the
   lamp blinks as imported data arrives and is red when the battery is low, and a photo taken presses the
@@ -89,8 +95,9 @@ Navigation uses predictive back everywhere.
 - Its parts are buttons: lens and shutter button open Remote, the rear screen opens the newest photo, and
   the body does what the status row offers. **Nothing on it ever takes a photo.** Each part gives way under
   the finger at once. All of them are actions for TalkBack as well.
-- Turning by itself is slower than other motion, as it is a large thing, and has no bounce. With "remove
-  animations" on it is simply in its new pose. The finger still turns it.
+- Turning by itself is slower than other motion, as it is a large thing, and has no bounce. From one state
+  to another it is slower still, and a tap does not stop it. With "remove animations" on it is simply in
+  its new pose, with the lens open or closed. The finger still turns it.
 - Scrolling the photos up first closes the model's space, 1:1, until only the status row and the tabs are
   left. Let go in between it goes to the closer end, or the one it was thrown to. It comes back once the
   photos are at their top.
