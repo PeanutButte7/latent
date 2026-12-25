@@ -41,6 +41,7 @@ import dev.rangefinder.media.ImportStatus
 import dev.rangefinder.media.fraction
 import dev.rangefinder.media.position
 import dev.rangefinder.media.resultLines
+import dev.rangefinder.ui.common.ConnectIndicator
 
 /** The connection, always, and the imports below it while there is something to say about them. */
 @Composable
@@ -59,7 +60,11 @@ internal fun StatusRows(
             onAction = { status.action?.let(onAction) },
         )
         if (status.busy) {
-            LinearWavyProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+            val modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+            ConnectIndicator(
+                indeterminate = { LinearWavyProgressIndicator(modifier) },
+                determinate = { progress -> LinearWavyProgressIndicator(progress, modifier) },
+            )
         }
         ImportRow(imports)
     }

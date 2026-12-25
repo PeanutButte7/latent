@@ -15,6 +15,7 @@ internal enum class StatusAction(@param:StringRes val label: Int) {
     Disconnect(R.string.library_action_disconnect),
     TurnOnBluetooth(R.string.library_action_bluetooth),
     AllowNearbyDevices(R.string.library_action_permission),
+    TurnOnWifi(R.string.library_action_wifi),
     TurnOnLocation(R.string.library_action_location),
     ReopenGallery(R.string.library_action_retry),
 }
@@ -133,6 +134,7 @@ private fun failed(error: LinkError) = ConnectionStatus(
         LinkError.CameraBusy -> R.string.library_error_busy
         LinkError.WifiJoinDeclined -> R.string.library_error_join_declined
         LinkError.WifiJoinFailed -> R.string.library_error_join_failed
+        LinkError.PhoneWifiOff -> R.string.library_error_wifi_off
         LinkError.CameraRefused -> R.string.library_error_refused
         LinkError.Timeout -> R.string.library_error_timeout
         // Pairing errors cannot come from connecting.
@@ -143,6 +145,7 @@ private fun failed(error: LinkError) = ConnectionStatus(
         LinkError.BluetoothLost, LinkError.WifiJoinFailed -> R.string.library_page_closer
         LinkError.CameraBusy -> R.string.library_page_busy
         LinkError.WifiJoinDeclined -> R.string.library_page_join_declined
+        LinkError.PhoneWifiOff -> R.string.library_page_wifi_off
         LinkError.Timeout -> R.string.library_page_timeout
         LinkError.CameraRefused,
         LinkError.PairingRejected, LinkError.CameraNotInPairingMode, LinkError.Unknown ->
@@ -152,7 +155,8 @@ private fun failed(error: LinkError) = ConnectionStatus(
         LinkError.CameraBusy -> R.string.library_page_busy_hint
         LinkError.WifiJoinDeclined -> R.string.library_page_join_declined_hint
         LinkError.BluetoothLost, LinkError.WifiJoinFailed -> R.string.library_page_closer_hint
+        LinkError.PhoneWifiOff -> R.string.library_page_wifi_off_hint
         else -> R.string.library_page_retry_hint
     },
-    action = StatusAction.Retry,
+    action = if (error == LinkError.PhoneWifiOff) StatusAction.TurnOnWifi else StatusAction.Retry,
 )

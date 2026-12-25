@@ -546,6 +546,8 @@ internal class LinkEngine(
         val started = clock()
         radio.refresh()
         if (radio.status.value != RadioStatus.Ready) throw LinkException(LinkError.BluetoothLost)
+        // Before the camera starts an access point that nobody can join, and stays in Wi-Fi mode.
+        if (!wifi.isOn) throw LinkException(LinkError.PhoneWifiOff)
         val remembered = rememberedAccessPoint(mayAsk)
         if (remembered != null && awaitSearch() == null) {
             recover(link, remembered, mayAsk)?.let { return@coroutineScope it }
@@ -557,15 +559,23 @@ internal class LinkEngine(
         val found = clock()
         failureTimer?.cancel()
         update { it.copy(failure = null, wifi = WifiPhase.Starting(WifiStep.AskingCamera)) }
-        val accessPoint = withTimeoutOrNull(ASK_TIMEOUT) { session.startAccessPoint() }
-            ?: throw LinkException(LinkError.Timeout)
-        remember(accessPoint)
-
-        showStep(WifiStep.JoiningNetwork)
-        val asked = clock()
-        val lease = wifi.join(accessPoint)
-        link.lease = lease
+        var asked: Long
+        var attempt = 1
+        while (true) {
+            val accessPoint = withTimeoutOrNull(ASK_TIMEOUT) { session.startAccessPoint() }
+                ?: throw LinkException(LinkError.Timeout)
+            remember(accessPoint)
+            showStep(WifiStep.JoiningNetwork)
+            asked = clock()
+            if (joinWhileUp(link, session, accessPoint)) break
+            log.log(TAG_WIFI, "The access point went away while joining it")
+            if (attempt++ == ACCESS_POINT_ATTEMPTS) throw LinkException(LinkError.WifiJoinFailed)
+            showStep(WifiStep.AskingCamera)
+        }
+        val lease = checkNotNull(link.lease)
         val joined = clock()
+        // The camera's first answers take a moment, and none of that is joining.
+        showStep(WifiStep.Configuring)
         connectCamera(link, lease).also {
             val now = clock()
             log.log(
@@ -574,6 +584,25 @@ internal class LinkEngine(
                     "joining ${joined - asked}, connecting ${now - joined}",
             )
         }
+    }
+
+    /**
+     * False if the camera stopped its access point meanwhile, which a photo taken over Bluetooth makes
+     * it do. Android would go on looking for it until it gives up.
+     *
+     * UNVERIFIED: seen on an X100V is that a shutter release stops an access point left over from
+     * before, not that it stops one just started. Take a photo from Remote while it says "Joining the
+     * camera's Wi-Fi", and look for "went away while joining".
+     */
+    private suspend fun joinWhileUp(link: WifiLink, session: FujiSession, accessPoint: AccessPoint): Boolean = coroutineScope {
+        val joining = launch { link.lease = wifi.join(accessPoint) }
+        val stopped = launch {
+            session.awaitAccessPointStopped()
+            joining.cancel()
+        }
+        joining.join()
+        stopped.cancel()
+        link.lease != null
     }
 
     private suspend fun connectCamera(link: WifiLink, lease: WifiLease): Camera = coroutineScope {
@@ -865,6 +894,7 @@ internal class LinkEngine(
 
         val SESSION_WAIT = 15.seconds
         val ASK_TIMEOUT = 30.seconds
+        const val ACCESS_POINT_ATTEMPTS = 2
 
         /** For an access point that may not be up. Leaves time to answer Android's dialog. */
         val RECOVERY_JOIN = 30.seconds

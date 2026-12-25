@@ -47,9 +47,12 @@ class FakeCameraTest {
         focusFailureRate = focusFailureRate,
     )
 
-    private suspend fun FakeCameraConnector.open(onStatus: (ConnectStatus) -> Unit = {}) = connect(
+    private suspend fun FakeCameraConnector.open(
+        viaBluetoothHandover: Boolean = true,
+        onStatus: (ConnectStatus) -> Unit = {},
+    ) = connect(
         sockets = { Socket() },
-        params = ConnectParams(clientName = "test", clientGuid = ByteArray(16), viaBluetoothHandover = true),
+        params = ConnectParams(clientName = "test", clientGuid = ByteArray(16), viaBluetoothHandover = viaBluetoothHandover),
         onStatus = onStatus,
     )
 
@@ -78,8 +81,13 @@ class FakeCameraTest {
     @Test
     fun `connect reports every status in order`() = runTest {
         val seen = mutableListOf<ConnectStatus>()
-        val camera = connector().open(seen::add)
+        val camera = connector().open(viaBluetoothHandover = false, seen::add)
         assertEquals(ConnectStatus.entries, seen)
+        seen.clear()
+        val started = currentTime
+        connector().open(onStatus = seen::add)
+        assertEquals(ConnectStatus.entries - ConnectStatus.WaitingForCameraConfirmation, seen)
+        assertEquals("as measured on the X100V", 1_500, currentTime - started)
         assertEquals(CameraMode.Idle, camera.mode.value)
     }
 

@@ -11,6 +11,8 @@ import dev.rangefinder.camera.fake.FakeCameraConnector
 import dev.rangefinder.camera.fuji.FujiCameraConnector
 import dev.rangefinder.diag.DiagnosticsLog
 import dev.rangefinder.link.CameraLink
+import dev.rangefinder.link.ConnectProgress
+import dev.rangefinder.link.PreferencesConnectHistory
 import dev.rangefinder.link.WifiKeeper
 import dev.rangefinder.link.fake.AndroidJpegEncoder
 import dev.rangefinder.link.fake.FakeCameraLink
@@ -65,6 +67,9 @@ class AppGraph(
 
     val link: CameraLink =
         if (demoMode ?: readDemoMode()) createFakeLink() else createRealLink()
+
+    /** How far along connecting is, for whichever screen shows it. */
+    val connectProgress = ConnectProgress(link, PreferencesConnectHistory(appContext), scope, timing = timing)
 
     init {
         scope.launch { settings.geotagging.collect { link.setGeotagging(it) } }

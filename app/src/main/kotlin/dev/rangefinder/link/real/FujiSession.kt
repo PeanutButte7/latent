@@ -49,6 +49,9 @@ internal class FujiSession(
     private val shutterTurn = Mutex()
     private var lastTimeSync: Long? = null
 
+    /** Somebody is waiting for [startAccessPoint]. */
+    private var startingAccessPoint = false
+
     private val listener = scope.launch {
         connection.notifications.collect { onNotification(it) }
     }
@@ -136,7 +139,8 @@ internal class FujiSession(
         }
         // The request may predate the subscription.
         optional(Fuji.geotagRequest) { onGeotagRequest(connection.read(Fuji.geotagRequest)) }
-        connection.hurry(false)
+        // Connecting ahead of use starts right after the handshake, so it may be under way by now.
+        if (!startingAccessPoint) connection.hurry(false)
     }
 
     suspend fun shutter(action: ShutterAction) = shutterTurn.withLock {
@@ -182,6 +186,7 @@ internal class FujiSession(
     /** Makes the camera start its access point and returns how to join it. */
     suspend fun startAccessPoint(): AccessPoint {
         val started = clock()
+        startingAccessPoint = true
         connection.hurry(true)
         try {
             val wasUp = wifiStatus.value.isUp
@@ -212,8 +217,17 @@ internal class FujiSession(
             )
             return accessPoint
         } finally {
+            startingAccessPoint = false
             connection.hurry(false)
         }
+    }
+
+    /**
+     * Suspends until the camera says that the access point it had started is gone again, as after a
+     * [shutter] release: people may well take a photo while they wait for Wi-Fi.
+     */
+    suspend fun awaitAccessPointStopped() {
+        wifiStatus.first { it.isDown }
     }
 
     /**

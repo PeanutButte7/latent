@@ -79,6 +79,9 @@ internal data class AccessPoint(val ssid: String, val password: String?) {
 }
 
 internal interface WifiJoiner {
+    /** Whether the phone's Wi-Fi is on. */
+    val isOn: Boolean
+
     /** Joins the access point; throws [dev.rangefinder.link.LinkException]. Cancelling leaves it. */
     suspend fun join(accessPoint: AccessPoint): WifiLease
 

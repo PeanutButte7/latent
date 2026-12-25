@@ -117,6 +117,9 @@ enum class LinkError {
     CameraBusy,
     WifiJoinDeclined,
     WifiJoinFailed,
+
+    /** The Wi-Fi of the phone, not the camera's. */
+    PhoneWifiOff,
     CameraRefused,
     Timeout,
     Unknown,

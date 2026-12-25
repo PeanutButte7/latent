@@ -58,15 +58,15 @@ class FakeCameraLinkTest {
     }
 
     @Test
-    fun `wifi goes through every step in about three seconds`() = runTest {
+    fun `wifi goes through every step in the time measured on the X100V`() = runTest {
         val link = link(startPaired = true)
         link.state.first { it is LinkState.Bluetooth }
         val states = record(link)
         val started = currentTime
         val camera = link.openWifi()
 
-        assertEquals(3_000, currentTime - started)
-        assertEquals(WifiStep.entries, states.filterIsInstance<LinkState.WifiStarting>().map { it.step })
+        assertEquals(16_000, currentTime - started)
+        assertEquals(WifiStep.entries - WifiStep.WaitingForCameraConfirmation, states.filterIsInstance<LinkState.WifiStarting>().map { it.step })
         assertEquals(LinkState.Wifi(camera), link.state.value)
         assertSame(camera, link.openWifi())
 

@@ -19,6 +19,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.link.LinkPermissions
+import dev.rangefinder.ui.common.rememberWifiSwitch
 
 /** Carries out what the status row offers, asking for the permissions it takes. */
 @SuppressLint("MissingPermission") // Turning Bluetooth on is only offered once its permission is granted.
@@ -38,21 +39,23 @@ internal fun rememberStatusActions(model: HomeViewModel): (StatusAction) -> Unit
     val bluetoothPermission = rememberLauncherForActivityResult(RequestMultiplePermissions()) { granted ->
         activity?.openSettingsIfDeniedForGood(granted)
     }
+    val connect = {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || context.holds(LinkPermissions.nearbyWifi)) {
+            model.connect()
+        } else {
+            wifiPermission.launch(arrayOf(LinkPermissions.nearbyWifi))
+        }
+    }
+    val turnOnWifi = rememberWifiSwitch(connect)
     return { action ->
         when (action) {
-            StatusAction.Connect, StatusAction.Retry ->
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                    context.holds(LinkPermissions.nearbyWifi)
-                ) {
-                    model.connect()
-                } else {
-                    wifiPermission.launch(arrayOf(LinkPermissions.nearbyWifi))
-                }
+            StatusAction.Connect, StatusAction.Retry -> connect()
             StatusAction.CancelConnecting -> model.cancelConnecting()
             StatusAction.Disconnect -> model.disconnect()
             StatusAction.AllowNearbyDevices -> bluetoothPermission.launch(LinkPermissions.bluetooth.toTypedArray())
             StatusAction.TurnOnBluetooth ->
                 context.open(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), Settings.ACTION_BLUETOOTH_SETTINGS)
+            StatusAction.TurnOnWifi -> turnOnWifi()
             StatusAction.TurnOnLocation ->
                 context.open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS), Settings.ACTION_SETTINGS)
             StatusAction.ReopenGallery -> camera.retry()

@@ -164,7 +164,8 @@ private val LinkError.explanation: Int
         LinkError.BluetoothLost -> R.string.setup_error_bluetooth_lost
         LinkError.CameraBusy -> R.string.setup_error_busy
         LinkError.WifiJoinDeclined -> R.string.setup_error_wifi_declined
-        LinkError.WifiJoinFailed -> R.string.setup_error_wifi_failed
+        // Pairing does not use Wi-Fi.
+        LinkError.WifiJoinFailed, LinkError.PhoneWifiOff -> R.string.setup_error_wifi_failed
         LinkError.CameraRefused -> R.string.setup_error_refused
         LinkError.Timeout -> R.string.setup_error_timeout
         LinkError.Unknown -> R.string.setup_error_unknown

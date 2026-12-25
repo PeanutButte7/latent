@@ -71,10 +71,10 @@ class WifiKeeperTest {
     @Test
     fun `opening the app connects wifi once the camera is in range`() = runTest {
         val s = Setup(this)
-        advanceTimeBy(10_000)
+        advanceTimeBy(20_000)
         assertEquals("not while out of sight", 0, s.link.attempts)
         s.visible.value = true
-        advanceTimeBy(10_000)
+        advanceTimeBy(20_000)
         assertTrue(s.up)
         assertEquals(1, s.link.attempts)
     }
@@ -83,7 +83,7 @@ class WifiKeeperTest {
     fun `with the setting off, or without permission, wifi is left alone`() = runTest {
         for (s in listOf(Setup(this, enabled = false), Setup(this, permitted = false))) {
             s.visible.value = true
-            advanceTimeBy(10_000)
+            advanceTimeBy(20_000)
             assertEquals(0, s.link.attempts)
         }
     }
@@ -113,7 +113,7 @@ class WifiKeeperTest {
 
         val closed = Setup(this)
         closed.visible.value = true
-        advanceTimeBy(10_000)
+        advanceTimeBy(20_000)
         closed.link.closeWifi()
         advanceTimeBy(60_000)
         assertFalse(closed.up)
@@ -124,7 +124,7 @@ class WifiKeeperTest {
     fun `a short trip to another app keeps the link, a long one lets go`() = runTest {
         val s = Setup(this)
         s.visible.value = true
-        advanceTimeBy(10_000)
+        advanceTimeBy(20_000)
         s.visible.value = false
         advanceTimeBy(50_000)
         assertTrue("an alarm covers for a frozen process", s.alarm.after!! > WifiKeeper.BACKGROUND_STAY)
@@ -142,7 +142,7 @@ class WifiKeeperTest {
     fun `an import is finished before wifi is let go`() = runTest {
         val s = Setup(this)
         s.visible.value = true
-        advanceTimeBy(10_000)
+        advanceTimeBy(20_000)
         s.busy.value = true
         s.visible.value = false
         advanceTimeBy(300_000)
@@ -157,7 +157,7 @@ class WifiKeeperTest {
     fun `the alarm does nothing once the app is back`() = runTest {
         val s = Setup(this)
         s.visible.value = true
-        advanceTimeBy(10_000)
+        advanceTimeBy(20_000)
         s.keeper.release()
         assertTrue(s.up)
         s.visible.value = false
@@ -182,7 +182,7 @@ class WifiKeeperTest {
     fun `closing the app lets go of wifi at once, but not of an import`() = runTest {
         val s = Setup(this)
         s.visible.value = true
-        advanceTimeBy(10_000)
+        advanceTimeBy(20_000)
         s.busy.value = true
         s.keeper.appClosed()
         assertTrue(s.up)
