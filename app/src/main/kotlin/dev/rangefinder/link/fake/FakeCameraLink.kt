@@ -45,6 +45,8 @@ class FakeCameraLink(
     private val connector: CameraConnector,
     private val scope: CoroutineScope,
     startPaired: Boolean,
+    /** Once paired, the camera is switched off and never found. */
+    private val isAway: Boolean = false,
 ) : CameraLink {
     private val _paired = MutableStateFlow(if (startPaired) X100V else null)
     override val paired: StateFlow<PairedCamera?> = _paired.asStateFlow()
@@ -161,6 +163,7 @@ class FakeCameraLink(
     private fun startSearching() {
         search?.cancel()
         _state.value = LinkState.Searching
+        if (isAway) return
         search = scope.launch {
             delay(1200.milliseconds)
             _state.value = BLUETOOTH

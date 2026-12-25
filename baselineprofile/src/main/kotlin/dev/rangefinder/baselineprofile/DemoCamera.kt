@@ -100,7 +100,8 @@ internal fun MacrobenchmarkScope.cycleColumns() {
 internal fun MacrobenchmarkScope.openAndCloseViewer() {
     // A tap on a grid that still moves only stops it.
     Thread.sleep(1_500)
-    val middle = device.displayHeight / 2
+    // Below the middle: the camera and the tabs have the top half.
+    val middle = device.displayHeight * 7 / 10
     device.click(device.displayWidth / 2, middle)
     await(By.text("Info"))
     repeat(2) {

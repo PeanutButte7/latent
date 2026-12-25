@@ -1,0 +1,155 @@
+package dev.rangefinder.ui.home.hero
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import dev.rangefinder.camera.RemoteSetting
+import dev.rangefinder.camera.SettingId
+import dev.rangefinder.camera.SettingOption
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+class HeroTest {
+    /** Roughly what camera.glb holds, in metres. */
+    private val model = HeroModel(
+        Bounds(Vec3(0f, 0.036f, 0.007f), Vec3(0.068f, 0.036f, 0.027f)),
+        mapOf(
+            HeroPart.Lens to Bounds(Vec3(0.004f, 0.033f, 0.025f), Vec3(0.029f, 0.029f, 0.009f)),
+            HeroPart.ShutterButton to Bounds(Vec3(-0.0365f, 0.067f, 0.0055f), Vec3(0.005f, 0.002f, 0.005f)),
+            HeroPart.RearScreen to Bounds(Vec3(0.017f, 0.028f, -0.018f), Vec3(0.034f, 0.022f, 0.001f)),
+        ),
+    )
+    private val body = Bounds(Vec3(0f, 0.036f, -0.003f), Vec3(0.068f, 0.036f, 0.017f))
+    private val region = Rect(0f, 360f, 1440f, 1180f)
+    private val framing = HeroFraming(1440f, 1400f, region, model)
+    private val rest = HeroPose(HeroStage.Connected.yaw, REST_PITCH)
+    private val reach = 84f
+
+    private fun screen(part: HeroPart, pose: HeroPose): Offset =
+        framing.project(turned((model.parts.getValue(part).center - model.bounds.center) * model.scale, pose.yaw), pose)
+
+    private fun at(position: Offset, pose: HeroPose) = partAt(position, model, framing, pose, reach)
+
+    @Test
+    fun `the model fills its region, and hardly leaves it whichever way it is turned`() {
+        val rests = HeroStage.entries.map { it.yaw.toInt() }
+        for (yaw in rests + (0..360 step 15)) {
+            // A corner that sweeps past the line of text below is fine, one that stays there is not.
+            val room = if (yaw in rests) 30f else 60f
+            val pose = HeroPose(yaw.toFloat(), REST_PITCH)
+            // The body and the lens, not the box around both, whose front corners are empty.
+            for (part in listOf(body, model.parts.getValue(HeroPart.Lens))) {
+                for (x in listOf(-1, 1)) for (y in listOf(-1, 1)) for (z in listOf(-1, 1)) {
+                    val corner = part.center + Vec3(part.half.x * x, part.half.y * y, part.half.z * z)
+                    val point = framing.project(turned((corner - model.bounds.center) * model.scale, pose.yaw), pose)
+                    assertTrue("$point at $yaw", point.x in region.left - room..region.right + room)
+                    assertTrue("$point at $yaw", point.y in region.top - room..region.bottom + room)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `the projection of the renderer agrees with the one for the finger`() {
+        val near = 0.5
+        val (left, right, bottom, top) = framing.frustum(1.3f, near).toList()
+        val pose = HeroPose(0f, 0f, 1.3f)
+        val point = Vec3(0.3f, -0.2f, 0.4f)
+        val depth = HeroFraming.DISTANCE - point.z
+        val x = (point.x * near / depth - left) / (right - left) * framing.width
+        val y = (top - point.y * near / depth) / (top - bottom) * framing.height
+        val expected = framing.project(point, pose)
+        assertEquals(expected.x, x.toFloat(), 0.1f)
+        assertEquals(expected.y, y.toFloat(), 0.1f)
+    }
+
+    @Test
+    fun `a finger finds the lens, the shutter button and the body from the front`() {
+        assertEquals(HeroPart.Lens, at(screen(HeroPart.Lens, rest), rest))
+        val button = screen(HeroPart.ShutterButton, rest)
+        assertEquals(HeroPart.ShutterButton, at(button, rest))
+        assertEquals("48 dp across", HeroPart.ShutterButton, at(button + Offset(-60f, 40f), rest))
+        assertEquals(HeroPart.Body, at(region.center + Offset(360f, 60f), rest))
+        assertNull(at(Offset(5f, 370f), rest))
+    }
+
+    @Test
+    fun `the lens cannot be touched from behind, nor the screen from the front`() {
+        val behind = HeroPose(180f, REST_PITCH)
+        assertEquals(HeroPart.RearScreen, at(screen(HeroPart.RearScreen, behind), behind))
+        assertTrue(at(screen(HeroPart.RearScreen, rest), rest) != HeroPart.RearScreen)
+        assertTrue(at(screen(HeroPart.Lens, behind), behind) != HeroPart.Lens)
+    }
+
+    @Test
+    fun `the surface under the finger moves as far as the finger`() {
+        val front = Vec3(0f, 0f, 0.45f)
+        val start = framing.project(front, HeroPose(0f, 0f))
+        val end = framing.project(turned(front, framing.degreesPerPixel(1f) * 50), HeroPose(0f, 0f))
+        assertEquals(50f, end.x - start.x, 6f)
+    }
+
+    @Test
+    fun `it turns the short way round`() {
+        assertEquals(696f, nearestTurn(700f, -24f), 0f)
+        assertEquals(-24f, nearestTurn(100f, -24f), 0f)
+        assertTrue(abs(nearestTurn(1234f, -60f) - 1234f) <= 180)
+    }
+
+    @Test
+    fun `light grows with the connection`() {
+        val levels = listOf(0f, 0.25f, 0.5f, 0.8f, 1f).map { HeroLight.at(it) }
+        assertEquals(levels, levels.sortedBy { it.studio })
+        assertEquals(HeroLight.at(1f), HeroLight.at(1.2f))
+        assertEquals(HeroLight.at(0f), HeroLight.at(-0.1f))
+    }
+
+    @Test
+    fun `dials point to the closest mark`() {
+        assertEquals(0, shutterMark(null))
+        assertEquals(0, shutterMark("something else"))
+        assertEquals(1, shutterMark("1/4000"))
+        assertEquals(5, shutterMark("1/250"))
+        assertEquals(5, shutterMark("1/320"))
+        assertEquals("not 180x, which is no speed of its own", 7, shutterMark("1/125"))
+        assertEquals(14, shutterMark("1 s"))
+        assertEquals(15, shutterMark("4 s"))
+        assertEquals(16, shutterMark("Bulb"))
+        assertEquals(0, exposureMark(null))
+        assertEquals(1, exposureMark("+0.3"))
+        assertEquals(19, exposureMark("-0.3"))
+        assertEquals(11, exposureMark("-3.0"))
+        assertEquals("beyond the dial", 10, exposureMark("+4.7"))
+    }
+
+    @Test
+    fun `dials stay neutral until Remote has seen the camera`() {
+        assertEquals(HeroDials(), heroDials(emptyMap()))
+        val iso = RemoteSetting(SettingId.Iso, SettingOption(1, "Auto (max 6400)"), emptyList())
+        assertEquals("A", heroDials(mapOf(SettingId.Iso to iso)).iso)
+    }
+
+    @Test
+    fun `lamp tells the state`() {
+        assertEquals(HeroLamp.Off, heroLamp(HeroStage.Away, 5, transferring = false, blink = true))
+        assertEquals(HeroLamp.Off, heroLamp(HeroStage.Nearby, 78, transferring = false, blink = true))
+        assertEquals(HeroLamp.LowBattery, heroLamp(HeroStage.Nearby, 12, transferring = false, blink = true))
+        assertEquals(HeroLamp.Ready, heroLamp(HeroStage.Connected, null, transferring = false, blink = false))
+        assertEquals(HeroLamp.Busy, heroLamp(HeroStage.Connected, 78, transferring = true, blink = true))
+        assertEquals(HeroLamp.Off, heroLamp(HeroStage.Connected, 78, transferring = true, blink = false))
+    }
+
+    @Test
+    fun `only photos taken during one connection are new`() {
+        val watch = NewPhotoWatch()
+        val first = Any()
+        assertFalse(watch.onList(first, 10))
+        assertFalse(watch.onList(first, 10))
+        assertTrue(watch.onList(first, 11))
+        assertFalse("the newest was deleted", watch.onList(first, 9))
+        assertFalse("another connection", watch.onList(Any(), 20))
+    }
+}

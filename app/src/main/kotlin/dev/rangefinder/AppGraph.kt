@@ -58,6 +58,9 @@ class AppGraph(
 
     val settings = AppSettings(appContext)
 
+    /** Without the 3D model on Home, to measure what it costs. */
+    val showsHero = !switches.isOn("no-hero")
+
     /** Link and protocol trace for troubleshooting; shared from Settings. */
     val diagnostics = DiagnosticsLog()
 
@@ -133,6 +136,8 @@ class AppGraph(
         scope = scope,
         // To measure a start with a library that was there before.
         startPaired = switches.isOn("demo-paired"),
+        // To look at Home without a connection.
+        isAway = switches.isOn("demo-away"),
     )
 
     /**

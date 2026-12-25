@@ -15,7 +15,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -133,21 +132,6 @@ private fun StatusRow(
     }
 }
 
-/** Fills the page when there are no photos to show from the camera. */
-@Composable
-internal fun ConnectionPage(status: ConnectionStatus, bottomPadding: Dp, onAction: (StatusAction) -> Unit) {
-    MessagePage(
-        icon = if (status.connected) R.drawable.ic_library_photos else R.drawable.ic_library_disconnected,
-        busy = status.busy,
-        title = stringResource(status.title),
-        hint = status.hint?.let { stringResource(it) },
-        bottomPadding = bottomPadding,
-        action = status.pageAction?.let { stringResource(it.label) },
-        onAction = { status.pageAction?.let(onAction) },
-    )
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun MessagePage(
     icon: Int,
@@ -156,7 +140,6 @@ internal fun MessagePage(
     bottomPadding: Dp,
     action: String? = null,
     onAction: () -> Unit = {},
-    busy: Boolean = false,
 ) {
     Column(
         Modifier
@@ -166,16 +149,12 @@ internal fun MessagePage(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (busy) {
-            LoadingIndicator(Modifier.size(48.dp))
-        } else {
-            Icon(
-                painterResource(icon),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(48.dp),
-            )
-        }
+        Icon(
+            painterResource(icon),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(48.dp),
+        )
         Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         if (hint != null) {
             Text(

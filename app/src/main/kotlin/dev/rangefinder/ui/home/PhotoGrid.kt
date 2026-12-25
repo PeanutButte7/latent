@@ -61,6 +61,8 @@ internal fun <T : Any> PhotoGrid(
     columns: GridColumnsState,
     selection: GridSelection,
     bottomPadding: Dp,
+    /** How much of the grid's lower end is off screen at the moment, in pixels. */
+    hiddenBelow: () -> Int,
     onOpen: (T) -> Unit,
     modifier: Modifier = Modifier,
     cell: @Composable BoxScope.(item: T, square: Boolean) -> Unit,
@@ -78,7 +80,7 @@ internal fun <T : Any> PhotoGrid(
         combine(busy, layoutChanges) { isBusy, _ -> isBusy }.collect(grid::correct)
     }
     LaunchedEffect(items) { selection.retain(items.map(id)) }
-    AutoScrollWhileDragging(grid, selection, finger)
+    AutoScrollWhileDragging(grid, selection, finger, hiddenBelow)
 
     Box(
         modifier
@@ -235,7 +237,7 @@ private fun SelectableCell(
 
 /** Scrolls while the selecting finger is near the top or bottom edge, faster the closer it is. */
 @Composable
-private fun AutoScrollWhileDragging(grid: MasonryState, selection: GridSelection, finger: FingerPosition) {
+private fun AutoScrollWhileDragging(grid: MasonryState, selection: GridSelection, finger: FingerPosition, hiddenBelow: () -> Int) {
     val edge = with(LocalDensity.current) { 72.dp.toPx() }
     LaunchedEffect(selection.isDragging, edge) {
         if (!selection.isDragging) return@LaunchedEffect
@@ -248,7 +250,7 @@ private fun AutoScrollWhileDragging(grid: MasonryState, selection: GridSelection
             last = now
             val position = finger.position
             if (position == Offset.Unspecified) continue
-            val height = grid.viewportHeight
+            val height = grid.viewportHeight - hiddenBelow()
             val push = when {
                 position.y < edge -> (position.y - edge) / edge
                 position.y > height - edge -> (position.y - (height - edge)) / edge
