@@ -5,6 +5,8 @@ import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Process
+import android.os.SystemClock
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.rangefinder.camera.CameraConnector
 import dev.rangefinder.camera.fake.FakeCameraConnector
@@ -23,16 +25,13 @@ import dev.rangefinder.link.real.RealCameraLink
 import dev.rangefinder.media.ImportPhase
 import dev.rangefinder.media.MediaGraph
 import dev.rangefinder.settings.AppSettings
-import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -52,6 +51,7 @@ class AppGraph(
     demoMode: Boolean? = null,
 ) {
     private val appContext: Context = context.applicationContext
+    private val switches = DevSwitches(appContext.filesDir)
 
     /** Lives as long as the process. For work that must outlast a screen, such as imports. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -62,6 +62,15 @@ class AppGraph(
     val diagnostics = DiagnosticsLog()
 
     private val timing: (String) -> Unit = { diagnostics.log("timing", it) }
+
+    /** Of a start, what [logStart] has reported. */
+    private val startLogged = HashSet<String>()
+
+    /** Says once per process how long after its start [what] was there. Call from the main thread. */
+    fun logStart(what: String) {
+        if (!startLogged.add(what)) return
+        timing("start: $what ${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms after the process began")
+    }
 
     private val realConnector: CameraConnector =
         realConnector ?: FujiCameraConnector(log = { diagnostics.log("ptp", it) }, timing = timing)
@@ -78,12 +87,9 @@ class AppGraph(
         scope.launch { settings.geotagging.collect { link.setGeotagging(it) } }
     }
 
-    /** Blocks briefly: the start screen depends on which link there is. */
     private fun readDemoMode(): Boolean {
-        // Debug builds only: `adb shell run-as dev.rangefinder touch files/demo` forces the demo
-        // camera, so the app can be driven on an emulator that has no Bluetooth.
-        if (BuildConfig.DEBUG && File(appContext.filesDir, "demo").exists()) return true
-        return runBlocking { settings.demoMode.first() }
+        if (switches.isOn("demo")) return true
+        return settings.demoMode.value
     }
 
     /** Photos on the camera and on the phone, and importing from one to the other. */
@@ -95,7 +101,7 @@ class AppGraph(
         enabled = settings.autoConnectWifi,
         busy = media.imports.phase.map { it == ImportPhase.Running }.stateIn(scope, SharingStarted.Eagerly, false),
         permitted = ::mayJoinWifi,
-        alarm = AndroidReleaseAlarm(appContext),
+        alarm = AndroidReleaseAlarm(appContext, scope),
         scope = scope,
         log = { diagnostics.log("wifi", it) },
     )
@@ -111,29 +117,30 @@ class AppGraph(
     private fun createFakeLink(): CameraLink = FakeCameraLink(
         connector = FakeCameraConnector(
             AndroidJpegEncoder,
+            // As many photos as the real card held when it was measured.
+            itemCount = if (switches.isOn("demo-full")) 1631 else 240,
             turnEvery = 20.seconds,
-            // Like files/demo: with files/demo-photos-tell only its photos show how the camera is held.
-            reportsTurns = !(BuildConfig.DEBUG && File(appContext.filesDir, "demo-photos-tell").exists()),
-            // Likewise files/demo-fast, to measure the viewfinder at a high frame rate.
-            liveView = (if (BuildConfig.DEBUG && File(appContext.filesDir, "demo-fast").exists()) FakeLiveView.Fast else FakeLiveView())
+            // With the switch on, only its photos show how the camera is held.
+            reportsTurns = !switches.isOn("demo-photos-tell"),
+            // To measure the viewfinder at a high frame rate.
+            liveView = (if (switches.isOn("demo-fast")) FakeLiveView.Fast else FakeLiveView())
                 // About what an X100V needs until it offers the preview.
                 .copy(pauseAfterPhoto = 850.milliseconds),
-            // Like files/demo, too: with files/demo-info-tells each file's info says which way up it belongs.
-            infoTellsOrientation = BuildConfig.DEBUG && File(appContext.filesDir, "demo-info-tells").exists(),
+            // Each file's info says which way up it belongs.
+            infoTellsOrientation = switches.isOn("demo-info-tells"),
             originals = demoOriginals(),
         ),
         scope = scope,
-        startPaired = false,
+        // To measure a start with a library that was there before.
+        startPaired = switches.isOn("demo-paired"),
     )
 
     /**
-     * For measuring imports: `files/demo-originals` holds bytes per second and the size of a photo,
-     * such as "2000000 20000000". 0 bytes per second is as fast as the phone takes them.
+     * For measuring imports: `demo-originals` holds bytes per second and the size of a photo, such as
+     * "2000000 20000000". 0 bytes per second is as fast as the phone takes them.
      */
     private fun demoOriginals(): FakeOriginals {
-        val file = File(appContext.filesDir, "demo-originals")
-        if (!BuildConfig.DEBUG || !file.exists()) return FakeOriginals()
-        val (rate, size) = file.readText().trim().split(' ')
+        val (rate, size) = switches.text("demo-originals")?.split(' ') ?: return FakeOriginals()
         return FakeOriginals(rate.toInt().takeIf { it > 0 }, size.toLong())
     }
 

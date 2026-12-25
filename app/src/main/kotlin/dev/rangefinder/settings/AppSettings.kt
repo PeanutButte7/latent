@@ -10,9 +10,14 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.rangefinder.camera.CameraOrientation
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 private val Context.dataStore by preferencesDataStore(
     name = "settings",
@@ -74,9 +79,17 @@ class AppSettings(context: Context) {
     val remoteSettings: Flow<String> = read(REMOTE_SETTINGS, "")
     suspend fun setRemoteSettings(settings: String) = write(REMOTE_SETTINGS, settings)
 
-    /** Read once, when the process starts. */
-    val demoMode: Flow<Boolean> = read(DEMO_MODE, false)
-    suspend fun setDemoMode(enabled: Boolean) = write(DEMO_MODE, enabled)
+    /**
+     * Read once, when the process starts. A file of its own, which is there or not: the first frame
+     * depends on it, and opening the other preferences takes longer than a frame.
+     */
+    val demoMode: StateFlow<Boolean> get() = _demoMode
+    private val demoFile = File(context.filesDir, "demo-mode")
+    private val _demoMode = MutableStateFlow(demoFile.exists())
+    suspend fun setDemoMode(enabled: Boolean) = withContext(Dispatchers.IO) {
+        if (enabled) demoFile.createNewFile() else demoFile.delete()
+        _demoMode.value = demoFile.exists()
+    }
 
     private fun <T> read(key: Preferences.Key<T>, default: T): Flow<T> =
         store.data.map { it[key] ?: default }.distinctUntilChanged()
@@ -95,6 +108,5 @@ class AppSettings(context: Context) {
         val LIVE_VIEW_TURN = stringPreferencesKey("live_view_turn")
         val CAMERA_HELD = stringPreferencesKey("camera_held")
         val REMOTE_SETTINGS = stringPreferencesKey("remote_settings")
-        val DEMO_MODE = booleanPreferencesKey("demo_mode")
     }
 }

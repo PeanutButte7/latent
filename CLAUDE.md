@@ -6,13 +6,32 @@ Personal Android companion app for the Fujifilm X100V. One user, never published
 
 ## Build
 
-Needs JDK 17 and `ANDROID_HOME=/opt/homebrew/share/android-commandlinetools`
-(or `sdk.dir` in `local.properties`) with `platforms;android-37.1` and `build-tools;36.0.0`.
+Needs JDK 17 and the Android SDK, from `ANDROID_HOME` or `sdk.dir` in `local.properties`, with `platforms;android-37.1` and `build-tools;36.0.0`.
 
 - App: `./gradlew :app:assembleDebug`
 - Protocol tests: `./gradlew :protocol:test`
 - App unit tests: `./gradlew :app:testDebugUnitTest`
 - Lint: `./gradlew :app:lintDebug`
+- For the phone: `./gradlew :app:assembleRelease`. Minified, compiled ahead of time by its baseline
+  profile, and signed with the debug key, so it installs over a debug build and keeps its data. The
+  diagnostics log is there, in Settings, but not mirrored to logcat.
+- To measure: `./gradlew :app:assembleBenchmarkRelease`. The release build, plus the dev switches
+  and the logcat mirror.
+
+A debug build takes about twice as long to start as a release build: never judge speed by it.
+R8 breaks things only at run time, so run `EveryScreen` after changing dependencies or keep rules.
+
+These need one emulator, chosen with `ANDROID_SERIAL` if more devices are connected. They delete the
+app's data.
+
+- Every screen of the minified build: `./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest
+  -Pandroid.testInstrumentationRunnerArguments.class=dev.rangefinder.baselineprofile.EveryScreen`
+- Cold start, with and without the profile: the same with `StartBenchmark`, or
+  `tools/cold-start.sh` for any APK, debug builds included.
+- Record the baseline profile again, after larger changes to a screen:
+  `./gradlew :app:generateReleaseBaselineProfile`. Commit what it writes to `app/src/release/generated`.
+
+Dev switches, such as the demo camera: see `DevSwitches.kt`.
 
 `compileSdk` is 37.1 because current AndroidX requires it; `targetSdk` stays 36.
 
@@ -30,6 +49,7 @@ Needs JDK 17 and `ANDROID_HOME=/opt/homebrew/share/android-commandlinetools`
   - `settings/AppSettings.kt`: DataStore preferences.
   - `ui/nav`: routes and nav graph. `ui/<screen>`: one package per screen.
   - `ui/common`: helpers shared by more than one screen. `ui/theme`: the theme.
+- `:baselineprofile`: drives the installed app on an emulator to record the profile and to benchmark.
 
 ## Conventions
 
