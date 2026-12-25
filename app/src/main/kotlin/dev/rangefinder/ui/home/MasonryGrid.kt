@@ -40,7 +40,7 @@ internal class MasonryState(restored: MasonryAnchor? = null) : ScrollableState {
     /** Stands for all of [layout] in the snapshot system. */
     private var version by mutableIntStateOf(0)
 
-    /** Counts new layouts, for observers outside of it: the layout itself must not depend on this. */
+    /** Counts new layouts and viewports, for observers outside of it: the layout itself must not depend on this. */
     private var layouts by mutableIntStateOf(0)
     private var focus = Offset.Zero
     private var remainder = 0f
@@ -126,9 +126,10 @@ internal class MasonryState(restored: MasonryAnchor? = null) : ScrollableState {
     ): MasonryScroll {
         version // Measures again after every change.
         val before = layout.plan
+        val heightBefore = layout.viewportHeight
         layout.prepare(content, columns, width, height, gap, bottomPadding, focus.x, focus.y)
         focus = Offset.Zero
-        if (layout.plan !== before) Snapshot.withoutReadObservation { layouts++ }
+        if (layout.plan !== before || height != heightBefore) Snapshot.withoutReadObservation { layouts++ }
         return layout
     }
 
