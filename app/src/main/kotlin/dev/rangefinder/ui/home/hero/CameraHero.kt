@@ -5,9 +5,11 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.view.TextureView
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -26,7 +28,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -49,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -81,7 +87,13 @@ internal class HeroMemory : ViewModel() {
 
     /** As the camera last said over Bluetooth. Over Wi-Fi it does not say, but it is still the same battery. */
     var battery by mutableStateOf<Int?>(null)
+
+    /** The model as it last looked, to stand in for it until it is drawn again. */
+    var picture: HeroSnapshot? = null
 }
+
+/** A picture of the model, and what it only fits. */
+internal class HeroSnapshot(val bitmap: ImageBitmap, val size: IntSize, val stage: HeroStage, val dark: Boolean)
 
 @Composable
 internal fun rememberHeroMemory(graph: AppGraph): HeroMemory {
@@ -160,6 +172,19 @@ internal fun CameraHero(
     }
     val appearance = remember { Animatable(0f) }
     var isShown by remember { mutableStateOf(false) }
+
+    // The engine needs up to a second for its first frame, every time Home comes back. Until then the
+    // model is seen as it was left.
+    val dark = isSystemInDarkTheme()
+    val standIn = remember(size, dark) {
+        memory.picture?.takeIf { it.size == size && it.dark == dark && it.stage == stage }?.bitmap
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        val view = surface
+        if (view != null && isShown && size.width > 0 && size.height > 0) {
+            view.getBitmap(size.width, size.height)?.let { memory.picture = HeroSnapshot(it.asImageBitmap(), size, stage, dark) }
+        }
+    }
     if (isShown) LaunchedEffect(appearance) { appearance.animateTo(1f, specs.light) }
 
     val imports by graph.media.imports.phase.collectAsStateWithLifecycle()
@@ -225,7 +250,7 @@ internal fun CameraHero(
                 scaleX = 1 - 0.35f * gone
                 scaleY = scaleX
                 transformOrigin = TransformOrigin(0.5f, top / this.size.height.coerceAtLeast(1f))
-                alpha = appearance.value * (1 - gone * 1.15f).coerceAtLeast(0f)
+                alpha = (if (standIn != null) 1f else appearance.value) * (1 - gone * 1.15f).coerceAtLeast(0f)
             }
             .semantics(mergeDescendants = true) {
                 contentDescription = description
@@ -240,7 +265,11 @@ internal fun CameraHero(
                 )
             },
     ) {
-        if (mayStart || renderer != null) {
+        if (standIn != null && !isShown) {
+            val warmth = HeroLight.at(motion.light).warmth
+            Image(standIn, null, Modifier.fillMaxSize(), colorFilter = ColorFilter.colorMatrix(warmthMatrix(warmth)))
+        }
+        if (mayStart || standIn != null || renderer != null) {
             val assets = LocalContext.current.assets
             AndroidView(
                 factory = { context ->
@@ -272,7 +301,8 @@ internal fun CameraHero(
 private fun DrawWhileVisible(renderer: HeroRenderer, motion: HeroMotion, collapse: HeroCollapse) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(renderer, motion, lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        // Not only when resumed: Home is not, while it slides back in.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             snapshotFlow { if (collapse.range > 0 && collapse.isGone) null else motion.frame }.filterNotNull().collect(renderer::submit)
         }
     }
@@ -280,7 +310,7 @@ private fun DrawWhileVisible(renderer: HeroRenderer, motion: HeroMotion, collaps
 
 /** Colours the finished picture: see [HeroLight.warmth]. */
 private fun TextureView.tint(warmth: Float) {
-    val matrix = ColorMatrix().apply { setScale(warmth, (1 + 2 * warmth) / 3, 1f, 1f) }
+    val matrix = ColorMatrix(warmthMatrix(warmth).values)
     setLayerPaint(Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) })
 }
 
@@ -460,3 +490,7 @@ private suspend fun AwaitPointerEventScope.touch(
 private val PROGRESS_TICK = 200.milliseconds
 private val LONGEST_WAIT = 1200.milliseconds
 private val BLINK = 400.milliseconds
+
+private fun warmthMatrix(warmth: Float) = androidx.compose.ui.graphics.ColorMatrix().apply {
+    setToScale(warmth, (1 + 2 * warmth) / 3, 1f, 1f)
+}

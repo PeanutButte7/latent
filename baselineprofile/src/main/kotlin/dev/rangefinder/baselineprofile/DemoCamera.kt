@@ -73,7 +73,11 @@ internal fun MacrobenchmarkScope.awaitPairing() {
 /** From the first page to the library. */
 internal fun MacrobenchmarkScope.pairDemoCamera() {
     for (step in listOf("Get started", "Find camera", "X100V", "Open library")) {
-        await(By.text(step)).click()
+        // A page that still slides in takes no tap, so until the tap has done something.
+        for (attempt in 1..3) {
+            await(By.text(step)).click()
+            if (device.wait(Until.gone(By.text(step)), 2_000)) break
+        }
         settle()
     }
     await(By.desc("Open remote"))
