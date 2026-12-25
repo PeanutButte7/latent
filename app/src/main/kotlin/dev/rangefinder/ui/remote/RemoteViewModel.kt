@@ -27,6 +27,7 @@ internal class RemoteViewModel(private val graph: AppGraph) : ViewModel() {
     )
 
     val gridOverlay = graph.settings.gridOverlay.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val fill = graph.settings.liveViewFill.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val volumeKeyShutter = graph.settings.volumeKeyShutter.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     @OptIn(FlowPreview::class)
@@ -49,6 +50,10 @@ internal class RemoteViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun setGridOverlay(shown: Boolean) {
         graph.scope.launch { graph.settings.setGridOverlay(shown) }
+    }
+
+    fun setFill(fill: Boolean) {
+        graph.scope.launch { graph.settings.setLiveViewFill(fill) }
     }
 
     override fun onCleared() = controller.onStop()

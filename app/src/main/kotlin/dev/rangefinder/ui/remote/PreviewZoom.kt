@@ -19,7 +19,6 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.toSize
 import kotlinx.coroutines.CoroutineScope
@@ -46,16 +45,19 @@ internal class PreviewZoom(private val scope: CoroutineScope) {
     val isMoving: Boolean get() = job?.isActive == true
 
     private var job: Job? = null
-    private var frame = Size.Zero
+    private var window = Size.Zero
+    private var picture = Size.Zero
 
     // Finger positions without the rubber band.
     private var rawScale = 1f
     private var rawX = 0f
     private var rawY = 0f
 
-    fun grab(size: IntSize) {
+    /** [window] is what the picture is seen through; [picture] its size at 1x, more than that where it is cropped. */
+    fun grab(window: Size, picture: Size) {
         job?.cancel()
-        frame = size.toSize()
+        this.window = window
+        this.picture = picture
         rawScale = unRubberBand(scale, 1f, ZoomMath.MAX_SCALE)
         rawX = unRubberBand(offsetX, -maxX(), maxX())
         rawY = unRubberBand(offsetY, -maxY(), maxY())
@@ -112,8 +114,8 @@ internal class PreviewZoom(private val scope: CoroutineScope) {
         fun at(value: Float) {
             // At 1x the offset must be zero; in between it shrinks along with the extra scale.
             val part = if (abs(fromScale - 1f) < 1e-3f) 0f else ((value - 1f) / (fromScale - 1f)).coerceIn(0f, 1f)
-            val maxX = ZoomMath.maxOffset(value, frame.width)
-            val maxY = ZoomMath.maxOffset(value, frame.height)
+            val maxX = maxX(value)
+            val maxY = maxY(value)
             if (target == 1f) show(value, fromX * part, fromY * part)
             else show(value, (fromX * part).coerceIn(-maxX, maxX), (fromY * part).coerceIn(-maxY, maxY))
         }
@@ -153,8 +155,8 @@ internal class PreviewZoom(private val scope: CoroutineScope) {
         offsetY = rubberBand(rawY, -maxY(), maxY())
     }
 
-    private fun maxX() = ZoomMath.maxOffset(scale, frame.width)
-    private fun maxY() = ZoomMath.maxOffset(scale, frame.height)
+    private fun maxX(at: Float = scale) = ZoomMath.maxOffset(at, window.width, picture.width)
+    private fun maxY(at: Float = scale) = ZoomMath.maxOffset(at, window.height, picture.height)
 
     private companion object {
         const val AFTER_DRAG = 0.85f
@@ -167,9 +169,15 @@ internal class PreviewZoom(private val scope: CoroutineScope) {
  * reset while magnified. A tap focuses at once unless the preview is magnified, when it has to
  * wait to see whether a second one follows.
  *
- * [onTap] gets a position within the frame, 0..1.
+ * [pictureIn] is the size of the unmagnified picture in a window of the given size. [onTap] gets a
+ * position within the picture, 0..1.
  */
-internal suspend fun PointerInputScope.liveViewGestures(zoom: PreviewZoom, onTap: (x: Float, y: Float) -> Unit) {
+internal suspend fun PointerInputScope.liveViewGestures(
+    zoom: PreviewZoom,
+    pictureIn: (window: Size) -> Size,
+    onTap: (at: Offset) -> Unit,
+) {
+    fun grab() = size.toSize().let { zoom.grab(it, pictureIn(it)) }
     val tracker = VelocityTracker()
     val slop = viewConfiguration.touchSlop
     val fastest = viewConfiguration.maximumFlingVelocity
@@ -178,7 +186,7 @@ internal suspend fun PointerInputScope.liveViewGestures(zoom: PreviewZoom, onTap
         tracker.resetTracking()
         tracker.addPointerInputChange(down)
         val caught = zoom.isMoving
-        if (caught) zoom.grab(size)
+        if (caught) grab()
         var panning = false
         var pinching = false
         var strayed = false
@@ -191,7 +199,7 @@ internal suspend fun PointerInputScope.liveViewGestures(zoom: PreviewZoom, onTap
                 val fingers = event.changes.count { it.pressed }
                 if (!pinching && !panning && fingers >= 2) {
                     pinching = true
-                    zoom.grab(size)
+                    grab()
                 }
                 if (pinching) {
                     if (fingers == 0) break
@@ -217,7 +225,7 @@ internal suspend fun PointerInputScope.liveViewGestures(zoom: PreviewZoom, onTap
                     val distance = moved.getDistance()
                     if (distance > slop) {
                         panning = true
-                        zoom.grab(size)
+                        grab()
                         val past = moved * ((distance - slop) / distance)
                         zoom.panBy(past.x, past.y)
                         finger.consume()
@@ -241,10 +249,9 @@ internal suspend fun PointerInputScope.liveViewGestures(zoom: PreviewZoom, onTap
                 return@awaitEachGesture
             }
         }
-        onTap(
-            ZoomMath.toFrame(at.x, size.width.toFloat(), zoom.scale, zoom.offsetX),
-            ZoomMath.toFrame(at.y, size.height.toFloat(), zoom.scale, zoom.offsetY),
-        )
+        val window = size.toSize()
+        val placement = PicturePlacement(window, pictureIn(window), zoom.scale, Offset(zoom.offsetX, zoom.offsetY))
+        onTap(placement.toPicture(at))
     }
 }
 

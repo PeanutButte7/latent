@@ -104,9 +104,16 @@ Navigation uses predictive back everywhere.
 
 Layout, top to bottom, portrait:
 
-- **Top bar** (over the black letterbox): back, battery, shots remaining, then quick toggles for
+The live view is the screen; everything else floats on it.
+
+- **Top bar**: back, battery, shots remaining, then quick toggles for
   flash, self-timer, live view orientation and grid overlay.
-- **Live view**: 3:2 frame, fitted to width. When the camera itself is held upright the picture
+- **Live view**: the camera's 3:2 frame, filling the screen from edge to edge, behind the system bars,
+  its middle in the middle of the screen. That crops it, so a small button under the top bar, at the end,
+  switches to the whole frame, on black between the top bar and the dial's space. The choice is kept.
+  Grid lines and focus ring belong to the picture, not the screen: in a cropped landscape frame most
+  grid lines are out of sight. Magnified, a cropped picture can be moved up to its own edges.
+  When the camera itself is held upright the picture
   turns with it and becomes a 2:3 portrait frame. This is automatic: the frame follows the camera if it
   says how it is held, and otherwise each photo taken, one photo late. It turns in one short movement
   without bounce. A top-bar button goes on to fixed choices (landscape, portrait with the shutter
@@ -121,6 +128,16 @@ Layout, top to bottom, portrait:
   the camera when the dial settles, not on every tick.
 - **Bottom controls**: last-shot thumbnail (left, opens Viewer), shutter button (centre),
   Photo / Video switch (right).
+
+On the picture, contrast must hold even if it is white:
+
+- The top bar and the bottom controls lie on a scrim, as dark as `onSurface` text needs, which fades out
+  past them. It is there only while a filling picture is; otherwise the screen is black anyway.
+- What floats by itself (the dial, the fill button, the count of waiting imports) has a
+  `surfaceContainer` of its own that lets a little of the picture through.
+- Touches between the bars' controls do nothing. They do not focus the picture behind.
+- The status bar is hidden, as in camera apps. Its icons, when swiped in, and the navigation bar are light
+  on a transparent bar. Controls stay clear of both, and of the cut-out.
 
 Other behaviour:
 

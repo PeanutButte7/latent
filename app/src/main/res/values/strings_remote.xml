@@ -9,6 +9,7 @@
         <item quantity="other">%1$d shots left</item>
     </plurals>
     <string name="remote_grid">Grid lines</string>
+    <string name="remote_fill">Fill the screen</string>
     <string name="remote_turn">Live view orientation</string>
     <string name="remote_turn_auto">Automatic</string>
     <string name="remote_turn_landscape">Landscape</string>

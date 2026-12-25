@@ -76,14 +76,20 @@ internal object DialMath {
 internal object ZoomMath {
     const val MAX_SCALE = 6f
 
-    /** How far the preview can move from the centre, along one side of length [side]. */
-    fun maxOffset(scale: Float, side: Float): Float = ((scale - 1f) * side / 2f).coerceAtLeast(0f)
+    /** From this scale on, all that filling the screen crops off can be reached. */
+    private const val FULL_REACH = 1.5f
+
+    /**
+     * How far the preview can move from the centre, along one side: [window] is the length it is seen
+     * through, [picture] its own length, which is more where it is cropped. Unmagnified it stays in the
+     * middle; the cropped part comes within reach bit by bit, so that nothing jumps on the way there.
+     */
+    fun maxOffset(scale: Float, window: Float, picture: Float = window): Float {
+        val reach = ((scale - 1f) / (FULL_REACH - 1f)).coerceIn(0f, 1f)
+        return ((scale - 1f) * window + reach * scale * (picture - window)).coerceAtLeast(0f) / 2f
+    }
 
     /** New offset that keeps the picture under a pinch still. [focus] is measured from the centre. */
     fun offsetAround(offset: Float, focus: Float, scaleChange: Float): Float =
         focus - (focus - offset) * scaleChange
-
-    /** Position in the unmagnified frame, 0..1, of a tap at [at] along a side of length [side]. */
-    fun toFrame(at: Float, side: Float, scale: Float, offset: Float): Float =
-        (((at - side / 2f - offset) / scale + side / 2f) / side).coerceIn(0f, 1f)
 }

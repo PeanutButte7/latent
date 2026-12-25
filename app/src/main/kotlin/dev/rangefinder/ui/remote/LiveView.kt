@@ -28,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.PathEffect
@@ -61,7 +63,8 @@ import kotlin.time.TimeMark
 
 /**
  * The camera's picture with grid and focus ring, turned to [orientation] and magnified by [zoom].
- * Fill it into a box of the turned frame's shape.
+ * It covers its box: with [fill], one of any shape, which crops it; otherwise give it one of the turned
+ * frame's shape. The scaling happens while drawing and costs nothing extra per frame.
  *
  * [focusPoint] and [onFocus] are in the camera's terms, see [toSensor]; all else here is as on screen.
  * The picture dims for a moment each time [exposures] goes up, and again for as long as the camera then
@@ -75,6 +78,8 @@ internal fun LiveView(
     focusPoint: FocusPoint?,
     exposures: Int,
     showGrid: Boolean,
+    fill: Boolean,
+    reduceMotion: Boolean,
     onFocus: (x: Float, y: Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -114,10 +119,15 @@ internal fun LiveView(
     val focusCentre = stringResource(R.string.remote_action_focus_centre)
     val resetZoom = stringResource(R.string.remote_action_reset_zoom)
 
+    val pictureIn = { window: Size -> coverSize(window, orientation.shownRatio(player.aspectRatio)) }
+    val turning = Modifier.turningTo(orientation, reduceMotion) { pictureIn(it).maxDimension }
+
     Canvas(
         modifier
             .fillMaxSize()
-            .clipToBounds()
+            // On its way to another orientation, a cropped picture turns behind the edges of the screen and
+            // brings along what they hide. One shown whole may reach past its new shape until it is there.
+            .then(if (fill) Modifier.clipToBounds().then(turning) else turning.clipToBounds())
             .semantics {
                 contentDescription = description
                 onClick(focusCentre) {
@@ -132,8 +142,8 @@ internal fun LiveView(
                 )
             }
             .pointerInput(zoom, orientation) {
-                liveViewGestures(zoom) { x, y ->
-                    val at = orientation.toSensor(Offset(x, y))
+                liveViewGestures(zoom, pictureIn) { shown ->
+                    val at = orientation.toSensor(shown)
                     currentOnFocus(at.x, at.y)
                 }
             },
@@ -143,14 +153,16 @@ internal fun LiveView(
         val scale = zoom.scale
         val dx = zoom.offsetX
         val dy = zoom.offsetY
+        val picture = pictureIn(size)
+        val placement = PicturePlacement(size, picture, scale, Offset(dx, dy))
         withTransform({
             translate(dx, dy)
             scale(scale, scale, center)
             rotate(orientation.degrees.toFloat(), center)
         }) {
             // The size before turning, around the same centre.
-            val width = if (orientation.isPortrait) size.height else size.width
-            val height = if (orientation.isPortrait) size.width else size.height
+            val width = if (orientation.isPortrait) picture.height else picture.width
+            val height = if (orientation.isPortrait) picture.width else picture.height
             translate(center.x - width / 2f, center.y - height / 2f) {
                 drawImage(
                     image,
@@ -159,21 +171,20 @@ internal fun LiveView(
                 )
             }
         }
-        if (dim.value > 0f) drawRect(colors.scrim, alpha = dim.value)
+        val topLeft = placement.toWindow(Offset.Zero)
+        val bottomRight = placement.toWindow(Offset(1f, 1f))
+        if (dim.value > 0f) drawRect(colors.scrim, topLeft, Rect(topLeft, bottomRight).size, alpha = dim.value)
         // Overlays keep their line width but belong to the photo, so they move with it.
-        fun frameX(x: Float) = center.x + (x - 0.5f) * size.width * scale + dx
-        fun frameY(y: Float) = center.y + (y - 0.5f) * size.height * scale + dy
         if (showGrid) {
             for (line in 1..2) {
-                val x = frameX(line / 3f)
-                val y = frameY(line / 3f)
-                overlayLine(colors.onSurface, colors.scrim, Offset(x, 0f), Offset(x, size.height))
-                overlayLine(colors.onSurface, colors.scrim, Offset(0f, y), Offset(size.width, y))
+                val (x, y) = placement.toWindow(Offset(line / 3f, line / 3f))
+                overlayLine(colors.onSurface, colors.scrim, Offset(x, topLeft.y), Offset(x, bottomRight.y))
+                overlayLine(colors.onSurface, colors.scrim, Offset(topLeft.x, y), Offset(bottomRight.x, y))
             }
         }
         shownPoint?.let {
             val at = orientation.toScreen(Offset(it.x, it.y))
-            focusRing(it.state, Offset(frameX(at.x), frameY(at.y)), ringColor, colors.scrim, ringAlpha.value)
+            focusRing(it.state, placement.toWindow(at), ringColor, colors.scrim, ringAlpha.value)
         }
     }
 }
@@ -201,7 +212,7 @@ internal fun Countdown(seconds: Int, uprightAngle: () -> Float, modifier: Modifi
         },
         shape = CircleShape,
         // See-through, since the picture matters most while someone runs to get into it.
-        color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f),
+        color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f),
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Box(contentAlignment = Alignment.Center) {

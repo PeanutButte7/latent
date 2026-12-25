@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -30,8 +31,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.LocalContentColor
@@ -52,6 +55,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -69,6 +74,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.rangefinder.R
 import dev.rangefinder.camera.RemoteSetting
@@ -184,6 +190,60 @@ private fun TurnButton(turn: LiveViewTurn, iconModifier: Modifier, onTurn: (Live
         Icon(painterResource(icon), stringResource(R.string.remote_turn), iconModifier)
     }
 }
+
+/** Switches between a picture that fills the screen and the whole frame. It lies on the picture itself. */
+@Composable
+internal fun FillButton(fill: Boolean, uprightAngle: () -> Float, onFill: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val content = MaterialTheme.colorScheme.onSurface
+    FilledTonalIconToggleButton(
+        checked = fill,
+        onCheckedChange = onFill,
+        modifier = modifier,
+        // The icon tells the two apart; filled, the default, need not stand out.
+        colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+            containerColor = floatingContainerColor,
+            contentColor = content,
+            checkedContainerColor = floatingContainerColor,
+            checkedContentColor = content,
+        ),
+    ) {
+        Icon(
+            painterResource(if (fill) R.drawable.ic_remote_fullscreen_exit else R.drawable.ic_remote_fullscreen),
+            stringResource(R.string.remote_fill),
+            Modifier.uprightIn(uprightAngle),
+        )
+    }
+}
+
+/** For what floats on the picture by itself. Lets some of it through, and is readable even on white. */
+internal val floatingContainerColor: Color
+    @Composable get() = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.8f)
+
+/**
+ * Darkens the picture behind the controls along the top or bottom edge, over [controls], and fades out
+ * past them.
+ */
+@Composable
+internal fun ControlScrim(controls: Dp, atTop: Boolean, modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.scrim
+    Box(
+        modifier.fillMaxWidth().height(controls + SCRIM_FADE).drawWithCache {
+            val dark = color.copy(alpha = SCRIM_ALPHA)
+            val clear = color.copy(alpha = 0f)
+            val fade = SCRIM_FADE.toPx() / size.height
+            val brush = if (atTop) {
+                Brush.verticalGradient(0f to dark, 1f - fade to dark, 1f to clear)
+            } else {
+                Brush.verticalGradient(0f to clear, fade to dark, 1f to dark)
+            }
+            onDrawBehind { drawRect(brush) }
+        },
+    )
+}
+
+/** Enough for text in `onSurface` on a white picture. */
+private const val SCRIM_ALPHA = 0.65f
+private val SCRIM_FADE = 32.dp
 
 /** The value as read aloud. [live] is false for one the camera had when it was last connected. */
 @Composable

@@ -20,12 +20,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -53,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -96,11 +99,12 @@ fun RemoteScreen(
     val controller = model.controller
     val state by controller.state.collectAsStateWithLifecycle()
     val gridOverlay by model.gridOverlay.collectAsStateWithLifecycle()
+    val fill by model.fill.collectAsStateWithLifecycle()
     val volumeKeyShutter by model.volumeKeyShutter.collectAsStateWithLifecycle()
     val reduceMotion = rememberReduceMotion()
 
     LockPortrait()
-    HideStatusBar()
+    CameraSystemBars()
     KeepConnected(controller)
     VolumeKeyShutter(volumeKeyShutter, controller.press, controller::pressShutter)
     // As in the phone's camera app, back ends a recording before it leaves the screen.
@@ -123,7 +127,7 @@ fun RemoteScreen(
     }
 
     // What was magnified is somewhere else now.
-    LaunchedEffect(state.orientation) { zoom.clear() }
+    LaunchedEffect(state.orientation, fill) { zoom.clear() }
 
     RemoteContent(
         state = state,
@@ -132,9 +136,11 @@ fun RemoteScreen(
         zoom = zoom,
         snackbars = snackbars,
         gridOverlay = gridOverlay,
+        fill = fill,
         reduceMotion = reduceMotion,
         imports = LocalAppGraph.current.media.imports,
         onToggleGrid = model::setGridOverlay,
+        onFill = model::setFill,
         onTurn = model::setTurn,
         onBack = { if (state.recording) controller.toggleMovie() else onBack() },
         onOpenLastShot = { shot ->
@@ -155,9 +161,11 @@ private fun RemoteContent(
     zoom: PreviewZoom,
     snackbars: SnackbarHostState,
     gridOverlay: Boolean,
+    fill: Boolean,
     reduceMotion: Boolean,
     imports: ImportManager,
     onToggleGrid: (Boolean) -> Unit,
+    onFill: (Boolean) -> Unit,
     onTurn: (LiveViewTurn) -> Unit,
     onBack: () -> Unit,
     onOpenLastShot: (LastShot) -> Unit,
@@ -166,44 +174,79 @@ private fun RemoteContent(
     val arrival = rememberLastShotArrival(state.lastShot, state.live, reduceMotion)
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
 
-    Surface(
-        Modifier.fillMaxSize().keepScreenOn(),
-        // Black in every scheme: the letterbox around the picture.
-        color = MaterialTheme.colorScheme.scrim,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-    ) {
-        Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
-            RemoteTopBar(
-                state = state,
-                gridOverlay = gridOverlay,
-                uprightAngle = angle,
-                onBack = onBack,
-                onSet = controller::set,
-                onToggleGrid = onToggleGrid,
-                onTurn = onTurn,
-                onOpenSheet = { sheetOpen = true },
-                windowInsets = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout),
-            )
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                // The dial has its own space, so opening it neither moves nor covers the picture.
-                Box(Modifier.fillMaxSize().padding(bottom = DIAL_HEIGHT), Alignment.Center) {
-                    Viewfinder(state, controller, player, zoom, arrival, gridOverlay, reduceMotion, angle)
+    // Not the image itself: that would recompose for every frame.
+    val hasPicture by remember(player) { derivedStateOf { player.image != null } }
+    val showsPicture = state.live && hasPicture
+
+    // Only on large screens, which may ignore the portrait lock. The picture goes behind these, too.
+    val sides = WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)
+
+    Box(Modifier.fillMaxSize().keepScreenOn()) {
+        Scaffold(
+            topBar = {
+                RemoteTopBar(
+                    state = state,
+                    gridOverlay = gridOverlay,
+                    uprightAngle = angle,
+                    onBack = onBack,
+                    onSet = controller::set,
+                    onToggleGrid = onToggleGrid,
+                    onTurn = onTurn,
+                    onOpenSheet = { sheetOpen = true },
+                    windowInsets = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout).union(sides),
+                    modifier = Modifier.keepTouches(),
+                )
+            },
+            bottomBar = {
+                Column(Modifier.keepTouches().windowInsetsPadding(WindowInsets.navigationBars)) {
+                    SettingsStrip(state, angle, controller::toggleDial, Modifier.padding(horizontal = 4.dp))
+                    BottomControls(
+                        state = state,
+                        press = controller.press,
+                        onPress = controller::pressShutter,
+                        uprightAngle = angle,
+                        reduceMotion = reduceMotion,
+                        arrival = arrival,
+                        onOpenLastShot = onOpenLastShot,
+                        onMode = controller::setMode,
+                    )
                 }
-                ImportsPaused(imports, hidden = state.openDial != null, angle, Modifier.align(Alignment.BottomCenter))
-                Dial(state, controller, angle, reduceMotion, Modifier.align(Alignment.BottomCenter))
-                SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter))
+            },
+            snackbarHost = { SnackbarHost(snackbars) },
+            // Black in every scheme: the letterbox around the picture.
+            containerColor = MaterialTheme.colorScheme.scrim,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            // The bars see to them.
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        ) { bars ->
+            val betweenBars = Modifier.fillMaxSize().padding(bars).windowInsetsPadding(sides)
+            // The dial has its own space, so opening it neither moves nor covers what is here.
+            val clear = betweenBars.padding(bottom = DIAL_SPACE)
+
+            Box(Modifier.fillMaxSize()) {
+                if (showsPicture) {
+                    Box(if (fill) Modifier.fillMaxSize() else clear, Alignment.Center) {
+                        Picture(state, controller, player, zoom, arrival, gridOverlay, fill, reduceMotion)
+                    }
+                    if (fill) {
+                        ControlScrim(bars.calculateTopPadding(), atTop = true, Modifier.align(Alignment.TopCenter))
+                        ControlScrim(bars.calculateBottomPadding(), atTop = false, Modifier.align(Alignment.BottomCenter))
+                    }
+                }
+                Box(clear, Alignment.Center) {
+                    if (showsPicture) {
+                        PictureLabels(state, player, zoom, fill, angle)
+                    } else {
+                        ConnectionMessage(state, angle, onReconnect = controller::connect)
+                    }
+                    // Below the top bar, which has no room left for it on a narrow phone.
+                    FillButton(fill, angle, onFill, Modifier.align(Alignment.TopEnd).padding(4.dp))
+                }
+                Box(betweenBars, Alignment.BottomCenter) {
+                    ImportsPaused(imports, hidden = state.openDial != null, angle)
+                    Dial(state, controller, angle, reduceMotion)
+                }
             }
-            SettingsStrip(state, angle, controller::toggleDial, Modifier.padding(horizontal = 4.dp))
-            BottomControls(
-                state = state,
-                press = controller.press,
-                onPress = controller::pressShutter,
-                uprightAngle = angle,
-                reduceMotion = reduceMotion,
-                arrival = arrival,
-                onOpenLastShot = onOpenLastShot,
-                onMode = controller::setMode,
-            )
         }
         FlyingShot(arrival, angle, Modifier.fillMaxSize())
     }
@@ -213,32 +256,48 @@ private fun RemoteContent(
     }
 }
 
+/** Where the dial opens, with the gap to the strip below it. */
+private val DIAL_SPACE = DIAL_HEIGHT + 4.dp
+
+/** For controls that lie on the live view: a finger that just misses one must not move the focus. */
+private fun Modifier.keepTouches(): Modifier = pointerInput(Unit) {}
+
 @Composable
-private fun Viewfinder(
+private fun Picture(
     state: RemoteUiState,
     controller: RemoteController,
     player: LiveFramePlayer,
     zoom: PreviewZoom,
     arrival: LastShotArrival,
     gridOverlay: Boolean,
+    fill: Boolean,
     reduceMotion: Boolean,
+) {
+    val shape = if (fill) Modifier.fillMaxSize() else Modifier.aspectRatio(state.orientation.shownRatio(player.aspectRatio))
+    LiveView(
+        player = player,
+        zoom = zoom,
+        orientation = state.orientation,
+        focusPoint = state.focusPoint,
+        exposures = state.exposures,
+        showGrid = gridOverlay,
+        fill = fill,
+        reduceMotion = reduceMotion,
+        onFocus = controller::focusAt,
+        modifier = shape.onGloballyPositioned { arrival.frame = it.boundsInRoot() },
+    )
+}
+
+/** On the picture, clear of the controls: within the whole frame, or between the bars if the picture fills the screen. */
+@Composable
+private fun PictureLabels(
+    state: RemoteUiState,
+    player: LiveFramePlayer,
+    zoom: PreviewZoom,
+    fill: Boolean,
     uprightAngle: () -> Float,
 ) {
-    // Not the image itself: that would recompose for every frame.
-    val hasPicture by remember(player) { derivedStateOf { player.image != null } }
-    if (!state.live || !hasPicture) {
-        ConnectionMessage(state, uprightAngle, onReconnect = controller::connect)
-        return
-    }
-    Box(
-        Modifier
-            .aspectRatio(state.orientation.shownRatio(player.aspectRatio))
-            .onGloballyPositioned { arrival.frame = it.boundsInRoot() },
-    ) {
-        LiveView(
-            player, zoom, state.orientation, state.focusPoint, state.exposures, gridOverlay, controller::focusAt,
-            Modifier.turningTo(state.orientation, reduceMotion),
-        )
+    Box(if (fill) Modifier.fillMaxSize() else Modifier.aspectRatio(state.orientation.shownRatio(player.aspectRatio))) {
         SavingLabel(player, state.exposures, uprightAngle, Modifier.align(Alignment.TopCenter).padding(24.dp))
         state.countdown?.let { Countdown(it, uprightAngle, Modifier.align(Alignment.Center)) }
         MagnifiedLabel(zoom, uprightAngle, Modifier.align(Alignment.BottomCenter).padding(4.dp))
@@ -255,23 +314,29 @@ private fun ImportsPaused(imports: ImportManager, hidden: Boolean, uprightAngle:
     val queue by imports.queue.collectAsStateWithLifecycle()
     if (hidden || phase != ImportPhase.RemoteOpen) return
     val description = pluralStringResource(R.plurals.remote_imports_paused_description, queue.remaining, queue.remaining)
-    Box(modifier.height(DIAL_HEIGHT), Alignment.Center) {
-        Column(
-            // Small enough to stay in its place when turned for landscape.
+    // Small enough to stay in its place when turned for landscape.
+    Box(modifier.height(DIAL_SPACE).padding(bottom = 4.dp), Alignment.Center) {
+        Surface(
             Modifier.width(DIAL_HEIGHT).uprightIn(uprightAngle).clearAndSetSemantics { contentDescription = description },
-            horizontalAlignment = Alignment.CenterHorizontally,
+            shape = MaterialTheme.shapes.large,
+            color = floatingContainerColor,
         ) {
-            val color = MaterialTheme.colorScheme.onSurfaceVariant
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.ic_library_download), contentDescription = null, Modifier.size(16.dp), tint = color)
-                Text("${queue.remaining}", Modifier.padding(start = 4.dp), color, style = MaterialTheme.typography.labelMedium)
+            Column(
+                Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val color = MaterialTheme.colorScheme.onSurfaceVariant
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.ic_library_download), contentDescription = null, Modifier.size(16.dp), tint = color)
+                    Text("${queue.remaining}", Modifier.padding(start = 4.dp), color, style = MaterialTheme.typography.labelMedium)
+                }
+                Text(
+                    stringResource(R.string.remote_imports_paused),
+                    color = color,
+                    style = MaterialTheme.typography.labelMedium,
+                    textAlign = TextAlign.Center,
+                )
             }
-            Text(
-                stringResource(R.string.remote_imports_paused),
-                color = color,
-                style = MaterialTheme.typography.labelMedium,
-                textAlign = TextAlign.Center,
-            )
         }
     }
 }
@@ -304,13 +369,19 @@ private fun Dial(
     ) {
         val setting = open ?: shown ?: return@AnimatedVisibility
         // Going from one setting to another swaps the ruler without animation.
-        key(setting.id) {
-            SettingsDial(
-                setting = setting,
-                uprightAngle = uprightAngle,
-                reduceMotion = reduceMotion,
-                onSettle = { controller.set(setting.id, it) },
-            )
+        Surface(
+            Modifier.padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = floatingContainerColor,
+        ) {
+            key(setting.id) {
+                SettingsDial(
+                    setting = setting,
+                    uprightAngle = uprightAngle,
+                    reduceMotion = reduceMotion,
+                    onSettle = { controller.set(setting.id, it) },
+                )
+            }
         }
     }
 }
@@ -361,18 +432,25 @@ private fun Context.missingLinkPermissions(): List<String> {
     }
 }
 
-/** Camera apps hide the status bar. A swipe from the edge still shows it for a moment. */
+/**
+ * Camera apps hide the status bar. A swipe from the edge still shows it for a moment. The navigation bar
+ * stays, without the shade Android puts behind three buttons: the picture's own scrim is there already.
+ * The icons are light because the theme is dark, see `RangefinderTheme`.
+ */
 @Composable
-private fun HideStatusBar() {
+private fun CameraSystemBars() {
     val window: Window = LocalActivity.current?.window ?: return
     DisposableEffect(window) {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         val before = controller.systemBarsBehavior
+        val shaded = window.isNavigationBarContrastEnforced
+        window.isNavigationBarContrastEnforced = false
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.statusBars())
         onDispose {
             controller.show(WindowInsetsCompat.Type.statusBars())
             controller.systemBarsBehavior = before
+            window.isNavigationBarContrastEnforced = shaded
         }
     }
 }

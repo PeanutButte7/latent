@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.util.lerp
 import dev.rangefinder.camera.CameraOrientation
@@ -43,9 +44,16 @@ internal class FrameTurn(private var orientation: CameraOrientation) {
     }
 }
 
-/** Turns the frame, with everything drawn on it, whenever [orientation] changes while it is on screen. */
+/**
+ * Turns the frame, with everything drawn on it, whenever [orientation] changes while it is on screen.
+ * [longSide] is that of the picture in a layout of the given size.
+ */
 @Composable
-internal fun Modifier.turningTo(orientation: CameraOrientation, reduceMotion: Boolean): Modifier {
+internal fun Modifier.turningTo(
+    orientation: CameraOrientation,
+    reduceMotion: Boolean,
+    longSide: (Size) -> Float,
+): Modifier {
     val turn = remember { FrameTurn(orientation) }
     // Started here rather than in an effect, which would show the new place for one frame first.
     val progress = remember(orientation) { Animatable(if (turn.turnTo(orientation) && !reduceMotion) 0f else 1f) }
@@ -53,7 +61,7 @@ internal fun Modifier.turningTo(orientation: CameraOrientation, reduceMotion: Bo
     val spec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     LaunchedEffect(progress) { progress.animateTo(1f, spec) }
     return graphicsLayer {
-        val (degrees, scale) = turn.at(progress.value, size.maxDimension)
+        val (degrees, scale) = turn.at(progress.value, longSide(size))
         rotationZ = degrees
         scaleX = scale
         scaleY = scale
