@@ -505,7 +505,7 @@ def build_lens(root):
         lathe("bezel", [(14.9, 12.1), (14.6, 12.7), (13.9, 12.8), (13.4, 12.2), (13.1, 10.8)], "black_metal", at, "front", 80, cap_end=False),
         lathe("well", [(13.2, 11.2), (10.8, 8.0), (8.4, 6.0), (8.0, 5.2)], "hollow", at, "front", 56),
     ]
-    around = "SUPER EBC   f=23mm   1:2   " * 2
+    around = "ASPHERICAL   f=23mm   1:2   " * 2
     barrel += text_ring(around, 17.4, 1.75, at, 12.9)
     parts = [join("lens_barrel", barrel, at, empty)]
 

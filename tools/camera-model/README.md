@@ -21,7 +21,7 @@ cp /tmp/ibl/studio/studio_ibl.ktx app/src/main/assets/hero/
 ```
 
 `preview_filament.py` renders the model with Filament's own viewer, in the app's light, without a phone.
-`preview.py` does so with Blender.
+`preview.py` does so with Blender. `tools/hero-shots.sh` takes pictures of the app itself on an emulator.
 
 ## Using another model
 
