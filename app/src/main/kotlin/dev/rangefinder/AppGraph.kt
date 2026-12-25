@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -108,7 +109,9 @@ class AppGraph(
             // Like files/demo: with files/demo-photos-tell only its photos show how the camera is held.
             reportsTurns = !(BuildConfig.DEBUG && File(appContext.filesDir, "demo-photos-tell").exists()),
             // Likewise files/demo-fast, to measure the viewfinder at a high frame rate.
-            liveView = if (BuildConfig.DEBUG && File(appContext.filesDir, "demo-fast").exists()) FakeLiveView.Fast else FakeLiveView(),
+            liveView = (if (BuildConfig.DEBUG && File(appContext.filesDir, "demo-fast").exists()) FakeLiveView.Fast else FakeLiveView())
+                // About what an X100V needs until it offers the preview.
+                .copy(pauseAfterPhoto = 850.milliseconds),
         ),
         scope = scope,
         startPaired = false,
