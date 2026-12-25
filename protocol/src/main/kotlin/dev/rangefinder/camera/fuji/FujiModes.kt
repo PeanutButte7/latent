@@ -97,11 +97,17 @@ internal class FujiModes(private val session: FujiSession, private val streams: 
         for (candidate in candidates) {
             log("dialect: trying $candidate")
             val state01 = if (candidate == Dialect.XApp) ClientState.XAPP_GALLERY else ClientState.REMOTE
+            val asked = TimeSource.Monotonic.markNow()
             if (session.attempt { awaitingAnswer { setClientState(state01) } } == null) continue
+            val accepted = TimeSource.Monotonic.markNow()
             dialect = candidate
             session.pollEvents()
             if (candidate == Dialect.XApp) prepareXAppGallery() else setUpLegacy(state)
             log("dialect: $candidate")
+            session.timing(
+                "set up: client state ${(accepted - asked).inWholeMilliseconds} ms, " +
+                    "preparing the gallery ${accepted.elapsedNow().inWholeMilliseconds} ms",
+            )
             return
         }
         throw CameraException.Refused("The camera refused the connection")
