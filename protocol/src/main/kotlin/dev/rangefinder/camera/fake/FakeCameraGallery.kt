@@ -3,6 +3,8 @@ package dev.rangefinder.camera.fake
 import dev.rangefinder.camera.CameraException
 import dev.rangefinder.camera.CameraGallery
 import dev.rangefinder.camera.CameraMode
+import dev.rangefinder.camera.DownloadEnd
+import dev.rangefinder.camera.DownloadedPart
 import dev.rangefinder.camera.MediaHandle
 import dev.rangefinder.camera.MediaInfo
 import dev.rangefinder.camera.MediaKind
@@ -74,29 +76,49 @@ internal class FakeCameraGallery(private val camera: FakeCamera) : CameraGallery
         handle: MediaHandle,
         sink: OutputStream,
         onProgress: (TransferProgress) -> Unit,
-    ) = camera.transaction(CameraMode.Gallery) {
+    ) {
+        download(handle, sink, after = null, stop = { false }, onProgress)
+    }
+
+    override suspend fun download(
+        handle: MediaHandle,
+        sink: OutputStream,
+        after: DownloadedPart?,
+        stop: () -> Boolean,
+        onProgress: (TransferProgress) -> Unit,
+    ): DownloadEnd = camera.transaction(CameraMode.Gallery) {
         val file = camera.card.file(handle)
         if (file.info.kind != MediaKind.Jpeg) {
             throw CameraException.Unsupported("${file.info.fileName} cannot be sent over Wi-Fi")
         }
+        // Carrying on is not free: the camera is asked again what file this is.
+        if (after != null) describe(handle, again = true)
         val started = camera.timeSource.markNow()
         val jpeg = original(file)
         val total = jpeg.size
+        if (after != null) {
+            val same = after.totalBytes == total.toLong() && after.bytes in 0..total &&
+                after.beginning.contentEquals(jpeg.copyOf(after.beginning.size))
+            if (!same) return@transaction DownloadEnd.Changed
+        }
 
-        var sent = 0
+        val from = after?.bytes?.toInt() ?: 0
+        var sent = from
         while (sent < total) {
-            // Like the real one, a part is only handed on once all of it is there.
+            // Like the real one, a piece is only handed on once all of it is there.
             val count = minOf(CHUNK_BYTES, total - sent)
             for (received in STEP_BYTES..count + STEP_BYTES step STEP_BYTES) {
                 val now = sent + minOf(received, count)
-                camera.originals.bytesPerSecond?.let { started.delayUntil(1.seconds * now / it) }
+                camera.originals.bytesPerSecond?.let { started.delayUntil(1.seconds * (now - from) / it) }
                 camera.ensureOpen()
                 if (received < count) onProgress(TransferProgress(now.toLong(), total.toLong()))
             }
             sink.write(jpeg, sent, count)
             sent += count
             onProgress(TransferProgress(sent.toLong(), total.toLong()))
+            if (sent < total && stop()) return@transaction DownloadEnd.Stopped
         }
+        DownloadEnd.Complete
     }
 
     /** The original sent last, for when the rest of it is asked for. */
