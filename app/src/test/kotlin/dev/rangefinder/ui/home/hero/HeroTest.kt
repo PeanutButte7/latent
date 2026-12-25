@@ -28,7 +28,7 @@ class HeroTest {
     private val kit = HeroKit(
         model,
         mapOf(
-            LensHood.Round to Bounds(Vec3(0.004f, 0.033f, 0.0378f), Vec3(0.0277f, 0.0277f, 0.0076f)),
+            LensHood.Round to Bounds(Vec3(0.004f, 0.033f, 0.0428f), Vec3(0.0273f, 0.0273f, 0.0126f)),
             LensHood.Slotted to Bounds(Vec3(0.004f, 0.033f, 0.0403f), Vec3(0.0306f, 0.0272f, 0.0101f)),
         ),
     )
@@ -114,7 +114,7 @@ class HeroTest {
         assertEquals(model, kit.model(CameraLook()))
         val hooded = hooded(LensHood.Round)
         assertEquals("the back stays", model.bounds.center.z - model.bounds.half.z, hooded.bounds.center.z - hooded.bounds.half.z, 1e-5f)
-        assertEquals(0.0454f, hooded.bounds.center.z + hooded.bounds.half.z, 1e-5f)
+        assertEquals(0.0554f, hooded.bounds.center.z + hooded.bounds.half.z, 1e-5f)
         assertEquals("as wide, so as large", model.scale, hooded.scale, 1e-3f)
         assertEquals(model, HeroKit(model, emptyMap()).model(CameraLook(LensHood.Round)))
     }

@@ -111,7 +111,7 @@ def make_materials():
         # Satin chrome: bright, slightly warm, never a mirror.
         "silver": material("silver", (0.74, 0.735, 0.72), 1.0, 0.34),
         "silver_bright": material("silver_bright", (0.82, 0.815, 0.80), 1.0, 0.2),
-        "silver_dark": material("silver_dark", (0.42, 0.42, 0.42), 1.0, 0.4),
+        "silver_dark": material("silver_dark", (0.27, 0.27, 0.275), 1.0, 0.42),
         "leather": material("leather", (0.018, 0.018, 0.019), 0.0, 0.5),
         "black": material("black", (0.014, 0.014, 0.015), 0.0, 0.42),
         "black_metal": material("black_metal", (0.045, 0.045, 0.048), 0.8, 0.38),
@@ -576,27 +576,84 @@ def leaf(k, at, parent):
     return join(f"iris_{k}", [place(obj, at, "front")], tuple(Vector(at) + TURN["front"] @ pivot), parent)
 
 
+def diamonds(name, r, low, high, teeth, rows, depth, mat):
+    """A cylinder with a grip milled both ways: pyramids that stand corner to corner."""
+    verts, faces, n = [], [], teeth * 2
+    for k in range(rows + 1):
+        for i in range(n):
+            a = 2 * math.pi * i / n
+            rr = r - (depth if (i + k) % 2 else 0)
+            verts.append((rr * math.cos(a), rr * math.sin(a), low + (high - low) * k / rows))
+    for k in range(rows):
+        for i in range(n):
+            a, b, c, d = k * n + i, k * n + (i + 1) % n, (k + 1) * n + (i + 1) % n, (k + 1) * n + i
+            # Divided along the valley, which is what makes them pyramids.
+            faces += [(a, b, d), (b, c, d)] if (i + k) % 2 == 0 else [(a, b, c), (a, c, d)]
+    return mesh(name, verts, faces, mat, smooth=8)
+
+
+def cut_circle(r, y, z, corner=3.0, flat=8, bend=6, arc=20):
+    """A circle of radius [r] whose top and bottom are cut off at height [y], with rounded corners. Each
+    point is at the same part of the outline whatever the sizes, so that rings of them can be skinned."""
+    y = min(y, r - 1e-3)
+    x = math.sqrt((r - corner) ** 2 - (y - corner) ** 2)  # of the middle of the corner
+    lean = math.atan2(y - corner, x)
+    # From the middle of the right side to the middle of the top.
+    quarter = [(r * math.cos(a), r * math.sin(a)) for a in np.linspace(0, lean, arc, endpoint=False)]
+    quarter += [(x + corner * math.cos(a), y - corner + corner * math.sin(a))
+                for a in np.linspace(lean, math.pi / 2, bend, endpoint=False)]
+    quarter += [(x * k, y) for k in (1, *np.linspace(0.94, 0, flat))]
+    half = quarter + [(-px, py) for px, py in reversed(quarter[:-1])]
+    return [(px, py, z) for px, py in half + [(-px, -py) for px, py in half[1:-1]]]
+
+
 def build_round_hood(at):
-    """The short round hood on its knurled ring. Its flat front has an opening like a circle that was
-    flattened on all sides: it touches the rim at the left and right, and leaves a segment above and below."""
-    ring = knurled("adapter", 27.0, 13.7, 18.9, 170, 0.3, "silver_dark", at, "front", 0.35, cap_end=False)
-    groove = lathe("groove", [(26.3, 18.5), (26.3, 19.4)], "black_metal", at, "front", 96, cap_end=False)
-    circle = lambda r, z: [(x, y, z) for x, y in rounded_rect(2 * r, 2 * r, r, 20)]
-    opening = lambda grow, z: [(x, y, z) for x, y in rounded_rect(50.4 + 2 * grow, 34.6 + 2 * grow, 10.5 + grow, 20)]
-    outside = loft("barrel", [circle(26.2, 19.2), circle(26.9, 19.3), circle(27.1, 19.6), circle(27.7, 28.1), circle(27.55, 28.6),
-                              circle(27.25, 28.8)],
-                   "silver", False, False)
-    # Apart from the rounded edges on both sides of it, whose shading would run far into so long faces.
-    lip = loft("lip", [circle(27.25, 28.8), opening(0.2, 28.8)], "silver", False, False)
-    rim = loft("rim", [opening(0.2, 28.8), opening(0, 28.65), opening(-0.1, 28.3)], "silver", False, False)
-    inside = loft("inside", [opening(-0.1, 28.3), opening(-0.1, 27.4), circle(26.0, 26.6), circle(25.6, 22.4), circle(24.4, 22.2),
-                             circle(24.2, 19.8), circle(23.4, 19.6), circle(23.2, 17.0)], "black", False, False)
-    return [ring, groove] + [place(o, at, "front") for o in (outside, lip, rim, inside)]
+    """The short round hood on its knurled ring. It is a barrel that narrows at its very front, where a plane
+    that leans back cuts off its top, and another its bottom. Each leaves a flat facet, straight along the
+    front edge and ending in an arc on the barrel. The sizes are measured from a picture, against the ring."""
+    back = 13.7  # where the ring begins; all heights below count from there
+    parts = [lathe("adapter", [(26.4, 0), (27.0, 0.3), (27.0, 0.5)], "silver_dark", segments=96, cap_end=False),
+             diamonds("grip", 27.0, 0.5, 5.6, 116, 8, 0.32, "silver_dark"),
+             lathe("adapter_edge", [(27.0, 5.6), (27.0, 6.0)], "silver_dark", segments=96, cap_end=False),
+             # Dark where the hood is screwed on.
+             lathe("gap", [(27.0, 6.0), (25.8, 6.05), (25.8, 7.2)], "hollow", segments=96, cap_end=False)]
+
+    reach, front, low, lean = 26.3, 25.0, 18.95, 1.33  # the facets: from the barrel to the edge, by how much for each mm
+    start = front - (reach - low) / lean
+    parts.append(lathe("barrel", [(25.8, 6.9), (26.75, 6.95), (27.0, 7.2), (27.25, 17.1), (26.45, 17.9), (26.0, 17.95)], "silver", segments=128, cap_end=False))
+
+    def radius(z, narrow=22.6, end=24.25):
+        return reach - max(0, z - narrow) / (front - narrow) * (reach - end)
+
+    def cut_at(z):
+        return low + (front - z) * lean
+
+    heights = [start + (front - start) * t for t in (0, 0.01, 0.04, 0.09, 0.16, 0.25, 0.36, 0.48, 0.5645, 0.7, 0.85, 1)]
+    parts.append(loft("cut", [cut_circle(radius(z), cut_at(z), z) for z in [17.8] + heights], "silver", False, False))
+    # The edge: level, as wide as the wall is thick, its outer corner catching the light.
+    edge_rings = [cut_circle(24.25, low, front), cut_circle(24.1, low - 0.15, front + 0.18), cut_circle(23.3, low - 0.95, front + 0.18)]
+    parts.append(loft("edge", edge_rings, "silver", False, False))
+    parts.append(loft("edge_in", [edge_rings[-1], cut_circle(23.15, low - 1.1, front)], "silver", False, False))
+    # The inside follows the outside, and gets ribs further in.
+    wall = 1.15
+    heights = [front - (front - start) * t for t in (0, 0.2, 0.4355, 0.6, 0.75, 0.88, 0.96, 0.995, 2.1)]
+    parts.append(loft("inside", [cut_circle(radius(z) - wall, cut_at(z) - wall, z) for z in heights], "hollow", False, False))
+    ribs = [(reach - wall + 0.1, 13.6)]
+    for k in range(4):
+        z = 13.4 - 2.1 * k
+        ribs += [(24.7 - 0.12 * k, z - 0.1), (24.7 - 0.12 * k, z - 0.5), (25.1, z - 0.9), (25.1, z - 2.0)]
+    parts.append(lathe("ribs", ribs + [(25.0, 4.6), (24.2, 4.4), (24.1, 3.9)], "black_metal", segments=96, cap_end=False))
+    for o in parts:
+        o.data.transform(Matrix.Translation((0, 0, back)))
+    return [place(o, at, "front") for o in parts]
 
 
 def build_slotted_hood(at):
     """The square hood of metal, open at its sides, and the ring that holds it on the lens."""
-    ring = knurled("adapter", 27.2, 13.7, 18.4, 90, 0.4, "silver", at, "front", 0.45, cap_end=False)
+    ring = [lathe("adapter", [(26.4, 13.7), (27.0, 14.0), (27.0, 14.2)], "silver_dark", segments=96, cap_end=False),
+            diamonds("grip", 27.0, 14.2, 17.4, 116, 5, 0.32, "silver_dark"),
+            lathe("adapter_edge", [(27.0, 17.4), (27.0, 17.7)], "silver_dark", segments=96, cap_end=False),
+            lathe("gap", [(27.0, 17.7), (25.8, 17.75), (25.8, 18.6)], "hollow", segments=96, cap_end=False)]
     # Once round the wall: up its outside, over the lip and back down its inside.
     wall = [(53.4, 53.4, 26.7, 18.0), (53.6, 47.4, 12.0, 19.0), (55.4, 44.6, 7.0, 19.4), (56.0, 45.2, 7.0, 20.0),
             (61.2, 48.4, 6.0, 33.2), (60.9, 48.1, 5.8, 33.7), (60.2, 47.4, 5.5, 33.9),
@@ -626,7 +683,7 @@ def build_slotted_hood(at):
                 slot.data.transform(Matrix.Rotation(math.radians(90 if facing == "right" else -90), 4, "Y"))
                 slot.data.transform(Matrix.Translation((0, offset, 27.0)))
             cut(frame, slot)
-    return [ring, place(frame, at, "front")]
+    return [place(o, at, "front") for o in [*ring, frame]]
 
 
 def dome(name, r, base, bulge, mat, at, segments=56, steps=7):
