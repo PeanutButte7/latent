@@ -61,7 +61,10 @@ Navigation uses predictive back everywhere.
 - `Import new` is a single prominent action when the camera holds photos this phone has not
   imported yet. It shows the count.
 - Import progress is a Material progress indicator in the status row and an ongoing notification;
-  the grid stays usable during import.
+  the grid stays usable during import. What is on screen comes first, and an import carries on where it
+  stopped, so its progress never goes back.
+- Imports pause while Remote is open, and both the status row and the notification say so. They carry on
+  by themselves the moment it is closed.
 - The status row says how the link is. The empty state below it says what the user can do about that
   and offers the one action that fixes it. It never repeats the row.
 - The camera is called by its model, "X100V", not by its Bluetooth name. Only the list of cameras to
@@ -92,6 +95,7 @@ Layout, top to bottom, portrait:
 Other behaviour:
 
 - Volume keys trigger the shutter.
+- Photos waiting to be imported are counted, small, in the empty space where the dial opens.
 - Half-press is press-and-hold on the shutter button; release shoots. A plain tap focuses and shoots.
 - While the Wi-Fi link is coming up, the live-view area shows the current step in words.
 - If the link drops, the screen says so and reconnects by itself once, showing each step; if that
