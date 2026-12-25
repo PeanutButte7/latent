@@ -79,8 +79,9 @@ private fun ImportRow(imports: ImportManager) {
     // Success needs no message: the photos in the grid get their badge.
     AnimatedVisibility(queue.isActive || problems > 0) {
         when {
-            phase == ImportPhase.Waiting -> StatusRow(
-                text = pluralStringResource(R.plurals.library_import_left, queue.remaining, queue.remaining),
+            phase == ImportPhase.Waiting || phase == ImportPhase.RemoteOpen -> StatusRow(
+                text = if (phase == ImportPhase.RemoteOpen) stringResource(R.string.library_import_paused_remote)
+                else pluralStringResource(R.plurals.library_import_left, queue.remaining, queue.remaining),
                 action = stringResource(R.string.library_cancel_import),
                 onAction = imports::cancelAll,
             )

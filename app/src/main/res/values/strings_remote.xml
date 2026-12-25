@@ -52,6 +52,11 @@
     <string name="remote_magnified">Preview magnified %1$s×</string>
     <string name="remote_magnified_description">Preview magnified %1$s times. The photo is not cropped.</string>
     <string name="remote_action_reset_zoom">Show the whole frame</string>
+    <string name="remote_imports_paused">Import paused</string>
+    <plurals name="remote_imports_paused_description">
+        <item quantity="one">%d photo waits to import until Remote is closed</item>
+        <item quantity="other">%d photos wait to import until Remote is closed</item>
+    </plurals>
     <string name="remote_saving">Saving photo</string>
     <plurals name="remote_countdown_description">
         <item quantity="one">Photo in %1$d second</item>

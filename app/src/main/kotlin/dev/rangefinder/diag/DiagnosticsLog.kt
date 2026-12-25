@@ -17,8 +17,8 @@ class DiagnosticsLog(private val capacity: Int = 4000) {
     /** [tag] names the area, e.g. "ble", "wifi", "ptp". */
     fun log(tag: String, message: String) {
         val line = "${time.format(Instant.now())} [$tag] $message"
-        // Debug builds mirror to logcat so a session can be watched live over USB.
-        if (BuildConfig.DEBUG) {
+        // Debug and benchmark builds mirror to logcat so a session can be watched live over USB.
+        if (BuildConfig.DEV_SWITCHES) {
             try {
                 Log.d("RF", "[$tag] $message")
             } catch (_: RuntimeException) {

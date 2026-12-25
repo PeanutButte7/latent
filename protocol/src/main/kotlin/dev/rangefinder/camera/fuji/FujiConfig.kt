@@ -62,6 +62,15 @@ internal data class FujiConfig(
     val streamRetryPause: Duration = 100.milliseconds,
     val closeTimeout: Duration = 3.seconds,
 
+    /**
+     * How much of a file to ask for at once. While one piece is under way the camera does nothing else,
+     * so this is also how long browsing and Remote may have to wait for an import.
+     *
+     * UNVERIFIED: whether larger pieces are accepted and faster. Change it, import the same photo and
+     * compare "camera" in the `download` timing lines.
+     */
+    val partialReadBytes: Int = 0x100000,
+
     /** Anything slower than this gets a timing line of its own. */
     val slow: Duration = 500.milliseconds,
 )

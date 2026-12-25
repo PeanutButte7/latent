@@ -8,6 +8,8 @@ import android.content.Intent
 import android.os.SystemClock
 import dev.rangefinder.RangefinderApp
 import dev.rangefinder.link.ReleaseAlarm
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
@@ -29,20 +31,28 @@ class ReleaseWifiReceiver : BroadcastReceiver() {
     }
 }
 
-internal class AndroidReleaseAlarm(private val context: Context) : ReleaseAlarm {
-    private val alarms = context.getSystemService(AlarmManager::class.java)
-    private val intent: PendingIntent = PendingIntent.getBroadcast(
-        context,
-        0,
-        Intent(context, ReleaseWifiReceiver::class.java),
-        PendingIntent.FLAG_IMMUTABLE,
-    )
+/**
+ * Talks to the system in the background: the first [cancel] comes while the app starts, when the main
+ * thread has a first frame to draw. One call at a time, so that the last one wins.
+ */
+internal class AndroidReleaseAlarm(private val context: Context, private val scope: CoroutineScope) : ReleaseAlarm {
+    private val inOrder = Dispatchers.IO.limitedParallelism(1)
+    private val alarms by lazy { context.getSystemService(AlarmManager::class.java) }
+    private val intent: PendingIntent by lazy {
+        PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(context, ReleaseWifiReceiver::class.java),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
 
-    override fun set(after: Duration) = alarms.setAndAllowWhileIdle(
-        AlarmManager.ELAPSED_REALTIME_WAKEUP,
-        SystemClock.elapsedRealtime() + after.inWholeMilliseconds,
-        intent,
-    )
+    override fun set(after: Duration) {
+        val time = SystemClock.elapsedRealtime() + after.inWholeMilliseconds
+        scope.launch(inOrder) { alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, time, intent) }
+    }
 
-    override fun cancel() = alarms.cancel(intent)
+    override fun cancel() {
+        scope.launch(inOrder) { alarms.cancel(intent) }
+    }
 }

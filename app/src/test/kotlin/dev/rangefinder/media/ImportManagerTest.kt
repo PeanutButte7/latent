@@ -1,17 +1,28 @@
 package dev.rangefinder.media
 
+import dev.rangefinder.camera.CameraMode
 import dev.rangefinder.camera.DisconnectReason
 import dev.rangefinder.camera.MediaKind
+import dev.rangefinder.camera.fake.FakeCamera
+import dev.rangefinder.camera.fake.FakeOriginals
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
+import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ImportManagerTest {
@@ -56,7 +67,7 @@ class ImportManagerTest {
         camera.disconnect(DisconnectReason.ClosedByCamera)
         media.imports.phase.first { it == ImportPhase.Waiting }
         advanceTimeBy(1_000)
-        assertEquals(0, media.store.open)
+        assertEquals("kept, to carry on with", 1, media.store.open)
         assertTrue(media.store.album.value.isEmpty())
 
         media.link.openWifi()
@@ -75,7 +86,7 @@ class ImportManagerTest {
         runCurrent()
         assertEquals(ImportPhase.Idle, media.imports.phase.value)
         assertEquals(0, media.store.open)
-        assertEquals(1, media.store.discarded)
+        assertEquals("the one under way, and the one made ready", 2, media.store.discarded)
         assertTrue(media.store.album.value.isEmpty())
     }
 
@@ -86,11 +97,150 @@ class ImportManagerTest {
         media.store.full = true
         media.imports.enqueue(media.files().filter { it.info.kind == MediaKind.Jpeg }.take(1))
         assertEquals(ImportFailure.Storage, media.finishImports().entries.single().failure)
+        runCurrent()
         assertEquals(0, media.store.open)
 
         media.store.full = false
         media.imports.retryFailed()
         media.imports.queue.first { it.count(ImportStatus.Done) == 1 }
+    }
+
+    /** What the camera would send for [file] if nothing came in between. */
+    private suspend fun FakeCamera.original(file: CameraFile) =
+        ByteArrayOutputStream().also { openGallery().download(file.info.handle, it) }.toByteArray()
+
+    private val large = FakeOriginals(sizeBytes = 20_000_000)
+    private val MediaHarness.jpegs get() = files().filter { it.info.kind == MediaKind.Jpeg }
+
+    /** Watches that the progress of the batch never goes back. */
+    private fun TestScope.watchProgress(media: MediaHarness): List<Float> {
+        val seen = mutableListOf<Float>()
+        backgroundScope.launch {
+            combine(media.imports.queue, media.imports.progress) { queue, now -> queue.fraction(now) }.collect(seen::add)
+        }
+        return seen
+    }
+
+    @Test
+    fun `browsing holds up an import for as long as it takes, without sending anything twice`() = runTest {
+        for (automatic in listOf(true, false)) {
+            val media = MediaHarness(this, folder.newFile(), originals = large)
+            val camera = media.connect()
+            val file = media.jpegs.first()
+            advanceTimeBy(60_000) // Everything there is to read ahead.
+            val progress = watchProgress(media)
+            media.imports.enqueue(listOf(file), automatic)
+            val begun = currentTime
+            repeat(5) {
+                advanceTimeBy(1_500)
+                val asked = currentTime
+                media.scheduler.request("cell $it", RequestPriority.VisibleThumbnail) { delay(100) }
+                assertTrue("waited ${currentTime - asked} ms", currentTime - asked <= 525 + 100)
+            }
+            media.finishImports()
+            val took = currentTime - begun
+            // Each time: the request, a pause for the next step on screen, and asking what file this is.
+            assertTrue("took $took ms", took <= 10_000 + 5 * (100 + 300 + 140) + 50)
+            assertArrayEquals(camera.original(file), media.store.contents.single())
+            assertEquals(progress.sorted(), progress)
+            assertEquals(1f, progress.last())
+        }
+    }
+
+    @Test
+    fun `Remote interrupts an import, which carries on once Remote is closed`() = runTest {
+        val media = MediaHarness(this, folder.newFile(), originals = large)
+        val camera = media.connect()
+        val file = media.jpegs.first()
+        advanceTimeBy(60_000)
+        val progress = watchProgress(media)
+        media.imports.enqueue(listOf(file))
+        advanceTimeBy(6_000)
+        media.library.setRemoteOpen(true)
+        val opening = currentTime
+        camera.openRemote()
+        assertTrue("Remote waited ${currentTime - opening} ms", currentTime - opening <= 525 + 400)
+        media.library.onScreenPaused()
+        advanceTimeBy(30_000)
+        assertEquals(ImportPhase.RemoteOpen, media.imports.phase.value)
+        assertEquals(LibraryPhase.RemoteInUse, media.library.state.value.phase)
+        assertEquals(CameraMode.Remote, camera.mode.value)
+
+        // No library screen has arrived yet.
+        media.library.setRemoteOpen(false)
+        val closed = currentTime
+        media.imports.phase.first { it == ImportPhase.Running }
+        assertTrue("took ${currentTime - closed} ms", currentTime - closed <= 600)
+        media.finishImports()
+        assertTrue("sent the rest only", currentTime - closed <= 4_000 + 1_500)
+        assertArrayEquals(camera.original(file), media.store.contents.single())
+        assertEquals(progress.sorted(), progress)
+    }
+
+    @Test
+    fun `the camera does not wait while the phone creates and publishes files`() = runTest {
+        val media = MediaHarness(this, folder.newFile(), originals = large)
+        media.connect()
+        advanceTimeBy(60_000)
+        media.store.savingTime = 500.milliseconds
+        val begun = currentTime
+        media.imports.enqueue(media.jpegs.take(4))
+        assertEquals(4, media.finishImports().count(ImportStatus.Done))
+        // The first file is created before, and the last one published after.
+        assertEquals(40_000 + 1_000.0, (currentTime - begun).toDouble(), 20.0)
+        assertEquals(0, media.store.open)
+    }
+
+    @Test
+    fun `starts over if the file is not the one that was interrupted`() = runTest {
+        val media = MediaHarness(this, folder.newFile(), originals = large)
+        val camera = media.connect()
+        val file = media.jpegs.first()
+        advanceTimeBy(60_000)
+        val progress = watchProgress(media)
+        media.changesOnce = true
+        media.imports.enqueue(listOf(file))
+        advanceTimeBy(5_000)
+        media.scheduler.request("cell", RequestPriority.VisibleThumbnail) { }
+        assertEquals(1, media.finishImports().count(ImportStatus.Done))
+        assertArrayEquals(camera.original(file), media.store.contents.single())
+        assertEquals(progress.sorted(), progress)
+    }
+
+    @Test
+    fun `a camera that does not carry on gets to send files whole`() = runTest {
+        val media = MediaHarness(this, folder.newFile(), originals = large)
+        val camera = media.connect()
+        val (first, second) = media.jpegs
+        advanceTimeBy(60_000)
+        media.carryingOnFails = true
+        media.imports.enqueue(listOf(first, second))
+        val browsing = launch {
+            while (true) {
+                delay(2_000)
+                media.scheduler.request("cell", RequestPriority.VisibleThumbnail) { }
+            }
+        }
+        val queue = media.finishImports()
+        browsing.cancel()
+        assertEquals(2, queue.count(ImportStatus.Done))
+        assertEquals(1, queue.entries.first().attempts)
+        assertArrayEquals(camera.original(first), media.store.contents.first())
+        assertArrayEquals(camera.original(second), media.store.contents.last())
+    }
+
+    @Test
+    fun `cancelling while Remote is open deletes what there is`() = runTest {
+        val media = MediaHarness(this, folder.newFile(), originals = large)
+        media.connect()
+        media.imports.enqueue(media.jpegs.take(3))
+        advanceTimeBy(5_000)
+        media.library.setRemoteOpen(true)
+        advanceTimeBy(1_000)
+        assertEquals("the one interrupted, and the one made ready", 2, media.store.open)
+        media.imports.cancelAll()
+        runCurrent()
+        assertEquals(0, media.store.open)
     }
 
     @Test

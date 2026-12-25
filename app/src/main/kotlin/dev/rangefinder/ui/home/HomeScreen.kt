@@ -1,6 +1,7 @@
 package dev.rangefinder.ui.home
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -110,6 +111,9 @@ fun HomeScreen(
     val importedGrid = rememberMasonryState()
     val gridTimer = rememberGridTimer(media.camera, cameraGrid, columns)
     if (tab == ViewerSource.Camera && columns != null) LoadAhead(media.camera, cameraGrid, columns)
+    // For benchmarks, and for Android to learn what a start needs.
+    ReportDrawnWhen { gridTimer.hasPictures }
+    if (gridTimer.hasPictures) LaunchedEffect(graph) { graph.logStart("a picture in every cell") }
     val selection = remember(tab) { GridSelection() }
     val onStatusAction = rememberStatusActions(model)
     val startImport = rememberImportStarter()
@@ -162,11 +166,7 @@ fun HomeScreen(
         },
         floatingActionButton = {
             LargeFloatingActionButton(
-                onClick = {
-                    onOpenRemote()
-                    // After leaving, so that the library does not take the camera straight back.
-                    media.camera.releaseCamera()
-                },
+                onClick = onOpenRemote,
             ) {
                 Icon(
                     painterResource(R.drawable.ic_library_camera),
@@ -228,7 +228,8 @@ fun HomeScreen(
                             stringResource(R.string.library_camera_empty_hint),
                             gridPadding,
                         )
-                        current != null -> ConnectionPage(current, gridPadding, onStatusAction)
+                        // Moments after the start the photos from last time take its place.
+                        current != null && library.restored -> ConnectionPage(current, gridPadding, onStatusAction)
                     }
                     ViewerSource.Imported -> {
                         val items = importedItems

@@ -34,7 +34,12 @@ internal class FakeFile(
 )
 
 /** The memory card. Outlives a connection, so photos taken in one session are there in the next. */
-internal class FakeCard(itemCount: Int, private val clock: () -> Long) {
+internal class FakeCard(
+    itemCount: Int,
+    private val clock: () -> Long,
+    /** Size of every JPEG; null for a plausible mix. */
+    private val jpegBytes: Long? = null,
+) {
     private val files = LinkedHashMap<MediaHandle, FakeFile>()
     private var nextHandle = 1
     private var nextFileNumber = 4127
@@ -96,7 +101,7 @@ internal class FakeCard(itemCount: Int, private val clock: () -> Long) {
         val (extension, size) = when (kind) {
             MediaKind.Raw -> "RAF" to random.nextLong(47_000_000, 56_000_000)
             MediaKind.Movie -> "MOV" to random.nextLong(90_000_000, 900_000_000)
-            else -> "JPG" to random.nextLong(5_000_000, 8_500_000)
+            else -> "JPG" to random.nextLong(5_000_000, 8_500_000).let { jpegBytes ?: it }
         }
         val (long, short) = if (kind == MediaKind.Movie) 3840 to 2160 else 6240 to 4160
         // The camera describes the pixels as stored, not as looked at.

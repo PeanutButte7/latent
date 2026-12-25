@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import kotlin.time.Duration.Companion.milliseconds
@@ -81,6 +83,9 @@ class ImportedLibrary(
     scope: CoroutineScope,
 ) {
     private val changes = Channel<Unit>(Channel.CONFLATED)
+
+    /** Held while [items] is replaced, so that an older reading never overwrites a newer one. */
+    private val reading = Mutex()
     private val _items = MutableStateFlow<List<ImportedItem>?>(null)
 
     /** Newest first; null until first read. */
@@ -99,13 +104,14 @@ class ImportedLibrary(
     }
 
     init {
-        // Lives as long as the process, like this object.
-        resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
-        resolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer)
         scope.launch {
+            // Lives as long as the process, like this object. Before the first query, so that no change
+            // is missed, but not on the main thread, which is busy with the first frame.
+            resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
+            resolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer)
             ledger.load()
             while (true) {
-                _items.value = query()
+                reading.withLock { _items.value = query() }
                 changes.receive()
                 delay(200.milliseconds) // Changes come in bursts.
                 changes.tryReceive()
@@ -117,7 +123,14 @@ class ImportedLibrary(
         changes.trySend(Unit)
     }
 
-    private suspend fun query(): List<ImportedItem> = withContext(Dispatchers.IO) {
+    /** Lists a photo that was just imported, without waiting for the system to report the change. */
+    suspend fun add(id: Long) = reading.withLock {
+        val known = _items.value ?: return@withLock
+        _items.value = (known.filter { it.id != id } + query(id)).sortedWith(NEWEST_FIRST)
+    }
+
+    /** The whole album, or only the photo with [id]. */
+    private suspend fun query(id: Long? = null): List<ImportedItem> = withContext(Dispatchers.IO) {
         val items = mutableListOf<ImportedItem>()
         resolver.query(
             MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
@@ -127,7 +140,8 @@ class ImportedLibrary(
                 FileColumns.DATE_TAKEN,
             ),
             "${FileColumns.RELATIVE_PATH} = ? AND ${FileColumns.MEDIA_TYPE} IN " +
-                "(${FileColumns.MEDIA_TYPE_IMAGE}, ${FileColumns.MEDIA_TYPE_VIDEO})",
+                "(${FileColumns.MEDIA_TYPE_IMAGE}, ${FileColumns.MEDIA_TYPE_VIDEO})" +
+                if (id == null) "" else " AND ${FileColumns._ID} = $id",
             arrayOf(ALBUM_PATH),
             "${FileColumns.DATE_TAKEN} DESC, ${FileColumns.DISPLAY_NAME} DESC",
         )?.use { cursor ->
@@ -182,5 +196,9 @@ class ImportedLibrary(
     companion object {
         /** MediaStore stores relative paths with the trailing slash. */
         const val ALBUM_PATH = "DCIM/Rangefinder/"
+
+        /** The order of the query. */
+        private val NEWEST_FIRST =
+            compareByDescending<ImportedItem> { it.takenAtMillis ?: Long.MIN_VALUE }.thenByDescending { it.fileName }
     }
 }

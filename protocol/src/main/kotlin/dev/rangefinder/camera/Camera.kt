@@ -113,6 +113,25 @@ data class MediaInfo(
 
 data class TransferProgress(val bytesTransferred: Long, val totalBytes: Long?)
 
+/** What the phone already has of a file whose download was stopped. */
+class DownloadedPart(
+    val bytes: Long,
+    /** Size of the whole file as reported back then; null if the camera did not say. */
+    val totalBytes: Long?,
+    /** The first bytes of the file, by which it is recognised. */
+    val beginning: ByteArray,
+)
+
+enum class DownloadEnd {
+    Complete,
+
+    /** Because the caller wanted it to. Everything passed to the sink counts. */
+    Stopped,
+
+    /** This is not the file that the part came from. Nothing was written; start over without it. */
+    Changed,
+}
+
 interface CameraGallery {
     /** All handles on the active card, newest first. Cheap: does not fetch per-file info. */
     suspend fun handles(): List<MediaHandle>
@@ -139,6 +158,26 @@ interface CameraGallery {
         sink: OutputStream,
         onProgress: (TransferProgress) -> Unit = {},
     )
+
+    /**
+     * Like the other [download], but can be stopped and carried on. Appends to [sink] what comes
+     * [after] the part the phone already has, once the camera's file is known to begin the same and to
+     * have the same size. [stop] is asked whenever a piece has been written: stopping there loses
+     * nothing, while cancelling may lose the piece under way. At least one piece is sent each time.
+     *
+     * This version, for galleries without the ability, only ever sends whole files.
+     */
+    suspend fun download(
+        handle: MediaHandle,
+        sink: OutputStream,
+        after: DownloadedPart?,
+        stop: () -> Boolean,
+        onProgress: (TransferProgress) -> Unit,
+    ): DownloadEnd {
+        if (after != null) return DownloadEnd.Changed
+        download(handle, sink, onProgress)
+        return DownloadEnd.Complete
+    }
 
     /** Emits handles of files that appear on the card while the gallery is open. */
     val added: Flow<MediaHandle>

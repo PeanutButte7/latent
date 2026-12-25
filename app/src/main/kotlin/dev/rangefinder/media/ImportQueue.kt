@@ -31,6 +31,8 @@ data class ImportEntry(
     val status: ImportStatus = ImportStatus.Queued,
     val failure: ImportFailure? = null,
     val attempts: Int = 0,
+    /** How much of the file is on the phone, 0 to 1, as of the last time its transfer stopped. */
+    val received: Float = 0f,
 ) {
     val key: MediaKey get() = file.key
 }
@@ -76,8 +78,12 @@ data class ImportQueue(val entries: List<ImportEntry> = emptyList()) {
 
     fun refuse(key: MediaKey) = update(key, ImportStatus.Running) { it.copy(status = ImportStatus.Refused) }
 
-    /** The link dropped mid-way. Not the file's fault, so it does not count as an attempt. */
+    /** Something else needed the camera. Not the file's fault, so it does not count as an attempt. */
     fun interrupt(key: MediaKey) = update(key, ImportStatus.Running) { it.copy(status = ImportStatus.Queued) }
+
+    /** Never goes back, not even if the file has to be sent again. */
+    fun receive(key: MediaKey, fraction: Float) =
+        update(key, ImportStatus.Running) { it.copy(received = maxOf(it.received, fraction)) }
 
     /** Camera errors are often momentary, so they get [MAX_ATTEMPTS] tries before giving up. */
     fun fail(key: MediaKey, failure: ImportFailure) = update(key, ImportStatus.Running) {
