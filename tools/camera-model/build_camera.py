@@ -16,6 +16,7 @@ import struct
 import sys
 
 import bpy
+import bmesh  # only there once bpy is
 import numpy as np
 from mathutils import Matrix, Vector
 
@@ -27,6 +28,13 @@ W, D, H = 128.0, 33.0, 67.0  # the body without what sticks out
 FRONT, BACK = -D / 2, D / 2
 LENS_X, LENS_Z = 4.0, 33.0
 SEAM_LOW, SEAM_HIGH = 6.0, 49.0  # the leatherette is between these
+
+# The leaves that close the lens. The app turns each around its pivot by IRIS_TURN in HeroRenderer.kt:
+# at rest they meet in the middle, and turned they are hidden behind the bezel all the way.
+LEAVES = 9
+LEAF_REACH = 12.2
+LEAF_PIVOT = (0.0, -22.0)  # of the first one, from the middle of the lens
+LEAF_HEIGHT = 8.7
 
 SPREAD = 1.9  # how far the ground shadow reaches, in footprints
 
@@ -113,6 +121,8 @@ def make_materials():
         "flash": material("flash", (0.78, 0.79, 0.80), 0.0, 0.16, coat=1.0),
         "window": material("window", (0.012, 0.010, 0.022), 0.0, 0.05, coat=1.0),
         # The coating: what little it reflects is violet and green.
+        "lens_front": material("lens_front", (0.05, 0.04, 0.09), 0.0, 0.03, alpha=0.12),
+        "leaf": material("leaf", (0.46, 0.46, 0.47), 0.9, 0.38),
         "lens_glass": material("lens_glass", (0.032, 0.016, 0.062), 0.6, 0.03),
         "lens_glass_edge": material("lens_glass_edge", (0.010, 0.011, 0.016), 0.3, 0.03),
         "lens_glass_inner": material("lens_glass_inner", (0.010, 0.034, 0.036), 0.6, 0.03),
@@ -500,10 +510,11 @@ def build_lens(root):
         # In front of the focus ring: the ring that comes off for a hood or a filter.
         lathe("front_ring", [(25.3, 13.9), (25.9, 14.0), (26.1, 14.3), (26.1, 16.7), (25.7, 17.3), (24.9, 17.6), (23.7, 17.6),
                              (23.3, 17.2), (23.2, 16.4)], "silver_bright", at, "front", 112, cap_end=False),
-        lathe("hood", [(23.2, 16.6), (22.9, 16.2), (22.6, 15.6), (21.8, 15.4), (21.6, 14.5), (20.8, 14.3), (20.6, 13.4),
+        lathe("cone", [(23.2, 16.6), (22.9, 16.2), (22.6, 15.6), (21.8, 15.4), (21.6, 14.5), (20.8, 14.3), (20.6, 13.4),
                        (19.6, 13.2), (14.6, 12.2)], "black", at, "front", 96, cap_end=False),
-        lathe("bezel", [(14.9, 12.1), (14.6, 12.7), (13.9, 12.8), (13.4, 12.2), (13.1, 10.8)], "black_metal", at, "front", 80, cap_end=False),
-        lathe("well", [(13.2, 11.2), (10.8, 8.0), (8.4, 6.0), (8.0, 5.2)], "hollow", at, "front", 56),
+        lathe("bezel", [(14.9, 12.1), (14.6, 12.7), (13.9, 12.8), (13.4, 12.2), (13.1, 10.8), (11.4, 10.0), (11.3, 9.5)],
+              "black_metal", at, "front", 80, cap_end=False),
+        lathe("well", [(14.0, 5.7), (0.05, 5.6)], "hollow", at, "front", 56),
     ]
     around = "ASPHERICAL   f=23mm   1:2   " * 2
     barrel += text_ring(around, 17.4, 1.75, at, 12.9)
@@ -526,11 +537,76 @@ def build_lens(root):
     focus = [knurled("focus", 26.6, 9.3, 13.8, 104, 0.5, "silver", at, "front", 0.45, cap_end=False)]
     parts.append(join("ring_focus", focus, at, empty))
 
-    glass = [
-        dome("front_element", 13.4, 11.3, 2.0, "lens_glass", at),
-    ]
-    parts.append(join("lens_glass", glass, at, empty))
+    # What one sees through the open leaves, and the clear element in front of them.
+    parts.append(join("lens_glass", [dome("inner_element", 12.6, 5.8, 2.0, "lens_glass", at)], at, empty))
+    front = dome("front_element", 13.4, 11.3, 2.0, "lens_front", at)
+    for f in front.data.polygons:
+        f.material_index = 0
+    parts.append(join("lens_front", [front], at, empty))
+    for k in range(LEAVES):
+        parts.append(leaf(k, at, empty))
+    parts.append(join("hood", build_hood(at), at, empty))
     return parts
+
+
+def leaf(k, at, parent):
+    """One leaf of the shutter. Its curved edges follow those of its neighbours, and as it lies a little
+    askew its leading edge covers the next one."""
+    share = 360 / LEAVES
+    across, along = 8, 10
+    verts, faces = [(0, 0, LEAF_HEIGHT)], []
+    for i in range(1, along + 1):
+        r = LEAF_REACH * i / along
+        for j in range(across + 1):
+            a = share * 1.18 * j / across
+            askew = 0.11 * r * math.sin(math.radians(a - share / 2))
+            a = math.radians(a + 40 * i / along)
+            verts.append((r * math.cos(a), r * math.sin(a), LEAF_HEIGHT + askew))
+    at_ring = lambda i, j: 1 + (i - 1) * (across + 1) + j
+    for j in range(across):
+        faces.append((0, at_ring(1, j), at_ring(1, j + 1)))
+        for i in range(1, along):
+            faces.append((at_ring(i, j), at_ring(i + 1, j), at_ring(i + 1, j + 1), at_ring(i, j + 1)))
+    obj = mesh("leaf", verts, faces, "leaf")
+    turn = Matrix.Rotation(math.radians(k * share), 4, "Z")
+    obj.data.transform(turn)
+    pivot = turn @ Vector((*LEAF_PIVOT, LEAF_HEIGHT))
+    return join(f"iris_{k}", [place(obj, at, "front")], tuple(Vector(at) + TURN["front"] @ pivot), parent)
+
+
+def build_hood(at):
+    """The square hood of metal, open at its sides, and the ring that holds it on the lens."""
+    ring = knurled("adapter", 27.2, 13.7, 18.4, 90, 0.4, "silver", at, "front", 0.45, cap_end=False)
+    # Once round the wall: up its outside, over the lip and back down its inside.
+    wall = [(53.4, 53.4, 26.7, 18.0), (53.6, 47.4, 12.0, 19.0), (55.4, 44.6, 7.0, 19.4), (56.0, 45.2, 7.0, 20.0),
+            (61.2, 48.4, 6.0, 33.2), (60.9, 48.1, 5.8, 33.7), (60.2, 47.4, 5.5, 33.9),
+            (58.4, 45.6, 4.6, 33.9), (57.9, 45.1, 4.4, 33.4), (53.0, 42.4, 5.4, 20.8), (46.6, 42.0, 14.0, 20.2),
+            (46.4, 46.4, 23.2, 18.0)]
+    rings = [[(x, y, z) for x, y in rounded_rect(w, h, r, 8)] for w, h, r, z in wall]
+    frame = loft("frame", rings + rings[:1], "silver", False, False)
+    # The ends of the ring are the same points twice.
+    clean = bmesh.new()
+    clean.from_mesh(frame.data)
+    bmesh.ops.remove_doubles(clean, verts=clean.verts, dist=1e-4)
+    clean.to_mesh(frame.data)
+    clean.free()
+    frame.data.materials.append(M["black"])
+    for f in frame.data.polygons:
+        f.material_index = 1 if f.center.z > 18.1 and f.normal.dot(Vector((f.center.x, f.center.y, 0))) < -1 else 0
+    for facing, offsets, length in (("up", (-16.5, 0, 16.5), 13.0), ("down", (-16.5, 0, 16.5), 13.0),
+                                    ("left", (-9, 9), 13.0), ("right", (-9, 9), 13.0)):
+        for offset in offsets:
+            # Made around the lens like the frame: up and down is Y here, and the lens looks along Z.
+            slot = slab("slot", length, 3.6, 1.8, [(0, 16), (0, 40)], "silver")
+            if facing in ("up", "down"):
+                slot.data.transform(Matrix.Rotation(math.radians(-90 if facing == "up" else 90), 4, "X"))
+                slot.data.transform(Matrix.Translation((offset, 0, 27.0)))
+            else:
+                slot.data.transform(Matrix.Rotation(math.radians(90), 4, "Z"))
+                slot.data.transform(Matrix.Rotation(math.radians(90 if facing == "right" else -90), 4, "Y"))
+                slot.data.transform(Matrix.Translation((0, offset, 27.0)))
+            cut(frame, slot)
+    return [ring, place(frame, at, "front")]
 
 
 def dome(name, r, base, bulge, mat, at, segments=56, steps=7):
