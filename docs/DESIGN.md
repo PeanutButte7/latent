@@ -12,8 +12,9 @@ component already does by default, the Material default wins.
    dynamic colour from the wallpaper. No custom fonts.
 2. **Custom only where Material has nothing.** Custom drawing, gestures and motion are allowed
    only for: the live-view surface and its overlays, the shutter button, the settings dial, the
-   photo viewer's zoom and swipe-to-dismiss, the last shot's way to its button, pinch-to-change-columns in the grid, and the
-   grid's masonry layout (the stock one moves photos to other columns when a size changes).
+   photo viewer's zoom and swipe-to-dismiss, the last shot's way to its button,
+   pinch-to-change-columns in the grid, and the grid's masonry layout (the stock one moves photos
+   to other columns when a size changes).
 3. **The remote screen should feel like the phone's own camera app.** Someone who has used the
    Pixel camera should need no instruction. Same layout logic, same gestures, same vocabulary.
 4. **Status is always honest and visible.** The user always knows whether the camera is connected,
