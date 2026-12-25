@@ -224,6 +224,8 @@ internal class RemoteController(
     private suspend fun mirror(remote: CameraRemote): Unit = coroutineScope {
         launch {
             remote.settings.collect {
+                // Until it has listed any, the last known ones will do.
+                if (it.isEmpty()) return@collect
                 cameraSettings = it
                 publishSettings()
             }
@@ -255,6 +257,8 @@ internal class RemoteController(
         attached.value = null
         liveSince = null
         pending.clear()
+        queued = false
+        countDown(null)
         _state.update {
             it.copy(phase = phase, reconnecting = reconnecting, status = RemoteStatus(), focusPoint = null, openDial = null)
         }
@@ -302,6 +306,11 @@ internal class RemoteController(
                 mode = if (status.recordingMovie) ShootingMode.Video else it.mode,
             )
         }
+        if (status.selfTimer != before.status.selfTimer) {
+            // The camera and we get to the end at about the same time, and either may be first.
+            if (status.selfTimer == null && status.busy && counting?.isActive == true) timerRanOut()
+            countDown(status.selfTimer)
+        }
         // While a photo is being taken the shutter haptic has already said enough.
         if (status.focus != before.status.focus && !before.capturing) {
             if (status.focus == FocusState.Locked) emit(RemoteEvent.FocusLocked)
@@ -337,6 +346,10 @@ internal class RemoteController(
 
     // -- Settings --------------------------------------------------------------------------------
 
+    /** Fills the screen with what the camera said last time, until it speaks for itself. */
+    fun startFrom(settings: Map<SettingId, RemoteSetting>) =
+        _state.update { if (it.settings.isEmpty()) it.copy(settings = settings) else it }
+
     private var cameraSettings: Map<SettingId, RemoteSetting> = emptyMap()
 
     /** Values on their way to the camera. Only the newest per setting matters. */
@@ -358,7 +371,7 @@ internal class RemoteController(
 
     /** Opens the dial for [id], or closes it if it is already open. */
     fun toggleDial(id: SettingId) = _state.update { state ->
-        val changeable = state.settings[id]?.options?.isNotEmpty() == true
+        val changeable = state.live && state.settings[id]?.options?.isNotEmpty() == true
         state.copy(openDial = if (changeable && id != state.openDial) id else null)
     }
 
@@ -385,7 +398,9 @@ internal class RemoteController(
     /** Returns false if the camera refused. */
     private suspend fun send(id: SettingId, option: SettingOption): Boolean = try {
         onRemote { remote ->
+            val asked = timeSource.markNow()
             remote.set(id, option)
+            timing("setting $id: taken after ${asked.elapsedNow().inWholeMilliseconds} ms")
             // Keep showing the new value until the camera's own report of it arrives.
             withTimeoutOrNull(1.seconds) {
                 remote.settings.first { it[id]?.current?.raw == option.raw || pending[id] !== option }
@@ -450,8 +465,15 @@ internal class RemoteController(
     private var heldRemote: CameraRemote? = null
 
     /** Returns true if the press was accepted and [press] now expects an up or cancel. */
-    fun pressShutter(): Boolean =
-        _state.value.canShoot && press.down(canHalfPress = _state.value.mode == ShootingMode.Photo)
+    fun pressShutter(): Boolean {
+        val state = _state.value
+        // While a photo is being taken there is nothing to focus for.
+        return (state.canShoot || state.canQueue) &&
+            press.down(canHalfPress = state.mode == ShootingMode.Photo && !state.capturing)
+    }
+
+    /** A press that came while a photo was being taken. More than one would go on after the finger has stopped. */
+    private var queued = false
 
     fun setMode(mode: ShootingMode) {
         if (!_state.value.recording && !_state.value.busy) _state.update { it.copy(mode = mode) }
@@ -501,10 +523,21 @@ internal class RemoteController(
 
     private fun shoot() {
         if (_state.value.mode == ShootingMode.Video) return toggleMovie()
+        if (_state.value.canQueue) {
+            queued = true
+            return emit(RemoteEvent.ShutterFired)
+        }
         if (_state.value.capturing) return releaseHalfPress()
-        val pressed = timeSource.markNow()
-        val shot = _state.updateAndGet { it.copy(capturing = true, shots = it.shots + 1) }
         emit(RemoteEvent.ShutterFired)
+        takePhoto()
+    }
+
+    private fun takePhoto() {
+        val pressed = timeSource.markNow()
+        exposureDue = true
+        val shot = _state.updateAndGet { it.copy(capturing = true, shots = it.shots + 1) }
+        // With the self-timer the photo is taken later, and only the camera knows when.
+        if (!shot.hasSelfTimer) showExposure()
         commandScope.launch {
             shutter.withLock {
                 val via = held ?: route()
@@ -519,15 +552,59 @@ internal class RemoteController(
                     emit(RemoteEvent.BluetoothShutterFailed)
                 } finally {
                     held = null
+                    exposureDue = false
                     _state.update { it.copy(capturing = false) }
                     timing("capture: ready again ${pressed.elapsedNow().inWholeMilliseconds} ms after the press, over $via")
                 }
             }
+            if (queued) {
+                queued = false
+                if (_state.value.live && _state.value.mode == ShootingMode.Photo) takePhoto()
+            }
         }
     }
 
+    // -- Self-timer ------------------------------------------------------------------------------
+
+    /** The photo being taken has not been shown to be. */
+    private var exposureDue = false
+
+    private fun showExposure() {
+        if (!exposureDue) return
+        exposureDue = false
+        _state.update { it.copy(exposures = it.exposures + 1) }
+    }
+
+    private var counting: Job? = null
+
+    /** Counts along with the camera, which has just begun to wait for [timer]; null if it no longer waits. */
+    private fun countDown(timer: Duration?) {
+        counting?.cancel()
+        counting = null
+        _state.update { it.copy(countdown = null) }
+        if (timer == null) return
+        val started = timeSource.markNow()
+        counting = scope.launch {
+            for (left in timer.inWholeSeconds.toInt() downTo 1) {
+                _state.update { it.copy(countdown = left) }
+                // The press itself could be felt already.
+                if (left.seconds < timer) emit(RemoteEvent.TimerTick)
+                delay(timer - (left - 1).seconds - started.elapsedNow())
+            }
+            _state.update { it.copy(countdown = null) }
+            timerRanOut()
+        }
+    }
+
+    private fun timerRanOut() {
+        showExposure()
+        emit(RemoteEvent.ShutterFired)
+    }
+
     private suspend fun captureOverWifi(shot: RemoteUiState, pressed: TimeMark) {
+        timing("capture: asked for ${pressed.elapsedNow().inWholeMilliseconds} ms after the press")
         val (remote, taken) = onRemote { it to it.capture() }
+        showExposure()
         // The next photo does not wait for any of this.
         commandScope.launch {
             val preview = unlessRefused { remote.lastCapturePreview() }

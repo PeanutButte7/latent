@@ -11,6 +11,7 @@ import dev.rangefinder.camera.ConnectParams
 import dev.rangefinder.camera.ConnectStatus
 import dev.rangefinder.camera.DisconnectReason
 import dev.rangefinder.camera.FocusState
+import dev.rangefinder.camera.RemoteSetting
 import dev.rangefinder.camera.SettingId
 import dev.rangefinder.camera.SettingOption
 import dev.rangefinder.camera.SocketProvider
@@ -544,5 +545,101 @@ class RemoteControllerTest {
         s.controller.press.up()
         s.controller.state.first { !it.recording && !it.busy }
         assertNull(s.state.recordingSince)
+    }
+
+    @Test
+    fun `one press during a photo is kept for right after it`() = runTest {
+        val s = setup()
+        s.goLive()
+        repeat(4) {
+            assertTrue(s.controller.pressShutter())
+            s.controller.press.up()
+        }
+        assertEquals("each press is felt", 4, s.events.count { it == RemoteEvent.ShutterFired })
+        advanceTimeBy(10_000)
+        assertEquals("but they do not pile up", 2, s.state.shots)
+        assertEquals(410, s.state.status.shotsRemaining)
+        assertEquals(2, s.state.exposures)
+        assertTrue(s.state.canShoot)
+    }
+
+    @Test
+    fun `a kept press is forgotten when the screen is left`() = runTest {
+        val s = setup()
+        s.goLive()
+        repeat(2) {
+            s.controller.pressShutter()
+            s.controller.press.up()
+        }
+        s.controller.onStop()
+        advanceTimeBy(10_000)
+        assertEquals(1, s.state.shots)
+    }
+
+    @Test
+    fun `the self-timer counts down, and the picture dims when it is over`() = runTest {
+        val s = setup()
+        s.goLive()
+        s.controller.set(SettingId.SelfTimer, s.state.settings.getValue(SettingId.SelfTimer).options.first { it.label == "2 s" })
+        advanceTimeBy(500)
+        val counts = mutableListOf<Int?>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            s.controller.state.collect { if (counts.lastOrNull() != it.countdown) counts += it.countdown }
+        }
+        s.controller.pressShutter()
+        s.controller.press.up()
+        advanceTimeBy(1_900)
+        assertEquals(0, s.state.exposures)
+        assertFalse("no second press meanwhile", s.controller.pressShutter())
+        advanceTimeBy(200)
+        assertEquals(1, s.state.exposures)
+        advanceTimeBy(5_000)
+        assertEquals(listOf(2, 1, null), counts)
+        assertEquals(1, s.state.exposures)
+        assertEquals(listOf(RemoteEvent.ShutterFired, RemoteEvent.TimerTick, RemoteEvent.ShutterFired), s.events)
+    }
+
+    @Test
+    fun `leaving ends the countdown`() = runTest {
+        val s = setup()
+        s.goLive()
+        s.controller.set(SettingId.SelfTimer, s.state.settings.getValue(SettingId.SelfTimer).options.first { it.label == "10 s" })
+        advanceTimeBy(500)
+        s.controller.pressShutter()
+        s.controller.press.up()
+        advanceTimeBy(3_500)
+        assertEquals(7, s.state.countdown)
+        s.controller.onStop()
+        runCurrent()
+        assertNull(s.state.countdown)
+        val events = s.events.size
+        advanceTimeBy(20_000)
+        assertEquals(events, s.events.size)
+    }
+
+    @Test
+    fun `the last known settings show until the camera has its own, and cannot be changed`() = runTest {
+        val s = setup()
+        val before = X100VSettings.isos.first { it.label == "3200" }
+        val remembered = mapOf(
+            SettingId.Iso to RemoteSetting(SettingId.Iso, before, X100VSettings.isos),
+            SettingId.Aperture to RemoteSetting(SettingId.Aperture, null, emptyList()),
+        )
+        val decoded = decodeSettings(encodeSettings(remembered) + "\nGone\ttrue\t1\tx\nnonsense")
+        assertEquals(remembered.keys, decoded.keys)
+        assertEquals(before, decoded.getValue(SettingId.Iso).current)
+        assertEquals("locked stays locked", listOf(true, false), decoded.values.map { it.options.isNotEmpty() })
+        assertTrue(decodeSettings("").isEmpty())
+
+        s.controller.startFrom(decoded)
+        s.controller.toggleDial(SettingId.Iso)
+        assertNull(s.state.openDial)
+        s.controller.set(SettingId.Iso, before)
+        assertEquals("3200", s.state.settings[SettingId.Iso]?.current?.label)
+        s.goLive()
+        s.controller.state.first { it.settings.size > 2 }
+        assertEquals("Auto", s.state.settings[SettingId.Iso]?.current?.label)
+        s.controller.startFrom(decoded)
+        assertEquals("too late", "Auto", s.state.settings[SettingId.Iso]?.current?.label)
     }
 }

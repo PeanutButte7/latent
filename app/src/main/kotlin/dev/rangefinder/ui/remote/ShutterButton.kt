@@ -90,6 +90,7 @@ internal fun ShutterButton(
         state.blind && !video -> stringResource(R.string.remote_state_bluetooth)
         else -> null
     }
+    val enabled = state.canShoot || state.canQueue
     // A button that is only busy keeps its full strength; the ring shows why it does not respond.
     val alpha = if (state.canShoot || state.busy) 1f else 0.38f
 
@@ -106,7 +107,7 @@ internal fun ShutterButton(
                 role = Role.Button
                 contentDescription = description
                 condition?.let { stateDescription = it }
-                if (!state.canShoot) disabled()
+                if (!enabled) disabled()
                 onClick {
                     currentOnPress().also { if (it) press.up() }
                 }
@@ -153,7 +154,8 @@ internal fun ShutterButton(
                 topLeft = Offset((size.width - side) / 2f, (size.height - side) / 2f),
                 size = Size(side, side),
                 cornerRadius = CornerRadius(corner),
-                alpha = if (state.capturing) 0.6f else 1f,
+                // The scale takes a frame to get going. This is there in the frame that follows the touch.
+                alpha = if (press.phase != ShutterPress.Phase.Idle || state.capturing) 0.6f else 1f,
             )
         }
         if (state.busy) CircularProgressIndicator(Modifier.fillMaxSize())

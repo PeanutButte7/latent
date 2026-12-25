@@ -46,7 +46,10 @@ internal data class RemoteUiState(
     val phase: Phase = Phase.Connecting,
     /** The connection dropped, and [phase] is on the way back by itself. */
     val reconnecting: Boolean = false,
-    /** What the camera reports, except that a value being sent to it already shows as current. */
+    /**
+     * What the camera reports, except that a value being sent to it already shows as current. While not
+     * [live], what it reported last, to look at but not to change.
+     */
     val settings: Map<SettingId, RemoteSetting> = emptyMap(),
     val status: RemoteStatus = RemoteStatus(),
     val batteryPercent: Int? = null,
@@ -59,8 +62,12 @@ internal data class RemoteUiState(
     val recordingSince: TimeMark? = null,
     val focusPoint: FocusPoint? = null,
     val lastShot: LastShot? = null,
-    /** Photos taken on this screen. Each one briefly dims the live view. */
+    /** Photos taken on this screen. */
     val shots: Int = 0,
+    /** Goes up when the shutter opens, as far as we can tell. Each time briefly dims the live view. */
+    val exposures: Int = 0,
+    /** Seconds until the self-timer takes the photo; null while it is not running. */
+    val countdown: Int? = null,
     val turn: LiveViewTurn = LiveViewTurn.Auto,
     /**
      * How the camera is held as far as we know: from the camera itself if it tells, else from the last
@@ -80,11 +87,22 @@ internal data class RemoteUiState(
 
     val canShoot: Boolean
         get() = !busy && if (mode == ShootingMode.Photo) live || blind else live
+
+    /** A press now is kept until the photo being taken is done. With the self-timer that would surprise. */
+    val canQueue: Boolean
+        get() = live && capturing && mode == ShootingMode.Photo && !hasSelfTimer
+
+    val hasSelfTimer: Boolean get() = settings[SettingId.SelfTimer]?.isOn == true
 }
+
+/** For settings with an "off". The camera has no separate flag for it; its label is the only sign. */
+internal val RemoteSetting.isOn: Boolean
+    get() = current != null && !current?.label.equals("Off", ignoreCase = true)
 
 /** Things that happen once: haptics and short messages. */
 internal sealed interface RemoteEvent {
     data object ShutterFired : RemoteEvent
+    data object TimerTick : RemoteEvent
     data object FocusLocked : RemoteEvent
     data object FocusFailed : RemoteEvent
     data class SettingRefused(val id: SettingId, val label: String) : RemoteEvent

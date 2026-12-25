@@ -33,12 +33,14 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
+import kotlin.time.TimeMark
 
 class FakeCameraRemote internal constructor(
     private val camera: FakeCamera,
     private val focusFailureRate: Float,
     private val turnEvery: Duration? = null,
     private val reportsTurns: Boolean = true,
+    private val view: FakeLiveView = FakeLiveView(),
 ) : CameraRemote {
     private val _settings = MutableStateFlow(X100VSettings.initial)
     override val settings: StateFlow<Map<SettingId, RemoteSetting>> = _settings.asStateFlow()
@@ -51,20 +53,23 @@ class FakeCameraRemote internal constructor(
     private var lastCapture: MediaHandle? = null
 
     @Volatile
+    private var taken: TimeMark? = null
+
+    @Volatile
     private var held = CameraOrientation.Landscape
 
     /** Runs beside the command connection, as on the real camera, so commands never stall it. */
     override val liveView: Flow<LiveFrame> = flow {
         while (true) {
             camera.mode.first { it == CameraMode.Remote }
+            taken?.let { it.delayUntil(view.pauseAfterPhoto) }
             val started = camera.timeSource.markNow()
             turnEvery?.let {
                 val turns = (sceneStart.elapsedNow() / it).toInt()
                 turn(TURNS[turns % TURNS.size])
             }
-            val jpeg = liveFrame()
-            emit(LiveFrame(jpeg, System.nanoTime()))
-            started.delayUntil(50.milliseconds)
+            emit(LiveFrame(nextFrame(), System.nanoTime()))
+            started.delayUntil(view.every)
         }
     }.conflate().shareIn(
         camera.scope,
@@ -73,9 +78,23 @@ class FakeCameraRemote internal constructor(
         replay = 0,
     )
 
+    private val looped = ArrayList<ByteArray>()
+    private var loopedAs: Any? = null
+    private var framesSent = 0
+
+    /** From the loop if there is one, so that drawing the scene does not limit the frame rate. */
+    private fun nextFrame(): ByteArray {
+        if (view.loop == 0) return liveFrame()
+        val look = grade(_settings.value) to held
+        if (look != loopedAs) looped.clear()
+        loopedAs = look
+        if (looped.size < view.loop) return liveFrame().also(looped::add)
+        return looped[framesSent++ % looped.size]
+    }
+
     /** The frame as the sensor sees it, on its side when the camera is. */
     private fun liveFrame(): ByteArray =
-        camera.render(currentScene(), LIVE_WIDTH, LIVE_HEIGHT, grain = 5, quality = 70, held.exif)
+        camera.render(currentScene(), view.width, view.height, grain = 5, quality = 70, held.exif)
 
     /** Simulates the photographer turning the whole camera. Photos always tell; the status may not. */
     fun turn(orientation: CameraOrientation) {
@@ -112,15 +131,21 @@ class FakeCameraRemote internal constructor(
         rejectWhileRecording()
         _status.update { it.copy(busy = true) }
         try {
-            delay((_settings.value[SettingId.SelfTimer]?.current?.raw ?: 0L).seconds)
+            val timer = (_settings.value[SettingId.SelfTimer]?.current?.raw ?: 0L).seconds
+            if (timer.isPositive()) {
+                _status.update { it.copy(selfTimer = timer) }
+                delay(timer)
+                _status.update { it.copy(selfTimer = null) }
+            }
             if (!halfPressHeld) focus()
             delay(350.milliseconds)
             val handle = camera.card.addCapture(MediaKind.Jpeg, currentScene(), held.exif)
             lastCapture = handle
+            taken = camera.timeSource.markNow()
             _status.update { it.copy(shotsRemaining = it.shotsRemaining?.minus(1)?.coerceAtLeast(0)) }
             CaptureResult(handle)
         } finally {
-            _status.update { it.copy(busy = false) }
+            _status.update { it.copy(busy = false, selfTimer = null) }
             releaseFocus()
         }
     }
@@ -207,8 +232,29 @@ class FakeCameraRemote internal constructor(
                 CameraOrientation.TurnedLeft -> 8
             }
         const val LIVE_SEED = 7
-        const val LIVE_WIDTH = 640
-        const val LIVE_HEIGHT = 426
+    }
+}
+
+/**
+ * What the demo camera sends as live view.
+ *
+ * @param loop draws only this many frames and then repeats them, to send at a rate that drawing new
+ * ones would not allow. 0 draws every frame.
+ * @param pauseAfterPhoto how long no frames come after a photo, while the camera saves it.
+ */
+data class FakeLiveView(
+    val every: Duration = 50.milliseconds,
+    val width: Int = 640,
+    val height: Int = 426,
+    val loop: Int = 0,
+    val pauseAfterPhoto: Duration = Duration.ZERO,
+) {
+    companion object {
+        /**
+         * More than an X100V is likely to send: 30 frames a second in XGA, the largest live view that
+         * libgphoto2 lists for Fujifilm bodies.
+         */
+        val Fast = FakeLiveView(every = 33.milliseconds, width = 1024, height = 683, loop = 24)
     }
 }
 

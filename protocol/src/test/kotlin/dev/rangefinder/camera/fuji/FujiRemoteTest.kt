@@ -10,11 +10,13 @@ import dev.rangefinder.camera.exifOrientation
 import dev.rangefinder.camera.jpegTurned
 import java.time.LocalDateTime
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -388,5 +390,58 @@ class FujiRemoteTest : FujiCameraTestBase() {
         remote.startMovie()
         camera.openGallery()
         assertFalse("leaving remote mode ends the recording", server.recording)
+    }
+
+    @Test
+    fun `a second photo that fails for coming too soon is tried again`() = test {
+        addPhotos(1)
+        val remote = connect(bluetooth = true).openRemote()
+        server.recoveryMs = 100
+        repeat(2) { remote.capture() }
+        assertEquals(3, server.files.size)
+        assertEquals(2, server.sent(Op.INITIATE_CAPTURE) - 1)
+        assertTrue(timings.any { "trying again" in it && "device error 4" in it })
+        assertEquals(410, server.value(Prop.SHOTS_REMAINING))
+    }
+
+    @Test
+    fun `a second photo that keeps failing is reported after two tries`() = test {
+        val remote = connect().openRemote()
+        remote.capture()
+        server.failingCaptures = 5
+        assertThrows<CameraException.Rejected> { remote.capture() }
+        assertEquals(3, server.sent(Op.INITIATE_CAPTURE))
+        assertFalse(remote.status.value.busy)
+    }
+
+    @Test
+    fun `the status tells while the self-timer runs`() = test {
+        server.props[Prop.SELF_TIMER] = 2 to 1L
+        // Gives no sign of the photo, so that the capture takes a while.
+        server.announcesPreview = false
+        server.announcesFile = false
+        server.countsShots = false
+        val remote = connect().openRemote()
+        val taking = launch { remote.capture() }
+        assertEquals(1.seconds, remote.status.first { it.selfTimer != null }.selfTimer)
+        taking.join()
+        assertNull(remote.status.value.selfTimer)
+    }
+
+    @Test
+    fun `what the camera says about its live view is asked for once per connection`() = test {
+        server.props[Prop.LIVE_VIEW_SIZE] = 2 to 2L
+        val camera = connect(bluetooth = true)
+        fun asked(code: Int) = server.operations.count { it == "${hex(Op.GET_PROP)} ${hex(code)}" }
+        camera.openRemote()
+        while (timings.count { "live view offer" in it } < 4) delay(10)
+        assertTrue(timings.any { "size D174 is 02 00" in it })
+        assertTrue(timings.any { "quality D173 is not known" in it })
+        camera.openGallery()
+        camera.openRemote()
+        delay(800)
+        assertEquals(1, asked(Prop.LIVE_VIEW_SIZE))
+        assertEquals("nor is anything else it did not know", 1, asked(Prop.DETECT_IMAGE_ROTATION))
+        assertTrue("and never set", server.operations.none { it.startsWith("${hex(Op.SET_PROP)} D17") })
     }
 }

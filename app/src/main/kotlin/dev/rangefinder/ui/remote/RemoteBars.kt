@@ -2,6 +2,8 @@ package dev.rangefinder.ui.remote
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -45,16 +47,15 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -78,7 +79,7 @@ import dev.rangefinder.settings.LiveViewTurn
 /** Shown but not changeable: still meant to be read, so not as faint as a disabled control. */
 private const val LOCKED_ALPHA = 0.6f
 private const val LOW_BATTERY = 15
-private val THUMBNAIL_SIZE = 56.dp
+internal val THUMBNAIL_SIZE = 56.dp
 
 // -- Top bar -------------------------------------------------------------------------------------
 
@@ -130,21 +131,20 @@ internal fun RemoteTopBar(
             }
         },
         actions = {
-            if (state.live) {
-                state.settings[SettingId.FlashMode]?.let { flash ->
-                    val icon = if (flash.isOn) R.drawable.ic_remote_flash_on else R.drawable.ic_remote_flash_off
-                    QuickSetting(flash, icon, upright, onSet)
-                }
-                state.settings[SettingId.SelfTimer]?.let { timer ->
-                    QuickSetting(timer, R.drawable.ic_remote_timer, upright, onSet)
-                }
+            // Before live view with the last known values, so that nothing moves when the camera is there.
+            state.settings[SettingId.FlashMode]?.let { flash ->
+                val icon = if (flash.isOn) R.drawable.ic_remote_flash_on else R.drawable.ic_remote_flash_off
+                QuickSetting(flash, state.live, icon, upright, onSet)
             }
-            if (state.live) TurnButton(state.turn, upright, onTurn)
+            state.settings[SettingId.SelfTimer]?.let { timer ->
+                QuickSetting(timer, state.live, R.drawable.ic_remote_timer, upright, onSet)
+            }
+            TurnButton(state.turn, upright, onTurn)
             IconToggleButton(gridOverlay, onToggleGrid) {
                 Icon(painterResource(R.drawable.ic_remote_grid_3x3), stringResource(R.string.remote_grid), upright)
             }
-            if (state.live && SHEET.any { it in state.settings }) {
-                IconButton(onOpenSheet) {
+            if (SHEET.any { it in state.settings }) {
+                IconButton(onOpenSheet, enabled = state.live) {
                     Icon(
                         painterResource(R.drawable.ic_remote_more_vert),
                         stringResource(R.string.remote_more_settings),
@@ -185,26 +185,32 @@ private fun TurnButton(turn: LiveViewTurn, iconModifier: Modifier, onTurn: (Live
     }
 }
 
-/** The camera has no separate flag for "off"; its label is the only sign. */
-private val RemoteSetting.isOn: Boolean
-    get() = current != null && !current?.label.equals("Off", ignoreCase = true)
+/** The value as read aloud. [live] is false for one the camera had when it was last connected. */
+@Composable
+private fun RemoteSetting.spoken(live: Boolean): String {
+    val value = current?.label ?: stringResource(R.string.remote_value_unknown_description)
+    return when {
+        !live -> stringResource(R.string.remote_value_last_known, value)
+        options.isEmpty() -> stringResource(R.string.remote_value_locked, value)
+        else -> value
+    }
+}
 
 @Composable
 private fun QuickSetting(
     setting: RemoteSetting,
+    live: Boolean,
     @DrawableRes icon: Int,
     iconModifier: Modifier,
     onSet: (SettingId, SettingOption) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    val value = setting.current?.label ?: stringResource(R.string.remote_value_unknown_description)
-    val locked = setting.options.isEmpty()
-    val state = if (locked) stringResource(R.string.remote_value_locked, value) else value
+    val state = setting.spoken(live)
     Box {
         IconToggleButton(
             checked = setting.isOn,
             onCheckedChange = { open = true },
-            enabled = !locked,
+            enabled = live && setting.options.isNotEmpty(),
             // It opens a menu, so its state is the value rather than on or off.
             modifier = Modifier.semantics {
                 role = Role.DropdownList
@@ -213,7 +219,7 @@ private fun QuickSetting(
         ) {
             Icon(painterResource(icon), stringResource(setting.id.nameRes), iconModifier)
         }
-        OptionsMenu(setting, open, onDismiss = { open = false }, onSet)
+        OptionsMenu(setting, open && live, onDismiss = { open = false }, onSet)
     }
 }
 
@@ -254,12 +260,11 @@ internal fun SettingsStrip(
     modifier: Modifier = Modifier,
 ) {
     Row(modifier.fillMaxWidth().heightIn(min = STRIP_HEIGHT)) {
-        // Out of live view the values may no longer be true.
-        if (!state.live) return@Row
         STRIP.forEach { (id, caption) ->
             val setting = state.settings[id] ?: return@forEach
             StripValue(
                 setting = setting,
+                live = state.live,
                 caption = stringResource(caption),
                 open = state.openDial == id,
                 uprightAngle = uprightAngle,
@@ -275,6 +280,7 @@ internal val STRIP_HEIGHT = 64.dp
 @Composable
 private fun StripValue(
     setting: RemoteSetting,
+    live: Boolean,
     caption: String,
     open: Boolean,
     uprightAngle: () -> Float,
@@ -282,9 +288,10 @@ private fun StripValue(
     modifier: Modifier = Modifier,
 ) {
     val locked = setting.options.isEmpty()
+    // Out of live view the values may no longer be true.
+    val enabled = live && !locked
     val name = stringResource(setting.id.nameRes)
-    val value = setting.current?.label ?: stringResource(R.string.remote_value_unknown_description)
-    val state = if (locked) stringResource(R.string.remote_value_locked, value) else value
+    val state = setting.spoken(live)
     val color = if (open) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
     Surface(
         color = if (open) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
@@ -296,18 +303,18 @@ private fun StripValue(
             Modifier
                 .selectable(
                     selected = open,
-                    enabled = !locked,
+                    enabled = enabled,
                     role = Role.Button,
                     onClick = onTap,
                 )
                 .semantics(mergeDescendants = true) {
                     contentDescription = name
                     stateDescription = state
-                    if (locked) disabled()
+                    if (!enabled) disabled()
                 }
                 .heightIn(min = STRIP_HEIGHT)
                 .padding(horizontal = 2.dp)
-                .alpha(if (locked) LOCKED_ALPHA else 1f)
+                .alpha(if (enabled) 1f else LOCKED_ALPHA)
                 .uprightIn(uprightAngle),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -383,6 +390,7 @@ internal fun BottomControls(
     onPress: () -> Boolean,
     uprightAngle: () -> Float,
     reduceMotion: Boolean,
+    arrival: LastShotArrival,
     onOpenLastShot: (LastShot) -> Unit,
     onMode: (ShootingMode) -> Unit,
     modifier: Modifier = Modifier,
@@ -394,6 +402,7 @@ internal fun BottomControls(
         Box(Modifier.weight(1f), Alignment.Center) {
             LastShotButton(
                 shot = state.lastShot,
+                arrival = arrival,
                 // Opening the viewer would end the recording or lose the photo being taken.
                 enabled = !state.recording && !state.busy,
                 uprightAngle = uprightAngle,
@@ -416,26 +425,24 @@ internal fun BottomControls(
 @Composable
 private fun LastShotButton(
     shot: LastShot?,
+    arrival: LastShotArrival,
     enabled: Boolean,
     uprightAngle: () -> Float,
     reduceMotion: Boolean,
     onOpen: (LastShot) -> Unit,
 ) {
-    val sizePx = with(LocalDensity.current) { THUMBNAIL_SIZE.roundToPx() }
-    val thumbnail by produceState<ImageBitmap?>(null, shot, sizePx) {
-        value = shot?.let { decodeThumbnail(it, sizePx) }
-    }
     Surface(
         onClick = { shot?.let(onOpen) },
         enabled = enabled && shot?.handle != null,
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.size(THUMBNAIL_SIZE),
+        modifier = Modifier.size(THUMBNAIL_SIZE).onGloballyPositioned { arrival.button = it.boundsInRoot() },
     ) {
-        // The new photo arrives where it will stay, from just under full size.
+        // One that did not fly here arrives where it will stay, from just under full size.
         AnimatedContent(
-            targetState = thumbnail,
+            targetState = arrival.landed,
             transitionSpec = {
+                if (arrival.flew) return@AnimatedContent EnterTransition.None togetherWith ExitTransition.None
                 val enter = fadeIn(tween(200, easing = LinearOutSlowInEasing))
                 val scale = scaleIn(tween(200, easing = LinearOutSlowInEasing), initialScale = 0.9f)
                 (if (reduceMotion) enter else enter + scale) togetherWith fadeOut(tween(150))
