@@ -53,67 +53,112 @@ Debug builds mirror the diagnostics trace to logcat under tag `RF`
 
 ## Known gaps
 
-- Digital teleconverter while remote is not attempted.
-- No self-timer countdown on the phone.
-- Imports pause while the Remote screen is open.
-- Cycling grid density 3 → 2 → 1 → 3 far down the list can land about a row off.
-- Every `// UNVERIFIED:` comment in `protocol/…/fuji` and `app/…/link/real` marks a guess
-  about the camera that has not been checked.
+- Digital teleconverter while remote: still not offered. No reference names a shooting property for
+  it (it only appears as a RAW-conversion field, D185). The nearest candidates, D16F (crop mode) and
+  D01B (zoom), are read and logged once per connection as `live view offer:` lines; compare them with
+  the teleconverter off and on.
+- The self-timer countdown on the phone cannot be cancelled: no reference shows how.
+- Imports still pause while Remote is open, because the camera cannot browse and shoot at once. The
+  pause is now said in the status row, the notification and on the Remote screen, ends by itself when
+  Remote is left, and the interrupted file carries on where it stopped.
+- If the camera has forgotten the phone, the app shows a general error and then looks for the camera
+  for ever. The fix is to pair again, which means forgetting the camera: a product decision.
+- Every `// UNVERIFIED:` comment in `protocol/…/fuji` and `app/…/link/real` marks a guess about the
+  camera that has not been checked. The work of 2026-12-25 added more; each says which log line
+  settles it.
 
 ## Tooling
 
 - A debug-only switch forces the demo camera on an emulator:
-  `adb shell run-as dev.rangefinder touch files/demo`.
+  `adb shell run-as dev.rangefinder touch files/demo`. The `benchmarkRelease` build takes
+  `adb shell setprop debug.rangefinder.demo 1` instead; `DevSwitches.kt` lists the others.
+- Emulators need 4 to 5 GB of memory each with software rendering. Run one.
 - Protocol knowledge comes from Fudge/libfuji (GPL-3.0), furble and fuji-cam-wifi-tool. Keep the
   repository private.
 
-## Next piece of work: performance, real and perceived
+## Performance work of 2026-12-25
 
-The owner's brief (2026-12-25), in their words: "go through it properly and maximize performance
-both in the app and when connecting to the camera; for cases where we are absolutely bottlenecked
-by the camera's connection and can't use any tricks to make it faster, create a perceived
-performance increase via clever UI/UX tricks. This goes for every aspect of the app: the
-viewfinder, the gallery, connecting, everything." A friend of theirs believes large gains are
-available. Treat that as a prompt to look hard, not as a number to hit.
+The owner's brief, in their words: "go through it properly and maximize performance both in the app
+and when connecting to the camera; for cases where we are absolutely bottlenecked by the camera's
+connection and can't use any tricks to make it faster, create a perceived performance increase via
+clever UI/UX tricks. This goes for every aspect of the app: the viewfinder, the gallery, connecting,
+everything."
 
-How the owner wants the work split: Opus subagents implement; the lead session plans, decides
-and reviews. Use Material 3 Expressive as it ships, and the Emil Kowalski design-engineering and
-gesture rules (already distilled into `docs/DESIGN.md`) only where Material has nothing.
+Done without the camera or the phone. **Every number below is from an x86 emulator with software
+rendering and the demo camera** (whose latencies are set to the real camera's). They are good for
+before/after only. Nothing here has run on the real camera.
 
-Work from measurement. The camera's fixed costs, measured: about 6 s to bring up its access
-point, about 140 ms per `GetObjectInfo`, about 1 s per 1 MB preview, one request at a time.
-Everything else is ours.
+| What | Before | After |
+|---|---|---|
+| Grid, first visit, 3 columns: every cell at least in its photo's colour | 19.5 s | 2.8 s |
+| Grid, first visit, 3 columns: every cell has its picture | 19.5 s, 37 requests | 16.9 s, 34 requests (3.0 s if the camera's file info tells orientation, see below) |
+| Grid, first visit, 2 columns / 1 column: colour | 10.9 s / 3.6 s | 0.8 s / 0.2 s |
+| Grid fling, 3 columns, cached | 1 % janky | 1 % janky (no change; nothing of ours was slow) |
+| Shutter press to feedback on screen | 40 to 50 ms | 7 to 12 ms |
+| Photos from 6 rapid presses | 3 | 4 |
+| Viewfinder decode / main thread per frame | 1 to 3 ms / 1.7 ms | unchanged: already cheap, only measured better now |
+| Connecting, what is shown | an endless bar for 16 s | a bar that fills from the times of the last five connects |
+| Import, 20 MB file at 2 MB/s | 11.05 s | 10.05 s (the camera no longer idles about 1 s between files) |
+| Import after one interruption by browsing | starts the file again (13 to 19 s) | carries on (10.5 s) |
+| Leaving Remote until the import moves again | 1.4 to 1.5 s, file starts again | 0.56 s, file carries on |
+| Cold start, debug build: first frame / grid drawn | 1.91 s / 2.41 s | 1.37 s / 1.53 s |
+| Cold start, minified build: first frame / grid drawn | 0.79 s / 0.83 s | 0.74 s / 0.78 s |
+| Minified build with the baseline profile | | 0.74 s / 0.87 s: no gain on the emulator; measure on the phone |
+| APK | 41 MB (debug only) | 4.7 MB (`release`, R8) |
 
-Leads, not a checklist:
+What changed, by area:
 
-- **Connecting.** 7.4 s of the 16 s was Android joining the network. Check whether the
-  remembered access point really skips the scan and dialog; whether the join can overlap the
-  camera's start-up without hitting Android's scan throttle; whether a foreground service or
-  companion-device association lets the link come up before the app is opened (connect when
-  the camera is switched on). Perceived: the app should be useful during the wait: the cached
-  library is browsable at once, the Bluetooth shutter works at once, and progress shows real
-  steps with an honest sense of how long is left.
-- **Gallery.** With 1,631 files at 140 ms each, never fetch info that is not needed for what is
-  on screen. Check whether one request can return many objects' info or handles with dates;
-  whether the first 64 KB of an original (EXIF with orientation, dimensions, date and an
-  embedded thumbnail) is cheaper than info + thumbnail + preview; whether thumbnails can be
-  fetched on the second socket or pipelined; decode cost, bitmap reuse, disk-cache hit path and
-  recomposition during fling. Perceived: placeholders from a dominant colour or a tiny blurred
-  thumbnail stored with the listing, a cached listing laid out before the camera answers,
-  prefetch in the scroll direction, sharpening in place with no layout change.
-- **Viewfinder.** Establish the real frame rate received and drawn (`[timing]` lines) and whether
-  the camera offers a higher live-view size or quality (properties D173/D174 in the
-  references). Check decode-to-screen latency, reuse of bitmaps, drawing straight to a surface
-  rather than through recomposition. Perceived: instant press feedback, optimistic setting
-  changes that reconcile with the camera, a held last frame with a capture cue instead of a
-  frozen picture, the shot's thumbnail flying into the last-shot slot.
-- **Capture.** Press-to-acknowledge latency, shot-to-shot time, and what the camera's device
-  error after a quick second shot means.
-- **Import.** Throughput per file, chunk size of partial reads, writing to MediaStore while
-  reading, and whether auto-import can run without starving browsing.
-- **App start.** Cold-start time, what runs on the main thread before the first frame (the
-  blocking settings read), baseline profile, R8 for a release-like build.
+- **Gallery.** Each photo's average colour is stored with its shape and shown until the picture
+  comes. Off-screen cells no longer compete with visible ones; requests that nothing on screen needed
+  are gone; the grid loads two viewports ahead in the scroll direction and the viewer two photos
+  ahead. Cycling the density 3 → 2 → 1 → 3 now comes back to the same place. Orientation is taken
+  from the file info once a preview has proved that the camera fills it in.
+- **Remote.** The shutter dims in the frame after the touch; one press during a photo is kept and
+  taken next; a photo refused right after another is tried once more; the self-timer counts down on
+  screen; Remote opens laid out with the last known values; the new photo flies to the last-shot
+  button.
+- **Connecting.** Progress from history (`ConnectProgress`). The remembered access point is no longer
+  marked proven too early nor forgotten after one miss. "Turn on Wi-Fi" when the phone's Wi-Fi is
+  off, before the camera is asked. If the camera reports its access point gone while joining, it is
+  asked again once (after three seconds' grace).
+- **Imports.** The phone prepares the next file and publishes the last while the camera sends; a
+  download gives way after the 1 MB piece under way and carries on from that offset, checked against
+  the file's size and first 64 KB; background previews no longer slip in between two files.
+- **App start and build.** Less on the main thread before the first frame; no flash of the connect
+  page before the cached library; a `release` build type with R8, signed with the debug key; a
+  `benchmarkRelease` build that keeps the demo switches; a `:baselineprofile` module with a
+  generated profile. See `CLAUDE.md` for the tasks, `tools/cold-start.sh` for the measurement.
 
-Every change needs a before and after from the same measurement, on the real camera where the
-camera is involved. Without the phone, measure what can be measured on the emulator with the
-demo camera (its latencies are set to the real camera's) and say clearly which numbers are which.
+Looked at and not done, with reasons:
+
+- Joining the camera's Wi-Fi while its access point is still starting: only a gain if the access
+  point is visible 2 to 3 s before the camera says so, which nobody has measured, and a wrong guess
+  costs Android's 10 s rescan wait.
+- Connecting before the app is opened (companion-device presence): bringing Wi-Fi up unasked would
+  take the camera away from shooting. Only the Bluetooth connect time could be saved; read
+  `bluetooth: connected after` first.
+- Hardware bitmaps in the grid: worse on the emulator (5 % janky against 2 %). Try on the phone.
+- Pipelining info and thumbnail, many infos in one request, reading the first 64 KB of an original
+  for orientation, larger read pieces than 1 MB: all need the camera to try.
+
+### With the camera: what to read in the log
+
+Besides the list under "Next session with the phone plugged in":
+
+| Question | Log line |
+|---|---|
+| Does the X100V say the orientation in its file info? (decides 17 s or 3 s for a first screen) | `Orientation in the file info is proven/wrong`, after browsing past a portrait photo |
+| How long a screen of the grid really takes | `[timing] grid:` |
+| Is the join by address quick (about 3 s)? | `network: requested by address`, then `network: available` |
+| Where the join's time goes | `adb shell cmd wifi set-verbose-logging enabled`, then `logcat -s WifiNetworkFactory WifiClientModeImpl DhcpClient` |
+| Is the access point visible before the camera says so? | `cmd wifi start-scan` / `list-scan-results` during a connect |
+| Protocol setup | `set up: client state … preparing the gallery …` |
+| Larger or faster live view on offer? | `live view offer:` |
+| What the error after a quick second shot means | `capture: refused, …` and the lines after it |
+| Does the camera count down for a phone-triggered timer shot? | `capture: … done after` |
+| Does the camera carry on a download at an offset? | `carrying on at … same beginning`, or `The camera did not carry on with …` |
+| Real import rate and our share of it | `[timing] import …` and `download …` |
+| Cold start on the phone | `start: first frame`, `start: a picture in every cell` |
+
+If later joins stay slow, check first that the location permission is granted and location is on:
+without them Android hides the access point's address and nothing is remembered.
