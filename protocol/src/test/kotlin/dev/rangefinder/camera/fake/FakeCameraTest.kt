@@ -215,7 +215,7 @@ class FakeCameraTest {
         val jpeg = gallery.handles().first { gallery.info(it).kind == MediaKind.Jpeg }
         val sink = ByteArrayOutputStream()
         val job = launch { gallery.download(jpeg, sink) }
-        advanceTimeBy(500)
+        advanceTimeBy(1_000)
         job.cancel()
         job.join()
 
