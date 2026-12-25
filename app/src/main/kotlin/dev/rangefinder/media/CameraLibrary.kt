@@ -311,6 +311,13 @@ class CameraLibrary(
         }
     }
 
+    /** Gets the preview of a photo ready that the viewer will probably show soon. */
+    suspend fun loadNext(item: CameraItem) = skippingUnreadable {
+        // Cheap if it is there, and waits for its turn behind the photo that is open.
+        val known = item.file.value
+        if (known == null || !previews.contains(known.key)) load(item, Rendition.Preview, RequestPriority.Nearby)
+    }
+
     /** Originals tell which way up a photo belongs, too. [start] is the beginning of the file. */
     suspend fun learnFromOriginal(item: CameraItem, file: CameraFile, start: ByteArray) {
         val header = readJpegHeader(start)?.takeIf { it.orientation != null } ?: return

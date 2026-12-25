@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.BottomAppBarDefaults
 import androidx.compose.material3.ButtonDefaults
@@ -33,8 +34,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -57,6 +60,7 @@ import dev.rangefinder.ui.common.rememberImportStarter
 import dev.rangefinder.ui.common.sharePhotos
 import dev.rangefinder.ui.nav.ViewerSource
 import dev.rangefinder.ui.theme.RangefinderTheme
+import kotlinx.coroutines.flow.collectLatest
 
 /** One photo at a time, over black. See `Viewer` in ui/nav for what [startHandle] holds. */
 @Composable
@@ -148,6 +152,7 @@ private fun ViewerPager(entries: List<ViewerEntry>, startHandle: Long, dismiss: 
     var barsWanted by rememberSaveable { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     var showInfo by rememberSaveable { mutableStateOf(false) }
+    val forward = rememberDirection(entries, pager)
 
     HorizontalPager(
         pager,
@@ -161,6 +166,7 @@ private fun ViewerPager(entries: List<ViewerEntry>, startHandle: Long, dismiss: 
             ViewerPage(
                 photo = rememberPhoto(entry),
                 isCurrent = page == pager.settledPage,
+                isNext = if (forward) page > pager.settledPage else page < pager.settledPage,
                 dismiss = dismiss,
                 onZoomedChange = { zoomed = it },
                 onTap = { barsWanted = !barsWanted },
@@ -185,6 +191,33 @@ private fun ViewerPager(entries: List<ViewerEntry>, startHandle: Long, dismiss: 
     }
     if (showInfo) InfoSheet(photo, onDismiss = { showInfo = false })
 }
+
+/**
+ * Whether the user pages towards the end of the list. Gets the next previews in that direction from
+ * the camera, one page further than the pager itself prepares.
+ */
+@Composable
+private fun rememberDirection(entries: List<ViewerEntry>, pager: PagerState): Boolean {
+    val media = LocalAppGraph.current.media
+    val current by rememberUpdatedState(entries)
+    var forward by remember { mutableStateOf(true) }
+    LaunchedEffect(pager, media) {
+        var last = pager.settledPage
+        snapshotFlow { pager.settledPage }.collectLatest { page ->
+            if (page != last) forward = page > last
+            last = page
+            for (distance in 1..PAGES_AHEAD) {
+                val next = current.getOrNull(if (forward) page + distance else page - distance)
+                if (next !is ViewerEntry.OnCamera) continue
+                val onPhone = next.item.file.value?.let { media.imported.index.value?.find(it) } != null
+                if (!onPhone) media.camera.loadNext(next.item)
+            }
+        }
+    }
+    return forward
+}
+
+private const val PAGES_AHEAD = 2
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
