@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -16,14 +17,22 @@ import dev.rangefinder.camera.FrameTally
 import dev.rangefinder.camera.LiveFrame
 import dev.rangefinder.camera.exifOrientation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -45,7 +54,7 @@ internal class LiveFramePlayer(private val timing: (String) -> Unit = {}) {
     private var drawnAt: TimeMark? = null
     private var received = 0
     private val decoding = Spread()
-    private val delay = Spread()
+    private val latency = Spread()
     private var arrivedNanos = 0L
 
     /** Width over height of the frames. Changes only when the camera's image size does. */
@@ -82,6 +91,25 @@ internal class LiveFramePlayer(private val timing: (String) -> Unit = {}) {
         }
     }
 
+    /**
+     * Call after a photo. If frames then stop coming for as long as [after], calls [onPause] and returns
+     * with the next frame.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    suspend fun duringPause(after: Duration, onPause: suspend () -> Unit) {
+        // A frame or two may still be on their way when the shutter fires.
+        val last = withTimeoutOrNull(3.seconds) {
+            snapshotFlow { frameCount }.mapLatest { count -> count.also { delay(after) } }.first()
+        } ?: return
+        withTimeoutOrNull(10.seconds) {
+            coroutineScope {
+                val paused = launch { onPause() }
+                snapshotFlow { frameCount }.first { it != last }
+                paused.cancel()
+            }
+        }
+    }
+
     fun clear() {
         image = null
         tally = FrameTally()
@@ -92,9 +120,9 @@ internal class LiveFramePlayer(private val timing: (String) -> Unit = {}) {
     fun onDrawn() {
         if (frameCount == drawn) return
         drawn = frameCount
-        delay.add(System.nanoTime() - arrivedNanos)
+        latency.add(System.nanoTime() - arrivedNanos)
         tally.add(drawnAt?.elapsedNow() ?: Duration.ZERO)?.let {
-            timing("live view drawn: $it, $received received, decoding ${decoding.take()}, drawn ${delay.take()} after arriving")
+            timing("live view drawn: $it, $received received, decoding ${decoding.take()}, drawn ${latency.take()} after arriving")
             received = 0
         }
         drawnAt = TimeSource.Monotonic.markNow()

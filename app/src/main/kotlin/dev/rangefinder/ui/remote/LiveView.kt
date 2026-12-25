@@ -7,6 +7,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
@@ -22,7 +24,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -37,9 +38,11 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
@@ -50,11 +53,7 @@ import androidx.compose.ui.unit.dp
 import dev.rangefinder.R
 import dev.rangefinder.camera.CameraOrientation
 import dev.rangefinder.camera.FocusState
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.mapLatest
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -65,7 +64,8 @@ import kotlin.time.TimeMark
  * Fill it into a box of the turned frame's shape.
  *
  * [focusPoint] and [onFocus] are in the camera's terms, see [toSensor]; all else here is as on screen.
- * The picture dims for a moment each time [shots] goes up.
+ * The picture dims for a moment each time [exposures] goes up, and again for as long as the camera then
+ * sends no new one, so that what stands still does not pass for live.
  */
 @Composable
 internal fun LiveView(
@@ -73,7 +73,7 @@ internal fun LiveView(
     zoom: PreviewZoom,
     orientation: CameraOrientation,
     focusPoint: FocusPoint?,
-    shots: Int,
+    exposures: Int,
     showGrid: Boolean,
     onFocus: (x: Float, y: Float) -> Unit,
     modifier: Modifier = Modifier,
@@ -81,12 +81,14 @@ internal fun LiveView(
     val currentOnFocus by rememberUpdatedState(onFocus)
 
     val dim = remember { Animatable(0f) }
-    val shotsBefore = remember { intArrayOf(shots) }
-    LaunchedEffect(shots) {
-        if (shots == shotsBefore[0]) return@LaunchedEffect
-        shotsBefore[0] = shots
+    val exposuresBefore = remember { intArrayOf(exposures) }
+    LaunchedEffect(exposures) {
+        if (exposures == exposuresBefore[0]) return@LaunchedEffect
+        exposuresBefore[0] = exposures
         dim.snapTo(CAPTURE_DIM)
         dim.animateTo(0f, tween(150, easing = LinearOutSlowInEasing))
+        player.duringPause(HOLD_AFTER) { dim.animateTo(HOLD_DIM, tween(150, easing = LinearOutSlowInEasing)) }
+        dim.animateTo(0f, tween(100, easing = LinearOutSlowInEasing))
     }
 
     // The last point stays while it fades out. A new one is there at once.
@@ -178,6 +180,36 @@ internal fun LiveView(
 
 private const val CAPTURE_DIM = 0.7f
 
+/** The last frame counts as held once no other has come for so long. */
+private val HOLD_AFTER = 200.milliseconds
+private const val HOLD_DIM = 0.4f
+
+/**
+ * An X100V has the photo ready 850 ms after taking it. Below that the label would blink with every photo.
+ * UNVERIFIED: that frames are back by then; "live view: no frame for" in the trace says how long it was.
+ */
+private val SAVING_AFTER = 1.seconds
+
+/** Seconds until the self-timer takes the photo. */
+@Composable
+internal fun Countdown(seconds: Int, uprightAngle: () -> Float, modifier: Modifier = Modifier) {
+    val description = pluralStringResource(R.plurals.remote_countdown_description, seconds, seconds)
+    Surface(
+        modifier = modifier.size(144.dp).uprightIn(uprightAngle).clearAndSetSemantics {
+            contentDescription = description
+            liveRegion = LiveRegionMode.Polite
+        },
+        shape = CircleShape,
+        // See-through, since the picture matters most while someone runs to get into it.
+        color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(seconds.toString(), style = MaterialTheme.typography.displayLarge)
+        }
+    }
+}
+
 private fun DrawScope.overlayLine(color: Color, shadow: Color, from: Offset, to: Offset) {
     drawLine(shadow, from, to, 2.dp.toPx(), alpha = 0.3f)
     drawLine(color, from, to, 1.dp.toPx(), alpha = 0.6f)
@@ -227,22 +259,15 @@ internal fun MagnifiedLabel(zoom: PreviewZoom, uprightAngle: () -> Float, modifi
 }
 
 /** The camera stops sending pictures while it saves a photo. Says so if that takes long enough to notice. */
-@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
-internal fun SavingLabel(player: LiveFramePlayer, shots: Int, uprightAngle: () -> Float, modifier: Modifier = Modifier) {
-    val shotsBefore = remember { intArrayOf(shots) }
+internal fun SavingLabel(player: LiveFramePlayer, exposures: Int, uprightAngle: () -> Float, modifier: Modifier = Modifier) {
+    val exposuresBefore = remember { intArrayOf(exposures) }
     var saving by remember { mutableStateOf(false) }
-    LaunchedEffect(shots) {
+    LaunchedEffect(exposures) {
         saving = false
-        if (shots == shotsBefore[0]) return@LaunchedEffect
-        shotsBefore[0] = shots
-        // A frame or two may still be on their way when the shutter fires.
-        withTimeoutOrNull(3.seconds) {
-            snapshotFlow { player.frameCount }.mapLatest { delay(700.milliseconds) }.first()
-        } ?: return@LaunchedEffect
-        val last = player.frameCount
-        saving = true
-        withTimeoutOrNull(10.seconds) { snapshotFlow { player.frameCount }.first { it != last } }
+        if (exposures == exposuresBefore[0]) return@LaunchedEffect
+        exposuresBefore[0] = exposures
+        player.duringPause(SAVING_AFTER) { saving = true }
         saving = false
     }
     if (!saving) return

@@ -48,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.keepScreenOn
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
@@ -144,6 +146,7 @@ private fun RemoteContent(
     onOpenLastShot: (LastShot) -> Unit,
 ) {
     val angle = rememberUprightAngle(reduceMotion)
+    val arrival = rememberLastShotArrival(state.lastShot, state.live, reduceMotion)
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
 
     Surface(
@@ -167,7 +170,7 @@ private fun RemoteContent(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 // The dial has its own space, so opening it neither moves nor covers the picture.
                 Box(Modifier.fillMaxSize().padding(bottom = DIAL_HEIGHT), Alignment.Center) {
-                    Viewfinder(state, controller, player, zoom, gridOverlay, reduceMotion, angle)
+                    Viewfinder(state, controller, player, zoom, arrival, gridOverlay, reduceMotion, angle)
                 }
                 Dial(state, controller, angle, reduceMotion, Modifier.align(Alignment.BottomCenter))
                 SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter))
@@ -179,10 +182,12 @@ private fun RemoteContent(
                 onPress = controller::pressShutter,
                 uprightAngle = angle,
                 reduceMotion = reduceMotion,
+                arrival = arrival,
                 onOpenLastShot = onOpenLastShot,
                 onMode = controller::setMode,
             )
         }
+        FlyingShot(arrival, angle, Modifier.fillMaxSize())
     }
 
     if (sheetOpen && state.live) {
@@ -196,6 +201,7 @@ private fun Viewfinder(
     controller: RemoteController,
     player: LiveFramePlayer,
     zoom: PreviewZoom,
+    arrival: LastShotArrival,
     gridOverlay: Boolean,
     reduceMotion: Boolean,
     uprightAngle: () -> Float,
@@ -206,12 +212,17 @@ private fun Viewfinder(
         ConnectionMessage(state, uprightAngle, onReconnect = controller::connect)
         return
     }
-    Box(Modifier.aspectRatio(state.orientation.shownRatio(player.aspectRatio))) {
+    Box(
+        Modifier
+            .aspectRatio(state.orientation.shownRatio(player.aspectRatio))
+            .onGloballyPositioned { arrival.frame = it.boundsInRoot() },
+    ) {
         LiveView(
-            player, zoom, state.orientation, state.focusPoint, state.shots, gridOverlay, controller::focusAt,
+            player, zoom, state.orientation, state.focusPoint, state.exposures, gridOverlay, controller::focusAt,
             Modifier.turningTo(state.orientation, reduceMotion),
         )
-        SavingLabel(player, state.shots, uprightAngle, Modifier.align(Alignment.TopCenter).padding(24.dp))
+        SavingLabel(player, state.exposures, uprightAngle, Modifier.align(Alignment.TopCenter).padding(24.dp))
+        state.countdown?.let { Countdown(it, uprightAngle, Modifier.align(Alignment.Center)) }
         MagnifiedLabel(zoom, uprightAngle, Modifier.align(Alignment.BottomCenter).padding(4.dp))
         state.recordingSince?.takeIf { state.recording }?.let {
             RecordingTime(it, uprightAngle, Modifier.align(Alignment.TopCenter).padding(24.dp))
@@ -323,11 +334,12 @@ private fun Events(controller: RemoteController, snackbars: SnackbarHostState) {
         controller.events.collect { event ->
             when (event) {
                 RemoteEvent.ShutterFired -> haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                RemoteEvent.TimerTick -> haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 RemoteEvent.FocusLocked -> haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                 else -> haptics.performHapticFeedback(HapticFeedbackType.Reject)
             }
             val message = when (event) {
-                RemoteEvent.ShutterFired, RemoteEvent.FocusLocked, RemoteEvent.FocusFailed -> null
+                RemoteEvent.ShutterFired, RemoteEvent.TimerTick, RemoteEvent.FocusLocked, RemoteEvent.FocusFailed -> null
                 is RemoteEvent.SettingRefused -> resources.getString(
                     R.string.remote_message_refused,
                     resources.getString(event.id.nameRes),

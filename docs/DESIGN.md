@@ -12,7 +12,7 @@ component already does by default, the Material default wins.
    dynamic colour from the wallpaper. No custom fonts.
 2. **Custom only where Material has nothing.** Custom drawing, gestures and motion are allowed
    only for: the live-view surface and its overlays, the shutter button, the settings dial, the
-   photo viewer's zoom and swipe-to-dismiss, pinch-to-change-columns in the grid, and the
+   photo viewer's zoom and swipe-to-dismiss, the last shot's way to its button, pinch-to-change-columns in the grid, and the
    grid's masonry layout (the stock one moves photos to other columns when a size changes).
 3. **The remote screen should feel like the phone's own camera app.** Someone who has used the
    Pixel camera should need no instruction. Same layout logic, same gestures, same vocabulary.
@@ -94,8 +94,16 @@ Other behaviour:
 - While the Wi-Fi link is coming up, the live-view area shows the current step in words.
 - If the link drops, the screen says so and reconnects by itself once, showing each step; if that
   fails it offers Reconnect. It does not silently go black.
+- The controls are laid out at once, with the values the camera had last time, dimmed and not
+  tappable. They come to life where they are when the camera is there; nothing moves.
 - Taking a photo dims the live view for a moment. While the camera then sends no picture, the last
-  frame stays, labelled "Saving photo" if it takes long enough to notice.
+  frame stays, half dimmed so that it does not pass for live, and labelled "Saving photo" if it takes
+  long enough to notice.
+- The new photo flies from the live view to the last-shot button, once, when its preview is there. The
+  button keeps showing the photo before until then.
+- One press during a photo is kept and taken right after it. More are not.
+- With the self-timer, the seconds left stand large over the live view, with a haptic tick for each.
+  The dimming comes when the time is up. It cannot be cancelled from the phone.
 - Landscape rotates icons and labels in place, as camera apps do; the layout does not reflow.
 
 ## Viewer

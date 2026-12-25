@@ -70,6 +70,10 @@ class AppSettings(context: Context) {
     }
     suspend fun setCameraHeld(orientation: CameraOrientation) = write(CAMERA_HELD, orientation.name)
 
+    /** The camera's settings when Remote last saw them, in a form of its own; empty before the first time. */
+    val remoteSettings: Flow<String> = read(REMOTE_SETTINGS, "")
+    suspend fun setRemoteSettings(settings: String) = write(REMOTE_SETTINGS, settings)
+
     /** Read once, when the process starts. */
     val demoMode: Flow<Boolean> = read(DEMO_MODE, false)
     suspend fun setDemoMode(enabled: Boolean) = write(DEMO_MODE, enabled)
@@ -90,6 +94,7 @@ class AppSettings(context: Context) {
         val AUTO_CONNECT_WIFI = booleanPreferencesKey("auto_connect_wifi")
         val LIVE_VIEW_TURN = stringPreferencesKey("live_view_turn")
         val CAMERA_HELD = stringPreferencesKey("camera_held")
+        val REMOTE_SETTINGS = stringPreferencesKey("remote_settings")
         val DEMO_MODE = booleanPreferencesKey("demo_mode")
     }
 }
