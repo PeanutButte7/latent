@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -57,6 +58,24 @@ private val settingCodes = mapOf(
 private val alternatives = mapOf(
     SettingId.ShutterSpeed to listOf(Prop.EXPOSURE_TIME to FujiLabels::exposureTime, Prop.SHUTTER_STEPS to FujiLabels::shutterSteps),
     SettingId.Aperture to listOf(Prop.APERTURE_STEPS to FujiLabels::apertureSteps),
+)
+
+/**
+ * What might make the live view larger, faster or tighter, with the names libgphoto2 (ptp.h) has for it.
+ *
+ * UNVERIFIED: whether an X100V has any of these over Wi-Fi. libgphoto2 reads D174 over USB as 1 XGA, 2 VGA,
+ * 3 QVGA; an X-T1 asked over Wi-Fi (malc0mn/ptp-ip) answers with text such as "640x480". The `live view
+ * offer` lines in the trace show what comes back. Nothing is set until that is known.
+ *
+ * The last two are the nearest any reference comes to the digital teleconverter, which none names outside
+ * raw conversion. Compare their lines between a connection with the teleconverter off and one with it on,
+ * and see whether `orientation candidate live-view size` changes or the picture is already cropped.
+ */
+private val liveViewOffers = listOf(
+    Prop.LIVE_VIEW_SIZE to "size",
+    Prop.LIVE_VIEW_QUALITY to "quality",
+    Prop.CROP_MODE to "crop mode",
+    Prop.LIVE_VIEW_ZOOM to "zoom",
 )
 
 /** One stay in remote mode. Functions without [guard] are for [FujiCamera], which holds the lock. */
@@ -107,6 +126,19 @@ internal class FujiRemote(
 
     override val liveView: Flow<LiveFrame> = streams.frames
 
+    /** How many calls wait for the connection to focus or shoot. Nothing optional may start meanwhile. */
+    private val urgent = AtomicInteger()
+
+    /** [guard], ahead of everything that can wait. */
+    private suspend fun <T> urgently(block: suspend () -> T): T {
+        urgent.incrementAndGet()
+        try {
+            return guard.run(block)
+        } finally {
+            urgent.decrementAndGet()
+        }
+    }
+
     init {
         initialDescriptors?.let { payload ->
             readDescriptors(payload)
@@ -125,12 +157,17 @@ internal class FujiRemote(
         for ((id, others) in alternatives) add(listOf(settingCodes.getValue(id)) + others.map { it.first })
         OrientationWatch.POLLED.forEach { add(listOf(it)) }
     }.filterTo(mutableListOf()) { codes -> codes.none { it in session.props || it in descriptors } }
+        .mapNotNullTo(mutableListOf()) { codes -> codes.filter { it !in session.askedInVain }.ifEmpty { null } }
 
     /** Those of [unlisted] still to be read in this round. */
     private val unread = ArrayDeque<List<Int>>()
 
     /** Not at once: live view and the first photo come first. */
     private var unlistedDue = TimeSource.Monotonic.markNow() + config.unlistedPoll
+
+    /** Those of [liveViewOffers] to ask for, once per connection. */
+    private val offers = ArrayDeque(liveViewOffers.filter { (code, _) -> code !in session.askedInVain })
+    private val offersDue = TimeSource.Monotonic.markNow() + config.unlistedPoll * 2
 
     // ---- State ----------------------------------------------------------------------------------
 
@@ -147,8 +184,29 @@ internal class FujiRemote(
 
     /** Call regularly between other operations. */
     suspend fun tick() {
-        readUnlisted()
+        if (urgent.get() > 0) return
+        if (!readUnlisted()) askForOffer()
+        if (urgent.get() > 0) return
         updateDescriptors()
+    }
+
+    private suspend fun askForOffer() {
+        if (offers.isEmpty() || offersDue.hasNotPassedNow() || focusHeld || owedPreview != null) return
+        val (code, name) = offers.removeFirst()
+        session.askedInVain += code
+        val what = "live view offer: $name ${hex(code)}"
+        descriptors[code]?.let {
+            val choice = it.values.joinToString(",", transform = ::hex).ifEmpty { it.range?.toString() ?: "no choice" }
+            session.timing("$what is ${hex(it.current)}, ${if (it.writable) "writable" else "read-only"}, of $choice")
+            return
+        }
+        val value = session.attempt { session.getProp(code, idle = config.unlistedTimeout, patient = false) }
+        if (value == null || value.isEmpty()) return session.timing("$what is not known to the camera")
+        // Only of a property it has, since an operation it ignores would keep the connection for a second.
+        val described = session.attempt {
+            session.request(Op.GET_PROP_DESCRIPTOR, code, idle = config.unlistedTimeout, patient = false).data
+        }
+        session.timing("$what is ${hexDump(value)}, described as ${described?.let(::hexDump) ?: "nothing"}")
     }
 
     /**
@@ -158,11 +216,12 @@ internal class FujiRemote(
      *
      * One value at a time and never while focus is held or a photo is on its way: a camera that ignores
      * the question keeps the connection for a second. It is asked nothing twice that it did not answer.
+     * Returns whether it asked.
      */
-    private suspend fun readUnlisted() {
-        if (unlisted.isEmpty() || focusHeld || owedPreview != null) return
+    private suspend fun readUnlisted(): Boolean {
+        if (unlisted.isEmpty() || focusHeld || owedPreview != null) return false
         if (unread.isEmpty()) {
-            if (unlistedDue.hasNotPassedNow()) return
+            if (unlistedDue.hasNotPassedNow()) return false
             unlistedDue = TimeSource.Monotonic.markNow() + config.unlistedPoll
             unread += unlisted
         }
@@ -174,11 +233,14 @@ internal class FujiRemote(
         if (value == null || value == 0L && code !in OrientationWatch.POLLED) {
             val at = unlisted.indexOf(codes)
             if (codes.size > 1) unlisted[at] = codes.drop(1) else unlisted.removeAt(at)
-            return
+            // Zero may only mean that nothing has been metered yet.
+            if (value == null) session.askedInVain += code
+            return true
         }
         session.props[code] = value
         streams.orientation.onProperties(mapOf(code to value))
         refresh()
+        return true
     }
 
     private suspend fun updateDescriptors() {
@@ -324,7 +386,7 @@ internal class FujiRemote(
 
     // ---- Focus ----------------------------------------------------------------------------------
 
-    override suspend fun focusAt(x: Float, y: Float) = guard.run {
+    override suspend fun focusAt(x: Float, y: Float) = urgently {
         require(x in 0f..1f && y in 0f..1f) { "Focus point ($x, $y) is outside the frame" }
         val point = FocusGrid(descriptors[Prop.FOCUS_POINT]?.range?.max, session.props[Prop.FOCUS_POINT]).point(x, y)
         if (!focus(point)) {
@@ -334,7 +396,7 @@ internal class FujiRemote(
         }
     }
 
-    override suspend fun halfPress(): Boolean = guard.run {
+    override suspend fun halfPress(): Boolean = urgently {
         val grid = FocusGrid(descriptors[Prop.FOCUS_POINT]?.range?.max, session.props[Prop.FOCUS_POINT])
         try {
             focus(grid.current())
@@ -408,9 +470,11 @@ internal class FujiRemote(
     // ---- Shooting -------------------------------------------------------------------------------
 
     override suspend fun capture(): CaptureResult {
+        val asked = TimeSource.Monotonic.markNow()
         owedPreview?.let { awaitPreview(it, config.nextCaptureWait) }
+        val ready = asked.elapsedNow()
         val shot = try {
-            guard.run { takePhoto() }
+            urgently { takePhoto(asked, ready) }
         } finally {
             // Whatever became of our caller, the camera wants to be rid of the preview.
             if (owedPreview != null) session.scope.launch { fetchPreview() }
@@ -418,7 +482,8 @@ internal class FujiRemote(
         return CaptureResult(shot.handle.takeIf { it.isCompleted }?.await())
     }
 
-    private suspend fun takePhoto(): Shot {
+    /** [asked] is when the photo was asked for, [ready] how long the last one's preview then took to be ready. */
+    private suspend fun takePhoto(asked: TimeSource.Monotonic.ValueTimeMark, ready: Duration): Shot {
         rejectWhileRecording()
         _status.update { it.copy(busy = true) }
         val started = TimeSource.Monotonic.markNow()
@@ -427,16 +492,27 @@ internal class FujiRemote(
             // client tries, and the one time we did the X100V took none and reported device error 4.
             owedPreview?.let { settlePreview(it) }
             lastPreview = null
+            session.timing(
+                "capture: sent ${asked.elapsedNow().inWholeMilliseconds} ms after asking: ${ready.inWholeMilliseconds} ms until " +
+                    "the last preview was ready, ${(asked.elapsedNow() - ready - started.elapsedNow()).inWholeMilliseconds} ms for " +
+                    "the connection, ${started.elapsedNow().inWholeMilliseconds} ms to fetch the preview",
+            )
             val shot = shots.begin(session.props[Prop.SHOTS_REMAINING], shootingTime())
             // Before the request, since it may be cancelled after the camera has acted on it.
             owedPreview = shot
-            val accepted: Duration
+            var accepted = Duration.ZERO
             val sign: String?
             try {
-                val errorBefore = session.props[Prop.DEVICE_ERROR]
-                release(started)
-                accepted = started.elapsedNow()
-                sign = awaitPhoto(shot, errorBefore)
+                // UNVERIFIED: that the X100V counts down for a photo asked for by phone, from the moment it is
+                // asked. "capture: done after" is then at least as long as the timer.
+                val timer = session.props[Prop.SELF_TIMER]?.takeIf { it in 1..4 }?.let(FujiLabels::selfTimerSeconds)
+                _status.update { it.copy(selfTimer = timer?.seconds) }
+                sign = pressAgainIfTooSoon(shot) {
+                    val errorBefore = session.props[Prop.DEVICE_ERROR]
+                    release(started)
+                    accepted = started.elapsedNow()
+                    awaitPhoto(shot, errorBefore)
+                }
             } catch (e: CameraException) {
                 owedPreview = null
                 shots.discard(shot)
@@ -450,8 +526,37 @@ internal class FujiRemote(
             return shot
         } finally {
             withContext(NonCancellable) { releaseFocus() }
-            _status.update { it.copy(busy = false) }
+            _status.update { it.copy(busy = false, selfTimer = null) }
         }
+    }
+
+    /**
+     * A photo right after another may be refused only because of that one, so it gets a second try.
+     *
+     * UNVERIFIED: that this is what the X100V's device error 4 after a quick second shot means, and that
+     * trying again helps. The "capture: refused" line has the code and the time since the last photo, and
+     * the lines after it show how the second try went.
+     */
+    private suspend fun pressAgainIfTooSoon(shot: Shot, press: suspend () -> String?): String? {
+        try {
+            return press()
+        } catch (e: CameraException.Rejected) {
+            val since = shots.sincePrevious
+            session.timing(
+                "capture: refused, ${e.message}, " +
+                    (since?.let { "${it.inWholeMilliseconds} ms after the last photo, trying again" } ?: "not trying again"),
+            )
+            if (since == null || e.responseCode == Rc.DEVICE_BUSY) throw e
+        }
+        // The error has to be gone to tell a new one. A late sign means the photo was taken after all.
+        repeat(ERROR_POLLS) {
+            delay(config.focusPoll)
+            session.pollEvents()
+            shots.onCounter(session.props[Prop.SHOTS_REMAINING])
+            if (shot.taken.isCompleted) return shot.taken.await()
+            if ((session.props[Prop.DEVICE_ERROR] ?: 0L) == 0L) return press()
+        }
+        return press()
     }
 
     /** The full press. A camera still busy with the previous photo is asked again until it is not. */
@@ -635,6 +740,7 @@ internal class FujiRemote(
     private companion object {
         const val MAX_STEPS = 60
         const val AMBIGUOUS_POLLS = 5
+        const val ERROR_POLLS = 5
         const val MAX_IGNORED_PREVIEWS = 2
         const val UNKNOWN_ORIENTATION = 0
 

@@ -46,6 +46,10 @@ internal class ShotTracker(
     @get:Synchronized
     val isBurst get() = recentPrevious() != null
 
+    /** How long ago the photo before the last one was done, unless that was a while ago. */
+    @get:Synchronized
+    val sincePrevious: Duration? get() = recentPrevious()?.latest?.elapsedNow()
+
     @Synchronized
     fun begin(shotsRemaining: Long?, exposure: Duration = Duration.ZERO): Shot {
         val before = last?.takeIf { it.latest.elapsedNow() < RECENT }

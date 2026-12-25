@@ -32,6 +32,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import kotlin.time.Duration.Companion.seconds
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -340,5 +341,18 @@ class FakeCameraTest {
         val gallery = connector.open().openGallery()
         assertEquals(handle, gallery.handles().first())
         assertArrayEquals(gallery.thumbnail(handle), gallery.thumbnail(handle))
+    }
+
+    @Test
+    fun `the self-timer is announced and then counted`() = runTest {
+        val remote = connector().open().openRemote()
+        remote.set(SettingId.SelfTimer, X100VSettings.initial.getValue(SettingId.SelfTimer).options.first { it.raw == 2L })
+        val taking = launch { remote.capture() }
+        advanceTimeBy(1_000)
+        assertEquals(2.seconds, remote.status.value.selfTimer)
+        advanceTimeBy(1_100)
+        assertNull(remote.status.value.selfTimer)
+        assertTrue(remote.status.value.busy)
+        taking.join()
     }
 }

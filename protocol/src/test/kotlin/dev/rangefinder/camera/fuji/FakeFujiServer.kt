@@ -65,6 +65,10 @@ class FakeFujiServer(
     /** Captures that are accepted but fail, as an X100V does when it finds no focus. */
     var failingCaptures = 0
 
+    /** How soon after a photo the next one fails like that. */
+    var recoveryMs = 0L
+    private var lastTakenAt = 0L
+
     /** Photos taken while the preview of the one before was still waiting, which no client should try. */
     var clashes = 0
         private set
@@ -337,8 +341,8 @@ class FakeFujiServer(
             listOf(
                 Prop.SHOTS_REMAINING, Prop.BATTERY, Prop.ISO, Prop.SHUTTER_SPEED, Prop.F_NUMBER, Prop.EXPOSURE_BIAS,
                 Prop.WHITE_BALANCE, Prop.FILM_SIMULATION, Prop.FOCUS_MODE, Prop.EXPOSURE_MODE, Prop.FOCUS_POINT, Prop.AF_STATUS,
-                Prop.DEVICE_ERROR,
-            ).filter { it !in unlisted }.associateWith(::value).also { turnDial(Prop.DEVICE_ERROR, 0) }
+                Prop.DEVICE_ERROR, Prop.SELF_TIMER,
+            ).filter { props.containsKey(it) && it !in unlisted }.associateWith(::value).also { turnDial(Prop.DEVICE_ERROR, 0) }
         } else {
             emptyMap()
         }
@@ -433,11 +437,12 @@ class FakeFujiServer(
     private fun capture(): Answer {
         if (busyAnswers-- > 0) return Answer(Rc.DEVICE_BUSY)
         if (focusLocked == null && focusResult == 3) return Answer(0x2002)
-        if (failingCaptures-- > 0) {
+        if (failingCaptures-- > 0 || System.nanoTime() / 1_000_000 - lastTakenAt < recoveryMs) {
             turnDial(Prop.DEVICE_ERROR, 4)
             return Answer()
         }
         if (previewReady || writing) clashes++
+        lastTakenAt = System.nanoTime() / 1_000_000
         val n = files.size + 1
         val date = captureDate.format(DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss"))
         val file = File(0x10000000 + n * 3, "DSCF%04d.JPG".format(n), 0x3801, date, jpegTurned(8) + jpeg(20_000, n), null, captureKeywords)

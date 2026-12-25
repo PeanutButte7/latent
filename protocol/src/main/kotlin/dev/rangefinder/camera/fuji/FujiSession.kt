@@ -60,6 +60,9 @@ internal class FujiSession(
 
     /** Properties that are read regularly. */
     val polled: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+
+    /** Properties the camera did not tell when asked, or was asked once out of curiosity. Not worth asking again. */
+    val askedInVain: MutableSet<Int> = ConcurrentHashMap.newKeySet()
     private val lastReads = HashMap<Int, String>()
 
     private val sockets = CopyOnWriteArrayList<Socket>()

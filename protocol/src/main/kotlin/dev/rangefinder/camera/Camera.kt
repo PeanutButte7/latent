@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.OutputStream
 import java.net.Socket
+import kotlin.time.Duration
 
 /**
  * Contract between the camera protocol layer and the app.
@@ -201,6 +202,8 @@ data class RemoteStatus(
     val busy: Boolean = false,
     /** Null while the camera has not said, which may be always. [CameraRemote.liveView] frames are never turned to match. */
     val orientation: CameraOrientation? = null,
+    /** While the camera counts down to a photo: how long that takes in all, from when this appeared. */
+    val selfTimer: Duration? = null,
 )
 
 /** Result of a capture: the new file if the camera has already named it; see [CameraRemote.lastCaptureHandle]. */

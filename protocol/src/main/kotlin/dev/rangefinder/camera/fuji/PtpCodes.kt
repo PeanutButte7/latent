@@ -8,6 +8,7 @@ internal object Op {
     const val GET_OBJECT_INFO = 0x1008
     const val GET_THUMB = 0x100A
     const val INITIATE_CAPTURE = 0x100E
+    const val GET_PROP_DESCRIPTOR = 0x1014
     const val GET_PROP = 0x1015
     const val SET_PROP = 0x1016
     const val TERMINATE_OPEN_CAPTURE = 0x1018
@@ -36,6 +37,7 @@ internal object Op {
         GET_OBJECT_INFO -> "GetObjectInfo"
         GET_THUMB -> "GetThumb"
         INITIATE_CAPTURE -> "InitiateCapture"
+        GET_PROP_DESCRIPTOR -> "GetPropDescriptor"
         GET_PROP -> "GetProp"
         SET_PROP -> "SetProp"
         TERMINATE_OPEN_CAPTURE -> "TerminateOpenCapture"
@@ -113,11 +115,15 @@ internal object Prop {
     const val SELF_TIMER = 0x5012
     const val FILM_SIMULATION = 0xD001
     const val DYNAMIC_RANGE = 0xD007
+    const val LIVE_VIEW_ZOOM = 0xD01B
     const val IMAGE_QUALITY = 0xD018
     const val ISO = 0xD02A
     const val MOVIE_ISO = 0xD02B
     const val AUTO_IMAGE_ROTATION = 0xD108
     const val DETECT_IMAGE_ROTATION = 0xD109
+    const val CROP_MODE = 0xD16F
+    const val LIVE_VIEW_QUALITY = 0xD173
+    const val LIVE_VIEW_SIZE = 0xD174
     const val FOCUS_POINT = 0xD17C
     const val RELEASE_MODE = 0xD201
     const val AF_STATUS = 0xD209

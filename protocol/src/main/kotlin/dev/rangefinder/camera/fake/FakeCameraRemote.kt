@@ -33,6 +33,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
+import kotlin.time.TimeMark
 
 class FakeCameraRemote internal constructor(
     private val camera: FakeCamera,
@@ -52,12 +53,16 @@ class FakeCameraRemote internal constructor(
     private var lastCapture: MediaHandle? = null
 
     @Volatile
+    private var taken: TimeMark? = null
+
+    @Volatile
     private var held = CameraOrientation.Landscape
 
     /** Runs beside the command connection, as on the real camera, so commands never stall it. */
     override val liveView: Flow<LiveFrame> = flow {
         while (true) {
             camera.mode.first { it == CameraMode.Remote }
+            taken?.let { it.delayUntil(view.pauseAfterPhoto) }
             val started = camera.timeSource.markNow()
             turnEvery?.let {
                 val turns = (sceneStart.elapsedNow() / it).toInt()
@@ -126,15 +131,21 @@ class FakeCameraRemote internal constructor(
         rejectWhileRecording()
         _status.update { it.copy(busy = true) }
         try {
-            delay((_settings.value[SettingId.SelfTimer]?.current?.raw ?: 0L).seconds)
+            val timer = (_settings.value[SettingId.SelfTimer]?.current?.raw ?: 0L).seconds
+            if (timer.isPositive()) {
+                _status.update { it.copy(selfTimer = timer) }
+                delay(timer)
+                _status.update { it.copy(selfTimer = null) }
+            }
             if (!halfPressHeld) focus()
             delay(350.milliseconds)
             val handle = camera.card.addCapture(MediaKind.Jpeg, currentScene(), held.exif)
             lastCapture = handle
+            taken = camera.timeSource.markNow()
             _status.update { it.copy(shotsRemaining = it.shotsRemaining?.minus(1)?.coerceAtLeast(0)) }
             CaptureResult(handle)
         } finally {
-            _status.update { it.copy(busy = false) }
+            _status.update { it.copy(busy = false, selfTimer = null) }
             releaseFocus()
         }
     }
@@ -229,12 +240,14 @@ class FakeCameraRemote internal constructor(
  *
  * @param loop draws only this many frames and then repeats them, to send at a rate that drawing new
  * ones would not allow. 0 draws every frame.
+ * @param pauseAfterPhoto how long no frames come after a photo, while the camera saves it.
  */
 data class FakeLiveView(
     val every: Duration = 50.milliseconds,
     val width: Int = 640,
     val height: Int = 426,
     val loop: Int = 0,
+    val pauseAfterPhoto: Duration = Duration.ZERO,
 ) {
     companion object {
         /**
