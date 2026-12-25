@@ -12,18 +12,22 @@ import org.junit.rules.ExternalResource
 
 internal const val APP = "dev.rangefinder"
 
-/** Has the app start with the demo camera already paired. See `DevSwitches` in the app. */
+/** Has the app start with the demo camera, already paired unless told otherwise. See `DevSwitches` in the app. */
 class DemoCamera : ExternalResource() {
     override fun before() {
-        set("1")
-        // Without it the app does not connect by itself.
-        shell("pm grant $APP android.permission.NEARBY_WIFI_DEVICES")
+        switch(demo = true, paired = true)
+        // Without them the app neither connects by itself nor gets past the first step of pairing.
+        for (permission in listOf("BLUETOOTH_SCAN", "BLUETOOTH_CONNECT", "NEARBY_WIFI_DEVICES")) {
+            shell("pm grant $APP android.permission.$permission")
+        }
     }
 
-    override fun after() = set("0")
+    override fun after() = switch(demo = false, paired = false)
 
-    private fun set(value: String) {
-        for (switch in listOf("demo", "demo-paired")) shell("setprop debug.rangefinder.$switch $value")
+    /** Takes effect the next time the app's process starts. */
+    fun switch(demo: Boolean, paired: Boolean) {
+        shell("setprop debug.rangefinder.demo ${if (demo) 1 else 0}")
+        shell("setprop debug.rangefinder.demo-paired ${if (paired) 1 else 0}")
     }
 
     private fun shell(command: String) {
@@ -59,6 +63,20 @@ internal fun MacrobenchmarkScope.visitLibrary() {
 internal fun MacrobenchmarkScope.awaitPhotos() {
     await(photo)
     settle()
+}
+
+internal fun MacrobenchmarkScope.awaitPairing() {
+    await(By.text("Connect your X100V"))
+    settle()
+}
+
+/** From the first page to the library. */
+internal fun MacrobenchmarkScope.pairDemoCamera() {
+    for (step in listOf("Get started", "Find camera", "X100V", "Open library")) {
+        await(By.text(step)).click()
+        settle()
+    }
+    await(By.desc("Open remote"))
 }
 
 internal fun MacrobenchmarkScope.awaitConnected() {

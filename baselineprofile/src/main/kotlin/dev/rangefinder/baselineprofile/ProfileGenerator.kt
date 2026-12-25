@@ -31,6 +31,16 @@ class ProfileGenerator {
         }
     }
 
+    /** With the link to a real camera, which without Bluetooth gets no further than pairing. */
+    @Test
+    fun startUnpaired() {
+        camera.switch(demo = false, paired = false)
+        profile.collect(APP, maxIterations = 5, stableIterations = 2) {
+            start()
+            awaitPairing()
+        }
+    }
+
     @Test
     fun use() = profile.collect(APP, maxIterations = 3, stableIterations = 2) {
         start()

@@ -44,6 +44,8 @@ class StartBenchmark {
         ) {
             startActivityAndWait()
             awaitPhotos()
+            // Time to report that every photo is there, before the app is stopped.
+            Thread.sleep(1_000)
         }
     }
 }
