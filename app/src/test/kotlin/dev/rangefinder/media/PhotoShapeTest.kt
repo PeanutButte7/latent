@@ -111,4 +111,19 @@ class PhotoShapeTest {
         val raw = CameraFile(mediaInfo("DSCF0001.RAF", kind = MediaKind.Raw))
         assertEquals(PhotoShape(8, 4160, 6240), shapes.find(raw))
     }
+
+    @Test
+    fun `the file info is believed once a preview agrees about a turned photo, and no longer when one does not`() {
+        val unproven = InfoOrientation.Unproven
+        fun info(orientation: Int?) = mediaInfo().copy(orientation = orientation)
+        assertEquals(unproven, unproven.compared(info(null), JpegHeader(1600, 1067, 6)))
+        assertEquals("may be all it ever says", unproven, unproven.compared(info(1), JpegHeader(1600, 1067, null)))
+        assertEquals(InfoOrientation.Proven, unproven.compared(info(6), JpegHeader(1600, 1067, 6)))
+        assertEquals(InfoOrientation.Wrong, unproven.compared(info(1), JpegHeader(1600, 1067, 8)))
+        assertEquals(InfoOrientation.Wrong, InfoOrientation.Proven.compared(info(8), JpegHeader(1600, 1067, 6)))
+        assertEquals("a preview turned beforehand", unproven, unproven.compared(info(6), JpegHeader(1067, 1600, 1)))
+        assertEquals(PhotoShape(6, 4160, 6240), shapeFromInfo(info(6)))
+        assertEquals(PhotoShape(1, 6240, 4160), shapeFromInfo(info(1)))
+        assertNull(shapeFromInfo(info(null)))
+    }
 }

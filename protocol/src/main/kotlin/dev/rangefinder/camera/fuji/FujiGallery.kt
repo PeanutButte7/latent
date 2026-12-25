@@ -139,8 +139,9 @@ internal class FujiCatalog(private val session: FujiSession, private val dialect
     private suspend fun isNewestFirst(): Boolean {
         newestFirst?.let { return it }
         if (wireIds.size < 2) return true
-        val first = session.attempt { readInfo(wireIds.first()) }
+        // The newest last: its thumbnail is usually wanted next, and needs its info read just before.
         val last = session.attempt { readInfo(wireIds.last()) }
+        val first = session.attempt { readInfo(wireIds.first()) }
         if (first == null || last == null) return true
         val order = compareValuesBy(first, last, { it.dateCreated }, { it.fileName })
         log("card order: first ${first.fileName} ${first.dateCreated}, last ${last.fileName} ${last.dateCreated}")
@@ -213,6 +214,7 @@ internal class FujiCatalog(private val session: FujiSession, private val dialect
             widthPx = info.width.takeIf { it > 0 },
             heightPx = info.height.takeIf { it > 0 },
             capturedAtMillis = parseCameraDate(info.dateCreated),
+            orientation = orientationKeyword(info.keywords),
         ).also { infos[handle] = it }
     }
 
@@ -228,14 +230,17 @@ internal class FujiCatalog(private val session: FujiSession, private val dialect
 
     suspend fun preview(handle: MediaHandle, onProgress: (TransferProgress) -> Unit): ByteArray {
         val wire = wireId(handle)
-        if (info(handle).kind == MediaKind.Movie) throw CameraException.Unsupported("Movies have no preview")
+        if (infos[handle]?.kind == MediaKind.Movie) throw CameraException.Unsupported("Movies have no preview")
         return transfer(resetCompression = true) {
             if (!session.trySetProp(Prop.COMPRESS_SMALL, 1, 2)) {
                 throw CameraException.Unsupported("The camera does not offer previews")
             }
             // Without this, the size is wrong and the end of the preview would be cut off.
             if (!xapp) session.trySetProp(Prop.CORRECT_FILE_SIZE, 1, 2)
-            val size = readInfo(wire).size
+            val info = readInfo(wire)
+            // Not asked before the transfer, because every info costs 140 ms.
+            if (mediaKind(info) == MediaKind.Movie) throw CameraException.Unsupported("Movies have no preview")
+            val size = info.size
             // UNVERIFIED: whether the camera makes previews of RAW files. If not, it either refuses or
             // serves the RAW itself; the size and the JPEG check keep that from being downloaded.
             if (size.isKnownSize() && size > MAX_PREVIEW) {

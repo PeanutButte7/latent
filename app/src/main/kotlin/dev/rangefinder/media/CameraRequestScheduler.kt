@@ -36,6 +36,9 @@ enum class RequestPriority {
     /** Previews next to the one in the viewer. */
     Nearby,
 
+    /** What scrolling on will bring on screen. */
+    Ahead,
+
     /**
      * Info and thumbnails for the whole card, which "Import new" depends on. About 150 ms a file and
      * thousands of files, so also wait for [CameraRequestScheduler.awaitQuiet] before each.
@@ -76,6 +79,11 @@ class CameraRequestScheduler(
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var running: Request<*>? = null
     private var sequence = 0L
+
+    /** How many requests have run, for the timing log. */
+    @Volatile
+    var executed = 0
+        private set
 
     @Volatile
     private var lastUrgent = timeSource.markNow()
@@ -214,6 +222,7 @@ class CameraRequestScheduler(
             }
         }
         synchronized(lock) {
+            executed++
             running = null
             request.job = null
             val wasPreempted = request.preempted

@@ -34,6 +34,7 @@ class FakeCamera internal constructor(
     turnEvery: Duration? = null,
     reportsTurns: Boolean = true,
     liveView: FakeLiveView = FakeLiveView(),
+    internal val infoTellsOrientation: Boolean = false,
 ) : Camera {
     override val info = CameraInfo(
         name = "X100V",
@@ -107,6 +108,9 @@ class FakeCamera internal constructor(
 
     /** Files whose info was read over this connection. Reading it again costs nothing. */
     internal val described = HashSet<MediaHandle>()
+
+    /** The file whose info was read last. The camera only sends a thumbnail right after that. */
+    internal var lastDescribed: MediaHandle? = null
 
     /** [width] and [height] are as stored: an [orientation] of 6 or 8 stores the picture on its side. */
     internal fun render(

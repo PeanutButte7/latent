@@ -35,6 +35,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -56,11 +59,19 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.R
 import dev.rangefinder.link.LinkState
+import dev.rangefinder.media.CameraLibrary
+import dev.rangefinder.media.LibraryPhase
+import dev.rangefinder.media.needsPreview
 import dev.rangefinder.ui.common.displayName
 import dev.rangefinder.ui.common.rememberImportStarter
 import dev.rangefinder.ui.common.sharePhotos
 import dev.rangefinder.ui.nav.ViewerSource
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 
 /** The photo library. See `Viewer` in ui/nav for what `startHandle` holds. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -97,6 +108,8 @@ fun HomeScreen(
     }
     val cameraGrid = rememberMasonryState()
     val importedGrid = rememberMasonryState()
+    val gridTimer = rememberGridTimer(media.camera, cameraGrid, columns)
+    if (tab == ViewerSource.Camera && columns != null) LoadAhead(media.camera, cameraGrid, columns)
     val selection = remember(tab) { GridSelection() }
     val onStatusAction = rememberStatusActions(model)
     val startImport = rememberImportStarter()
@@ -206,7 +219,7 @@ fun HomeScreen(
                                 bottomPadding = gridPadding,
                                 onOpen = { onOpenViewer(ViewerSource.Camera, it.id) },
                             ) { item, square ->
-                                CameraCell(item, media.camera, importedIndex, media.imageLoader, square)
+                                CameraCell(item, media.camera, importedIndex, media.imageLoader, square, gridTimer)
                             }
                         }
                         library.indexed -> MessagePage(
@@ -256,6 +269,43 @@ fun HomeScreen(
         }
     }
 }
+
+/** Times how long the photos take to appear: with the screen, once the camera answers, and after changing columns. */
+@Composable
+private fun rememberGridTimer(library: CameraLibrary, grid: MasonryState, columns: GridColumnsState?): GridTimer {
+    val timer = remember(library) { GridTimer({ library.requestCount }, library.timing) }
+    LaunchedEffect(timer, grid) {
+        snapshotFlow { if (grid.isScrollInProgress) null else grid.visibleIds() }.filterNotNull().collect(timer::onVisible)
+    }
+    LaunchedEffect(timer, columns) {
+        if (columns == null) return@LaunchedEffect
+        val phase = library.state.map { it.phase == LibraryPhase.Live }.distinctUntilChanged()
+        combine(snapshotFlow { columns.columns }, phase, ::Pair).collectLatest { (count, live) ->
+            timer.start("$count columns ${if (live) "with" else "without"} the camera")
+            repeat(2) { withFrameNanos { } }
+            timer.laidOut()
+        }
+    }
+    return timer
+}
+
+/** Once the grid rests, gets the photos ready that come next in the direction of the last scroll. */
+@Composable
+private fun LoadAhead(library: CameraLibrary, grid: MasonryState, columns: GridColumnsState) {
+    LaunchedEffect(library, grid, columns) {
+        snapshotFlow { if (grid.isScrollInProgress) emptyList() else grid.ahead(VIEWPORTS_AHEAD) }.collectLatest { next ->
+            if (next.isEmpty()) return@collectLatest
+            val items = library.state.value.items.associateBy { it.id }
+            val edges = next.toMap()
+            val square = isSquareLayout(columns.columns)
+            library.loadAhead(next.mapNotNull { items[it.first] }) { item ->
+                needsPreview(edges.getValue(item.id), item.thumbnailEdge.value, item.shape.value, small = square)
+            }
+        }
+    }
+}
+
+private const val VIEWPORTS_AHEAD = 2
 
 /** Size of the large floating action button, its margin to the edge, and as much space again. */
 private val CAMERA_BUTTON_ROOM = 128.dp

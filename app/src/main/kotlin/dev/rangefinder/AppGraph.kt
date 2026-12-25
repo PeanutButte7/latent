@@ -117,6 +117,8 @@ class AppGraph(
             liveView = (if (BuildConfig.DEBUG && File(appContext.filesDir, "demo-fast").exists()) FakeLiveView.Fast else FakeLiveView())
                 // About what an X100V needs until it offers the preview.
                 .copy(pauseAfterPhoto = 850.milliseconds),
+            // Like files/demo, too: with files/demo-info-tells each file's info says which way up it belongs.
+            infoTellsOrientation = BuildConfig.DEBUG && File(appContext.filesDir, "demo-info-tells").exists(),
         ),
         scope = scope,
         startPaired = false,

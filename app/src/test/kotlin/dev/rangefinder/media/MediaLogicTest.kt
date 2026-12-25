@@ -1,6 +1,9 @@
 package dev.rangefinder.media
 
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.ScaleFactor
 import dev.rangefinder.camera.MediaKind
+import dev.rangefinder.ui.common.PhotoScale
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -102,5 +105,20 @@ class MediaLogicTest {
         assertNull(formatShutterSpeed(0.0))
         assertEquals("0 EV", formatCompensation(0.0))
         assertTrue(formatCompensation(-1.0).startsWith("\u2212"))
+    }
+
+    @Test
+    fun `averages a colour channel by channel`() {
+        assertEquals(0x804020, averageColor(intArrayOf(0xFFFF8040.toInt(), 0xFF010000.toInt())))
+        assertEquals(null, averageColor(IntArray(0)))
+    }
+
+    @Test
+    fun `leaves the bars of a thumbnail outside the cell`() {
+        val padded = Size(640f, 480f)
+        assertEquals(ScaleFactor(1.5f, 1.5f), PhotoScale(6240 to 4160).computeScaleFactor(padded, Size(960f, 640f)))
+        val square = PhotoScale(6240 to 4160, square = true).computeScaleFactor(padded, Size(427f, 427f))
+        assertEquals("the photo fills the cell without its bars", 1f, square.scaleX, 0.01f)
+        assertEquals(ScaleFactor(1f, 1f), PhotoScale(null).computeScaleFactor(Size(100f, 200f), Size(300f, 200f)))
     }
 }

@@ -23,6 +23,7 @@ import kotlin.time.TimeSource
  * @param turnEvery how often the imaginary photographer turns the camera while live view runs; null for never.
  * @param reportsTurns whether the camera says so while it happens, or only in the photos taken.
  * @param liveView how often and how large live-view frames come.
+ * @param infoTellsOrientation whether a file's info says which way up the photo belongs, or only its preview.
  */
 class FakeCameraConnector(
     private val encoder: JpegEncoder,
@@ -34,6 +35,7 @@ class FakeCameraConnector(
     private val turnEvery: Duration? = null,
     private val reportsTurns: Boolean = true,
     private val liveView: FakeLiveView = FakeLiveView(),
+    private val infoTellsOrientation: Boolean = false,
 ) : CameraConnector {
     private val card by lazy { FakeCard(itemCount, clock) }
 
@@ -52,7 +54,11 @@ class FakeCameraConnector(
         }
         onStatus(ConnectStatus.ConfiguringSession)
         delay(1.seconds)
-        val camera = FakeCamera(card, encoder, dispatcher, timeSource, focusFailureRate, turnEvery, reportsTurns, liveView)
+        val camera = FakeCamera(
+            card, encoder, dispatcher, timeSource, focusFailureRate, turnEvery, reportsTurns,
+            liveView = liveView,
+            infoTellsOrientation = infoTellsOrientation,
+        )
         onStatus(ConnectStatus.Ready)
         return camera
     }

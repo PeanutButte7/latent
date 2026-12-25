@@ -118,6 +118,48 @@ class MasonryTest {
     }
 
     @Test
+    fun `cycling through the columns comes back to the exact same place`() {
+        val card = card()
+        for (start in 5_000..200_000 step 1_237) {
+            val scroll = MasonryScroll().apply { show(card, 3); scrollBy(start) }
+            val before = scroll.scroll
+            repeat(2) { for (columns in listOf(2, 1, 3)) scroll.show(card, columns) }
+            assertTrue("from $before to ${scroll.scroll}", abs(before - scroll.scroll) <= 1)
+        }
+    }
+
+    @Test
+    fun `cycling at the very end comes back to the end`() {
+        val card = card(100)
+        val scroll = MasonryScroll().apply { show(card, 3); scrollBy(1_000_000) }
+        val before = scroll.scroll
+        for (columns in listOf(2, 1, 3)) scroll.show(card, columns)
+        assertTrue("from $before to ${scroll.scroll}", abs(before - scroll.scroll) <= 1)
+    }
+
+    @Test
+    fun `learning shapes while cycling does not lose the place`() {
+        val card = card()
+        val scroll = MasonryScroll().apply { show(card, 3); scrollBy(40_000) }
+        val before = scroll.scroll
+        scroll.show(card, 2)
+        for (index in scroll.visible().filter { it % 2 == 0 }) card.ratios[index] = landscape
+        assertTrue(scroll.correct(busy = false))
+        for (columns in listOf(1, 3)) scroll.show(card, columns)
+        assertTrue("from $before to ${scroll.scroll}", abs(before - scroll.scroll) <= 1)
+    }
+
+    @Test
+    fun `after scrolling, the next change of columns keeps the new place`() {
+        val card = card()
+        val scroll = MasonryScroll().apply { show(card, 3); scrollBy(40_000); show(card, 2) }
+        scroll.scrollBy(5_000)
+        val seen = scroll.anchorAt()!!.id
+        scroll.show(card, 1)
+        assertEquals(seen, scroll.anchorAt()!!.id)
+    }
+
+    @Test
     fun `comes back to the same place after being recreated`() {
         val card = card()
         val before = MasonryScroll().apply { show(card, 3); scrollBy(31_234) }

@@ -47,9 +47,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
-import coil3.request.allowHardware
 import coil3.request.crossfade
-import coil3.request.transformations
 import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.R
 import dev.rangefinder.camera.CameraException
@@ -60,7 +58,6 @@ import dev.rangefinder.media.CameraItem
 import dev.rangefinder.media.FullImage
 import dev.rangefinder.media.ImportedItem
 import dev.rangefinder.media.ImportedThumbnail
-import dev.rangefinder.media.LetterboxCrop
 import dev.rangefinder.media.LibraryPhase
 import dev.rangefinder.media.PhotoShape
 import dev.rangefinder.media.PixelBox
@@ -69,6 +66,7 @@ import dev.rangefinder.media.RequestPriority
 import dev.rangefinder.media.aspectRatio
 import dev.rangefinder.media.displaySize
 import dev.rangefinder.media.turnedLike
+import dev.rangefinder.ui.common.PhotoScale
 import dev.rangefinder.ui.common.openInPhotos
 import dev.rangefinder.ui.common.rememberReduceMotion
 import kotlin.math.roundToInt
@@ -139,6 +137,8 @@ internal fun rememberPhoto(entry: ViewerEntry): Photo = when (entry) {
 internal fun ViewerPage(
     photo: Photo,
     isCurrent: Boolean,
+    /** Whether swiping on in the same direction leads to this page. */
+    isNext: Boolean,
     dismiss: DismissState,
     onZoomedChange: (Boolean) -> Unit,
     onTap: () -> Unit,
@@ -158,10 +158,9 @@ internal fun ViewerPage(
         val item = photo.item ?: return@LaunchedEffect
         val priority = if (isCurrent) RequestPriority.Viewer else RequestPriority.Nearby
         try {
-            val file = media.camera.loadInfo(item, priority)
-            if (isCurrent && photo.copy == null && file.info.kind != MediaKind.Movie) {
-                media.camera.load(item, Rendition.Preview, priority)
-            }
+            // Loading the preview reads the info as well if it has to, which costs the camera 140 ms.
+            if (isCurrent && photo.copy == null) media.camera.load(item, Rendition.Preview, priority)
+            else if (item.file.value == null) media.camera.loadInfo(item, priority)
         } catch (_: CameraException) {
             // The page keeps the best image it has.
         }
@@ -224,7 +223,7 @@ internal fun ViewerPage(
                     }
                 },
         ) {
-            PhotoLayers(photo, onImage = { hasImage = true }, onSharpImage = { decodedRatio = it })
+            PhotoLayers(photo, isNext, onImage = { hasImage = true }, onSharpImage = { decodedRatio = it })
         }
         val library by media.camera.state.collectAsState()
         if (!hasImage && photo.copy == null && library.phase == LibraryPhase.Offline) {
@@ -249,7 +248,12 @@ internal fun ViewerPage(
 
 /** From blurry to sharp, each over the last: thumbnail, preview, and the full image if imported. */
 @Composable
-private fun PhotoLayers(photo: Photo, onImage: () -> Unit, onSharpImage: (aspectRatio: Float) -> Unit) {
+private fun PhotoLayers(
+    photo: Photo,
+    isNext: Boolean,
+    onImage: () -> Unit,
+    onSharpImage: (aspectRatio: Float) -> Unit,
+) {
     val context = LocalContext.current
     val loader = LocalAppGraph.current.media.imageLoader
     val onSharp: (AsyncImagePainter.State.Success) -> Unit = {
@@ -265,19 +269,20 @@ private fun PhotoLayers(photo: Photo, onImage: () -> Unit, onSharpImage: (aspect
         val thumbnail = remember(item, file.key, photo.shape) {
             ImageRequest.Builder(context)
                 .data(CameraImage(item, file.key, Rendition.Thumbnail, RequestPriority.VisibleThumbnail))
-                .allowHardware(false)
-                .transformations(LetterboxCrop(displaySize(file.info, photo.shape)))
                 .build()
         }
-        AsyncImage(thumbnail, null, loader, fill, contentScale = ContentScale.Fit, onSuccess = { onImage() })
+        val scale = remember(file, photo.shape) { PhotoScale(displaySize(file.info, photo.shape)) }
+        AsyncImage(thumbnail, null, loader, fill, contentScale = scale, onSuccess = { onImage() })
     }
     if (item != null && file != null) {
         // RAW copies are the exception: the phone may not be able to open them.
         val replaced = photo.copy != null && photo.copy.kind != MediaKind.Raw
         if (file.info.kind != MediaKind.Movie && !replaced) {
             val preview = remember(item, file.key) {
+                // Once this is the current page, it asks again with more urgency.
+                val priority = if (isNext) RequestPriority.Nearby else RequestPriority.Ahead
                 ImageRequest.Builder(context)
-                    .data(CameraImage(item, file.key, Rendition.Preview, RequestPriority.Nearby))
+                    .data(CameraImage(item, file.key, Rendition.Preview, priority))
                     .crossfade(150)
                     .build()
             }

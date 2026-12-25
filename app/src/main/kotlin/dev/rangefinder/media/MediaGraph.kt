@@ -31,6 +31,7 @@ class MediaGraph(
         snapshots = FileCameraSnapshots(File(context.cacheDir, "camera-contents.json")),
         shapes = PhotoShapes(File(context.cacheDir, "camera-photo-shapes.txt")),
         scope = scope,
+        averageColor = ::averageColor,
         log = log,
         timing = { diagnostics.log("timing", it) },
     )

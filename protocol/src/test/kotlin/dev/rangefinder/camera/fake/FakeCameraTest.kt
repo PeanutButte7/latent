@@ -231,7 +231,8 @@ class FakeCameraTest {
         val handles = gallery.handles().take(10)
         val started = currentTime
         handles.map { async { gallery.thumbnail(it) } }.awaitAll()
-        assertEquals(10 * (140 + 20L), currentTime - started)
+        // Listing the card has just read the info of the newest.
+        assertEquals(9 * 140 + 10 * 20L, currentTime - started)
     }
 
     @Test

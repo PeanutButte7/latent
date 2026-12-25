@@ -56,13 +56,15 @@ class FileCameraSnapshots(private val file: File) : CameraSnapshots {
         val height: Int?,
         /** Wall clock without a zone: see [MediaKey]. */
         val taken: String?,
+        val orientation: Int? = null,
     ) {
         fun toInfo() = MediaInfo(
             MediaHandle(handle), name, kind, size, width, height,
             taken?.let { LocalDateTime.parse(it).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() },
+            orientation,
         )
     }
 
     private fun MediaInfo.toEntry() =
-        Entry(handle.value, fileName, kind, sizeBytes, widthPx, heightPx, wallClock()?.toString())
+        Entry(handle.value, fileName, kind, sizeBytes, widthPx, heightPx, wallClock()?.toString(), orientation)
 }
