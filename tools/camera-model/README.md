@@ -1,0 +1,41 @@
+# The camera on Home
+
+`app/src/main/assets/hero/` holds what the hero on Home shows, all of it made by the scripts here:
+
+- `camera.glb`: the model, by `build_camera.py`
+- `shadow.glb`: the soft shadow on the ground, by the same script
+- `studio_ibl.ktx`: the light of the studio around it, by `studio.py` and Filament's `cmgen`
+
+No model, photograph, texture or logo from elsewhere is in them. The lettering is Blender's built-in font.
+
+## Making them again
+
+```bash
+uv venv -p 3.13 venv && uv pip install -p venv bpy numpy pillow
+venv/bin/python tools/camera-model/build_camera.py
+
+# FILAMENT: the unpacked desktop release of the version in gradle/libs.versions.toml
+venv/bin/python tools/camera-model/studio.py /tmp/studio.hdr
+$FILAMENT/bin/cmgen -q --size=128 --format=ktx --deploy=/tmp/ibl/studio /tmp/studio.hdr
+cp /tmp/ibl/studio/studio_ibl.ktx app/src/main/assets/hero/
+```
+
+`preview_filament.py` renders the model with Filament's own viewer, in the app's light, without a phone.
+`preview.py` does so with Blender.
+
+## Using another model
+
+Replace `camera.glb`. The app scales it to fit and stretches the shadow to its footprint. The lens has
+to face +Z and the top +Y, as is usual in glTF. A node the model does not have is left alone. These are used:
+
+| Node | What the app does with it |
+| --- | --- |
+| `lens` | opens Remote; dips when pressed |
+| `shutter_button` | opens Remote; travels down when pressed and with each photo |
+| `rear_screen` | opens the newest photo; its material `screen` shows it, 3:2, through the emissive texture |
+| `dial_shutter` | turned around its own Y axis: `A` at rest, then a step of 360/17 degrees for each mark |
+| `iso_window` | its material `iso` shows the ISO through the emissive texture |
+| `dial_ev` | turned likewise: 0 at rest, a step of 18 degrees for each third |
+| `lamp`, `lamp_front` | their material `lamp` lights up through its emissive colour |
+
+The origin of a node is what it turns around. The marks are in `DialMarks.kt` and `build_camera.py`.

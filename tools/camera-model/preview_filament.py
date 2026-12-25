@@ -1,0 +1,132 @@
+"""Renders camera.glb with Filament's own gltf_viewer, lit exactly as in the app, to look at without a phone.
+
+FILAMENT=/path/to/filament python preview_filament.py OUT.png [--yaw 28] [--pitch 14] [--state connected]
+[--zoom 1] [--aim 0,0,0] [--background fef7ff]
+
+The numbers in LIGHT are the ones in HeroLight.kt; keep them in step.
+"""
+
+import argparse
+import json
+import math
+import os
+import struct
+import subprocess
+import tempfile
+
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ASSETS = os.path.join(HERE, "../../app/src/main/assets/hero")
+
+LIGHT = {  # environment and key light in lux, colour of the key light
+    "connected": (15000, 42000, (1.0, 0.96, 0.90)),
+    "nearby": (8500, 20000, (0.93, 0.96, 1.0)),
+    "away": (4600, 9000, (0.70, 0.82, 1.0)),
+}
+SIDEBAR = 440  # what the viewer keeps for its settings, also when nobody sees them
+KEY = (0.55, -0.75, -0.62)
+
+
+def read_glb(path):
+    data = open(path, "rb").read()
+    length = struct.unpack_from("<I", data, 12)[0]
+    return json.loads(data[20:20 + length]), data[20 + length + 8:]
+
+
+def write_glb(path, tree, binary):
+    text = json.dumps(tree).encode()
+    text += b" " * (-len(text) % 4)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<4sIIII", b"glTF", 2, 12 + 8 + len(text) + 8 + len(binary), len(text), 0x4E4F534A))
+        f.write(text + struct.pack("<II", len(binary), 0x004E4942) + binary)
+
+
+def add_shadow(tree, binary, root):
+    """Puts the ground shadow under the model as the app does, stretched to its footprint."""
+    other, more = read_glb(os.path.join(ASSETS, "shadow.glb"))
+    binary += b"\0" * (-len(binary) % 4)
+    views, accessors = len(tree["bufferViews"]), len(tree["accessors"])
+    images, textures, samplers = (len(tree.setdefault(k, [])) for k in ("images", "textures", "samplers"))
+    materials, meshes = len(tree["materials"]), len(tree["meshes"])
+    for v in other["bufferViews"]:
+        tree["bufferViews"].append({**v, "byteOffset": v["byteOffset"] + len(binary)})
+    for v in other["accessors"]:
+        tree["accessors"].append({**v, "bufferView": v["bufferView"] + views})
+    tree["images"].append({**other["images"][0], "bufferView": other["images"][0]["bufferView"] + views})
+    tree["samplers"] += other["samplers"]
+    tree["textures"].append({"source": images, "sampler": samplers})
+    material = other["materials"][0]
+    material["pbrMetallicRoughness"]["baseColorTexture"]["index"] = textures
+    tree["materials"].append(material)
+    primitive = other["meshes"][0]["primitives"][0]
+    primitive["attributes"] = {k: v + accessors for k, v in primitive["attributes"].items()}
+    primitive["indices"] += accessors
+    primitive["material"] = materials
+    tree["meshes"].append(other["meshes"][0])
+    tree["extensionsUsed"] = sorted({*tree.get("extensionsUsed", []), "KHR_materials_unlit"})
+    tree["nodes"].append({"name": "ground_shadow", "mesh": meshes, "scale": [0.130, 1, 0.054], "translation": [0, 0, 0.007]})
+    tree["nodes"][root]["children"].append(len(tree["nodes"]) - 1)
+    tree["buffers"][0]["byteLength"] = len(binary) + len(more)
+    return binary + more
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("out")
+    a.add_argument("--yaw", type=float, default=28)
+    a.add_argument("--pitch", type=float, default=14)
+    a.add_argument("--zoom", type=float, default=1)
+    a.add_argument("--aim", default="0,0.034,0")
+    a.add_argument("--state", default="connected", choices=LIGHT)
+    a.add_argument("--background", default="fef7ff")
+    a.add_argument("--size", default="1000x760")
+    a.add_argument("--model", default=os.path.join(ASSETS, "camera.glb"))
+    args = a.parse_args()
+
+    scale = 10.0
+    tree, binary = read_glb(args.model)
+    names = [n.get("name") for n in tree["nodes"]]
+    root = tree["nodes"][names.index("camera")]
+    yaw, pitch = math.radians(args.yaw), math.radians(args.pitch)
+    root["rotation"] = [0, math.sin(-yaw / 2), 0, math.cos(yaw / 2)]
+    root["scale"] = [scale] * 3
+    binary = add_shadow(tree, binary, names.index("camera"))
+    work = tempfile.mkdtemp()
+    model = os.path.join(work, "model.glb")
+    write_glb(model, tree, binary)
+
+    width, height = (int(v) for v in args.size.split("x"))
+    aim = [float(v) * scale for v in args.aim.split(",")]
+    distance = 5.4 / args.zoom
+    eye = [aim[0], aim[1] + distance * math.sin(pitch), aim[2] + distance * math.cos(pitch)]
+    ibl, key, color = LIGHT[args.state]
+    background = [(int(args.background[i:i + 2], 16) / 255) ** 2.2 for i in (0, 2, 4)]
+    settings = {
+        "view": {
+            "antiAliasing": "FXAA", "msaa": {"enabled": True, "sampleCount": 4},
+            "ssao": {"enabled": True, "radius": 0.12, "power": 1.2, "intensity": 1.0, "quality": "MEDIUM", "upsampling": "HIGH"},
+            "bloom": {"enabled": False}, "shadowType": "PCF", "colorGrading": {"toneMapping": "ACES_LEGACY"},
+        },
+        "lighting": {
+            "iblIntensity": ibl,
+            "sunlight": {"type": "DIRECTIONAL", "direction": KEY, "color": color, "intensity": key, "castShadows": True},
+        },
+        "viewer": {"skyboxEnabled": False, "autoScaleEnabled": False, "backgroundColor": background},
+        "camera": {"enabled": True, "center": eye, "lookAt": aim, "focalLength": 70, "near": 0.5, "far": 20},
+    }
+    path = os.path.join(work, "settings.json")
+    json.dump(settings, open(path, "w"))
+    ibl_dir = os.path.join(work, "studio")
+    os.makedirs(ibl_dir)
+    os.symlink(os.path.abspath(os.path.join(ASSETS, "studio_ibl.ktx")), os.path.join(ibl_dir, "studio_ibl.ktx"))
+    skybox = os.environ.get("HERO_SKYBOX")  # the viewer insists on one, though it is not shown
+    os.symlink(os.path.abspath(skybox), os.path.join(ibl_dir, "studio_skybox.ktx"))
+    subprocess.run([
+        os.path.join(os.environ["FILAMENT"], "bin/gltf_viewer"), "-a", "vulkan", "-e", "-u", "-i", ibl_dir, "-t", path,
+        "--window-size", f"{width + SIDEBAR}x{height}", "--frames", "6", "--screenshot", os.path.join(work, "shot.png"), model,
+    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    Image.open(os.path.join(work, "shot.png")).convert("RGB").save(args.out)  # it is a TIFF, whatever its name
+
+
+main()
