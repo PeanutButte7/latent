@@ -115,6 +115,7 @@ class ImportManager(
                 log("Could not remove unfinished imports: $e")
             }
             while (true) {
+                if (_queue.value.next() == null) scheduler.endHold()
                 combine(_queue, scheduler.session) { queue, session ->
                     queue.hasLeftovers() || (session != null && queue.next() != null)
                 }.first { it }
@@ -154,6 +155,8 @@ class ImportManager(
 
     private suspend fun import(entry: ImportEntry) {
         val key = entry.key
+        // Not necessarily the file that was expected to be next.
+        if (scheduler.session.value?.let { library.isConfirmed(key, it) } != true) scheduler.endHold()
         val (item, session) = library.find(key) ?: run {
             _queue.update { it.start(key).fail(key, ImportFailure.Missing) }
             return
@@ -250,7 +253,10 @@ class ImportManager(
                     val fraction = (transferred.bytesTransferred * 100 / total).coerceIn(0, 100) / 100f
                     _progress.value = ImportProgress(key, maxOf(floor, fraction))
                 }
-            }.also { sink.close() }
+            }.also {
+                sink.close()
+                holdForNext(session, key, it)
+            }
         } catch (e: Exception) {
             try {
                 sink.close()
@@ -264,6 +270,15 @@ class ImportManager(
             part.stints++
             lastSent = timeSource.markNow()
         }
+    }
+
+    /** Keeps previews nobody has asked to see from getting in before the rest of this file, or the next one. */
+    private fun holdForNext(session: GallerySession, key: MediaKey, end: DownloadEnd) {
+        val queue = _queue.value
+        val next = (if (end == DownloadEnd.Complete) queue.next() else queue[key]) ?: return
+        // Finding out about the next file takes requests that the hold would keep waiting.
+        if (!library.isConfirmed(next.key, session)) return
+        scheduler.holdFor(if (next.automatic) RequestPriority.AutoImport else RequestPriority.Import, session)
     }
 
     private suspend fun save(item: CameraItem, file: CameraFile, part: Part) {

@@ -134,6 +134,27 @@ class CameraRequestSchedulerTest {
     }
 
     @Test
+    fun `between two downloads only what is as urgent gets in`() = runTest {
+        val scheduler = scheduler()
+        ask(scheduler, "ahead", RequestPriority.Ahead)
+        ask(scheduler, "visible", RequestPriority.VisiblePreview)
+        scheduler.holdFor(RequestPriority.Import, session)
+        advanceTimeBy(1_000)
+        assertEquals(listOf("visible"), ran)
+        ask(scheduler, "download", RequestPriority.Import, abortable = true)
+        advanceTimeBy(1_000)
+        assertEquals(listOf("visible", "download", "ahead"), ran)
+
+        scheduler.holdFor(RequestPriority.Import, session)
+        ask(scheduler, "later", RequestPriority.Ahead)
+        advanceTimeBy(1_000)
+        assertEquals(3, ran.size)
+        scheduler.endHold()
+        advanceTimeBy(1_000)
+        assertEquals("later", ran.last())
+    }
+
+    @Test
     fun `requests wait for a gallery and survive losing one`() = runTest {
         val scheduler = scheduler(attached = false)
         var attempts = 0
