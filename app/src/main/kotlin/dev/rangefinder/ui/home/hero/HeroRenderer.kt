@@ -54,11 +54,12 @@ internal enum class HeroPicture(val node: String, val material: String) {
  *
  * Use from the main thread. The callbacks come there, too.
  *
- * @param onModel the model is loaded; nothing is drawn before [frame] is called.
+ * @param onModel the model is loaded, once without and once with its lens hood, or null if it has none.
+ *   Nothing is drawn before [frame] is called, which says which of them it is to be.
  */
 internal class HeroRenderer(
     private val assets: AssetManager,
-    private val onModel: (HeroModel) -> Unit,
+    private val onModel: (bare: HeroModel, hooded: HeroModel?) -> Unit,
     private val onFirstFrame: () -> Unit,
     private val timing: (String) -> Unit,
 ) : TextureView.SurfaceTextureListener {
@@ -101,7 +102,7 @@ internal class HeroRenderer(
             timing("hero: model loaded after ${created.elapsedNow().inWholeMilliseconds} ms")
             surface?.let { swapChain = studio.engine.createSwapChain(it, SwapChainFlags.CONFIG_TRANSPARENT) }
             Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
-            main.post { if (!released) onModel(studio.model) }
+            main.post { if (!released) onModel(studio.bare, studio.hooded) }
         }
     }
 
@@ -246,7 +247,8 @@ private class Studio(assets: AssetManager) {
     val engine: Engine
     val renderer: Renderer
     val view: View
-    val model: HeroModel
+    val bare: HeroModel
+    val hooded: HeroModel?
 
     private val scene: Scene
     private val camera: Camera
@@ -261,6 +263,8 @@ private class Studio(assets: AssetManager) {
     private val key: Int
     private val glint: Int
     private var hasGlint = false
+    private val hood: Int?
+    private var hasHood = true
 
     private val parts: Map<String, Node>
     private val lamps: List<MaterialInstance>
@@ -317,21 +321,22 @@ private class Studio(assets: AssetManager) {
         asset = load(assets, "hero/camera.glb")
         shadow = load(assets, "hero/shadow.glb")
 
-        val box = asset.boundingBox
-        val bounds = Bounds(box.center.toVec3(), box.halfExtent.toVec3())
-        model = HeroModel(
-            bounds,
-            HeroPart.entries.mapNotNull { part ->
-                val entity = part.node?.let(::find) ?: return@mapNotNull null
-                boundsOf(entity)?.let { part to it }
-            }.toMap(),
-        )
+        hood = find("hood")
+        // The box of the whole file has the hood in it, whether it is on or not.
+        val bounds = checkNotNull(boundsOf(asset.root, except = hood)) { "Nothing in camera.glb" }
+        val partBounds = HeroPart.entries.mapNotNull { part ->
+            val entity = part.node?.let(::find) ?: return@mapNotNull null
+            boundsOf(entity, except = hood)?.let { part to it }
+        }.toMap()
+        bare = HeroModel(bounds, partBounds)
+        hooded = hood?.let(::boundsOf)?.let { HeroModel(checkNotNull(boundsOf(asset.root)), partBounds, it) }
+        // Of the camera alone: the hood is too far from the ground for a shadow of its own.
         Matrix.setIdentityM(shadowPlace, 0)
         Matrix.translateM(shadowPlace, 0, bounds.center.x, bounds.center.y - bounds.half.y, bounds.center.z)
         Matrix.scaleM(shadowPlace, 0, 2 * bounds.half.x, 1f, 2 * bounds.half.z)
 
         val transforms = engine.transformManager
-        parts = listOf("lens", "shutter_button", "rear_screen", "dial_shutter", "dial_ev").mapNotNull { name ->
+        parts = listOf("lens", "shutter_button", "rear_screen", "dial_shutter", "dial_ev", *LEAVES).mapNotNull { name ->
             val entity = find(name) ?: return@mapNotNull null
             val instance = transforms.getInstance(entity)
             if (instance == 0) null else name to Node(entity, transforms.getTransform(instance, null))
@@ -369,12 +374,13 @@ private class Studio(assets: AssetManager) {
     }
 
     /** Of a node and all below it. The model has not been moved yet when this is called. */
-    private fun boundsOf(entity: Int): Bounds? {
+    private fun boundsOf(entity: Int, except: Int? = null): Bounds? {
         val transforms = engine.transformManager
         val renderables = engine.renderableManager
         var low = Vec3(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
         var high = low * -1f
         fun visit(node: Int) {
+            if (node == except) return
             val place = transforms.getInstance(node)
             val drawn = renderables.getInstance(node)
             if (drawn != 0 && place != 0) {
@@ -410,6 +416,8 @@ private class Studio(assets: AssetManager) {
 
     fun apply(frame: HeroFrame, framing: HeroFraming, width: Int, height: Int) {
         view.viewport = Viewport(0, 0, width, height)
+        val model = framing.model
+        putHoodOn(model.hood != null)
         val pose = frame.pose
         val (left, right, bottom, top) = framing.frustum(pose.zoom, NEAR)
         camera.setProjection(Camera.Projection.PERSPECTIVE, left, right, bottom, top, NEAR, FAR)
@@ -433,6 +441,7 @@ private class Studio(assets: AssetManager) {
         place("shutter_button") { Matrix.translateM(it, 0, 0f, -SHUTTER_WAY * unit * down, 0f) }
         place("dial_shutter") { Matrix.rotateM(it, 0, frame.shutterDial, 0f, 1f, 0f) }
         place("dial_ev") { Matrix.rotateM(it, 0, frame.exposureDial, 0f, 1f, 0f) }
+        for (leaf in LEAVES) place(leaf) { Matrix.rotateM(it, 0, IRIS_TURN * frame.opening, 0f, 0f, 1f) }
 
         applyLight(HeroLight.at(frame.light))
         for (lamp in lamps) lamp.setParameter("emissiveFactor", frame.lamp.red, frame.lamp.green, frame.lamp.blue)
@@ -440,7 +449,14 @@ private class Studio(assets: AssetManager) {
             val glow = frame.screen * SCREEN_GLOW
             it.setParameter("emissiveFactor", glow, glow, glow)
         }
-        applyGlint(frame, eye)
+        applyGlint(frame, model, eye)
+    }
+
+    private fun putHoodOn(on: Boolean) {
+        val hood = hood ?: return
+        if (on == hasHood) return
+        if (on) scene.addEntity(hood) else scene.remove(hood)
+        hasHood = on
     }
 
     private inline fun place(name: String, change: (FloatArray) -> Unit) {
@@ -461,7 +477,7 @@ private class Studio(assets: AssetManager) {
     }
 
     /** A small light where the front of the lens mirrors it to the viewer, however the model is turned. */
-    private fun applyGlint(frame: HeroFrame, eye: Vec3) {
+    private fun applyGlint(frame: HeroFrame, model: HeroModel, eye: Vec3) {
         val on = frame.glint > 0.01f
         if (on != hasGlint) {
             if (on) scene.addEntity(glint) else scene.remove(glint)
@@ -510,14 +526,16 @@ private class Studio(assets: AssetManager) {
         const val SCREEN_WAY = 0.006f
         const val SHUTTER_WAY = 0.011f
 
+        /** What closes the lens: how far each turns around its pivot to be out of the way; see build_camera.py. */
+        const val IRIS_TURN = -30f
+        val LEAVES = Array(9) { "iris_$it" }
+
         const val SCREEN_GLOW = 1.1f
         const val ISO_GLOW = 0.7f
         const val GLINT_DISTANCE = 2f
         const val GLINT_CANDELA = 90_000f
     }
 }
-
-private fun FloatArray.toVec3() = Vec3(this[0], this[1], this[2])
 
 /** Filament's native side reads it, so it cannot be on the heap. */
 private fun AssetManager.buffer(path: String): ByteBuffer = open(path).use { input ->

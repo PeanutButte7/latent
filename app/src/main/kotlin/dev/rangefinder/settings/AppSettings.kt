@@ -59,6 +59,10 @@ class AppSettings(context: Context) {
     val volumeKeyShutter: Flow<Boolean> = read(VOLUME_KEY_SHUTTER, true)
     suspend fun setVolumeKeyShutter(enabled: Boolean) = write(VOLUME_KEY_SHUTTER, enabled)
 
+    /** Whether the model of the camera on Home has the square lens hood on, as the real one may have. */
+    val squareHood: Flow<Boolean> = read(SQUARE_HOOD, false)
+    suspend fun setSquareHood(enabled: Boolean) = write(SQUARE_HOOD, enabled)
+
     /** Connect the camera's Wi-Fi whenever the app is open, and let go of it some time after. */
     val autoConnectWifi: Flow<Boolean> = read(AUTO_CONNECT_WIFI, true)
     suspend fun setAutoConnectWifi(enabled: Boolean) = write(AUTO_CONNECT_WIFI, enabled)
@@ -104,6 +108,7 @@ class AppSettings(context: Context) {
         val AUTO_IMPORT = booleanPreferencesKey("auto_import")
         val GRID_OVERLAY = booleanPreferencesKey("grid_overlay")
         val VOLUME_KEY_SHUTTER = booleanPreferencesKey("volume_key_shutter")
+        val SQUARE_HOOD = booleanPreferencesKey("square_hood")
         val AUTO_CONNECT_WIFI = booleanPreferencesKey("auto_connect_wifi")
         val LIVE_VIEW_TURN = stringPreferencesKey("live_view_turn")
         val CAMERA_HELD = stringPreferencesKey("camera_held")

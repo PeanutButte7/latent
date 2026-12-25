@@ -1,9 +1,11 @@
 """Renders camera.glb with Filament's own gltf_viewer, lit exactly as in the app, to look at without a phone.
 
 FILAMENT=/path/to/filament python preview_filament.py OUT.png [--yaw 28] [--pitch 14] [--state connected]
+[--stage away] [--open 1] [--hood]
 [--zoom 1] [--aim 0,0,0] [--background fef7ff] [--screen photo.png] [--iso number.png]
 
-The numbers in LIGHT are the ones in HeroLight.kt; keep them in step.
+--stage takes angles, size, light and lens from the app; what is given besides it wins. The numbers in
+LIGHT, STAGES and IRIS_TURN are the ones in HeroLight.kt, HeroStage.kt and HeroRenderer.kt; keep them in step.
 """
 
 import argparse
@@ -24,6 +26,12 @@ LIGHT = {  # environment and key light in lux, colour of the key light
     "nearby": (8500, 20000, (0.93, 0.96, 1.0)),
     "away": (4600, 9000, (0.70, 0.82, 1.0)),
 }
+STAGES = {  # yaw (to the other side than here), pitch, size, light, how far the lens is open
+    "away": (-142, 24, 0.62, "away", 0),
+    "nearby": (-56, 15, 0.8, "nearby", 0),
+    "connected": (-30, 4, 1.0, "connected", 1),
+}
+IRIS_TURN = -30
 SIDEBAR = 440  # what the viewer keeps for its settings, also when nobody sees them
 KEY = (0.55, -0.75, -0.62)
 
@@ -89,17 +97,24 @@ def add_picture(tree, binary, name, path, glow):
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("out")
-    a.add_argument("--yaw", type=float, default=28)
-    a.add_argument("--pitch", type=float, default=14)
-    a.add_argument("--zoom", type=float, default=1)
+    a.add_argument("--stage", default="connected", choices=STAGES)
+    a.add_argument("--yaw", type=float)
+    a.add_argument("--pitch", type=float)
+    a.add_argument("--zoom", type=float)
+    a.add_argument("--open", type=float)
+    a.add_argument("--hood", action="store_true")
     a.add_argument("--aim", default="0,0.034,0")
-    a.add_argument("--state", default="connected", choices=LIGHT)
+    a.add_argument("--state", choices=LIGHT)
     a.add_argument("--background", default="fef7ff")
     a.add_argument("--size", default="1000x760")
     a.add_argument("--model", default=os.path.join(ASSETS, "camera.glb"))
     a.add_argument("--screen")
     a.add_argument("--iso")
     args = a.parse_args()
+    yaw, pitch, size, light, opening = STAGES[args.stage]
+    for name, value in (("yaw", -yaw), ("pitch", pitch), ("zoom", size), ("state", light), ("open", opening)):
+        if getattr(args, name) is None:
+            setattr(args, name, value)
 
     scale = 10.0
     tree, binary = read_glb(args.model)
@@ -108,6 +123,12 @@ def main():
     yaw, pitch = math.radians(args.yaw), math.radians(args.pitch)
     root["rotation"] = [0, math.sin(-yaw / 2), 0, math.cos(yaw / 2)]
     root["scale"] = [scale] * 3
+    half = math.radians(IRIS_TURN * args.open) / 2
+    for node in tree["nodes"]:
+        if node.get("name", "").startswith("iris_"):
+            node["rotation"] = [0, 0, math.sin(half), math.cos(half)]
+        if node.get("name") == "hood" and not args.hood:
+            del node["mesh"]
     binary = add_shadow(tree, binary, names.index("camera"))
     for name, path, glow in (("screen", args.screen, 1.0), ("iso", args.iso, 0.7)):
         if path:

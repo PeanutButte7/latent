@@ -2,6 +2,7 @@ package dev.rangefinder.ui.home.hero
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.util.lerp
 import dev.rangefinder.camera.RemoteSetting
 import dev.rangefinder.camera.SettingId
 import dev.rangefinder.camera.SettingOption
@@ -22,34 +23,75 @@ class HeroTest {
             HeroPart.RearScreen to Bounds(Vec3(0.017f, 0.028f, -0.018f), Vec3(0.034f, 0.022f, 0.001f)),
         ),
     )
+    private val hooded = HeroModel(
+        Bounds(Vec3(0f, 0.036f, 0.0148f), Vec3(0.068f, 0.036f, 0.0356f)),
+        model.parts,
+        hood = Bounds(Vec3(0.004f, 0.033f, 0.0403f), Vec3(0.0306f, 0.0272f, 0.0101f)),
+    )
     private val body = Bounds(Vec3(0f, 0.036f, -0.003f), Vec3(0.068f, 0.036f, 0.017f))
     private val region = Rect(0f, 360f, 1440f, 1180f)
     private val framing = HeroFraming(1440f, 1400f, region, model)
-    private val rest = HeroPose(HeroStage.Connected.yaw, REST_PITCH)
+    private val rest = HeroStage.Connected.rest
     private val reach = 84f
+
+    private val HeroStage.rest get() = HeroPose(yaw, pitch, size)
 
     private fun screen(part: HeroPart, pose: HeroPose): Offset =
         framing.project(turned((model.parts.getValue(part).center - model.bounds.center) * model.scale, pose.yaw), pose)
 
     private fun at(position: Offset, pose: HeroPose) = partAt(position, model, framing, pose, reach)
 
+    /** The boxes around the solid parts: the one around all of them has empty corners at the front. */
+    private fun corners(model: HeroModel, framing: HeroFraming, pose: HeroPose): List<Offset> =
+        listOfNotNull(body, model.parts.getValue(HeroPart.Lens), model.hood).flatMap { part ->
+            listOf(-1, 1).flatMap { x -> listOf(-1, 1).flatMap { y -> listOf(-1, 1).map { z -> Vec3(part.half.x * x, part.half.y * y, part.half.z * z) } } }
+                .map { framing.project(turned((part.center + it - model.bounds.center) * model.scale, pose.yaw), pose) }
+        }
+
     @Test
-    fun `the model fills its region, and hardly leaves it whichever way it is turned`() {
-        val rests = HeroStage.entries.map { it.yaw.toInt() }
-        for (yaw in rests + (0..360 step 15)) {
-            // A corner that sweeps past the line of text below is fine, one that stays there is not.
-            val room = if (yaw in rests) 30f else 60f
-            val pose = HeroPose(yaw.toFloat(), REST_PITCH)
-            // The body and the lens, not the box around both, whose front corners are empty.
-            for (part in listOf(body, model.parts.getValue(HeroPart.Lens))) {
-                for (x in listOf(-1, 1)) for (y in listOf(-1, 1)) for (z in listOf(-1, 1)) {
-                    val corner = part.center + Vec3(part.half.x * x, part.half.y * y, part.half.z * z)
-                    val point = framing.project(turned((corner - model.bounds.center) * model.scale, pose.yaw), pose)
-                    assertTrue("$point at $yaw", point.x in region.left - room..region.right + room)
-                    assertTrue("$point at $yaw", point.y in region.top - room..region.bottom + room)
-                }
+    fun `the model hardly leaves its region whichever way it is turned, with the hood or without`() {
+        for (model in listOf(model, hooded)) {
+            val framing = HeroFraming(1440f, 1400f, region, model)
+            fun check(pose: HeroPose, room: Float) = corners(model, framing, pose).forEach { point ->
+                assertTrue("$point at $pose", point.x in region.left - room..region.right + room)
+                assertTrue("$point at $pose", point.y in region.top - room..region.bottom + room)
+            }
+            for (stage in HeroStage.entries) {
+                check(stage.rest, 30f)
+                // A corner that sweeps past the line of text below is fine, one that stays there is not.
+                for (yaw in 0..360 step 15) check(stage.rest.copy(yaw = yaw.toFloat()), 60f)
+            }
+            // The way from one stage to the next, on which everything arrives at the same time.
+            for ((from, to) in HeroStage.entries.zipWithNext()) for (step in 0..10) {
+                val t = step / 10f
+                check(HeroPose(lerp(from.yaw, to.yaw, t), lerp(from.pitch, to.pitch, t), lerp(from.size, to.size, t)), 30f)
             }
         }
+    }
+
+    @Test
+    fun `the model comes closer with the connection, and fills its region in the end`() {
+        fun height(pose: HeroPose) = corners(model, framing, pose).let { all -> all.maxOf { it.y } - all.minOf { it.y } }
+        fun width(pose: HeroPose) = corners(model, framing, pose).let { all -> all.maxOf { it.x } - all.minOf { it.x } }
+        val connected = HeroStage.Connected.rest
+        assertTrue(height(connected) > region.height * 0.8f)
+        assertTrue(width(HeroStage.Away.rest) < width(connected) * 0.7f)
+        assertEquals(HeroStage.entries.map { it.size }, HeroStage.entries.map { it.size }.sorted())
+        assertEquals("none larger than its region", 1f, HeroStage.entries.maxOf { it.size }, 0f)
+        for (stage in HeroStage.entries) assertTrue(stage.pitch in PITCH_RANGE)
+    }
+
+    @Test
+    fun `the hood is the lens right into its corners`() {
+        val framing = HeroFraming(1440f, 1400f, region, hooded)
+        val hood = checkNotNull(hooded.hood)
+        val corner = hood.center + Vec3(-hood.half.x * 0.95f, -hood.half.y * 0.95f, hood.half.z)
+        val position = framing.project(turned((corner - hooded.bounds.center) * hooded.scale, rest.yaw), rest)
+        assertEquals(HeroPart.Lens, partAt(position, hooded, framing, rest, reach))
+        assertEquals("the same place without it", HeroPart.Body, at(position, rest))
+        val button = hooded.parts.getValue(HeroPart.ShutterButton).center
+        val above = framing.project(turned((button - hooded.bounds.center) * hooded.scale, rest.yaw), rest)
+        assertEquals(HeroPart.ShutterButton, partAt(above, hooded, framing, rest, reach))
     }
 
     @Test
@@ -78,7 +120,7 @@ class HeroTest {
 
     @Test
     fun `the lens cannot be touched from behind, nor the screen from the front`() {
-        val behind = HeroPose(180f, REST_PITCH)
+        val behind = HeroPose(180f, 13f)
         assertEquals(HeroPart.RearScreen, at(screen(HeroPart.RearScreen, behind), behind))
         assertTrue(at(screen(HeroPart.RearScreen, rest), rest) != HeroPart.RearScreen)
         assertTrue(at(screen(HeroPart.Lens, behind), behind) != HeroPart.Lens)

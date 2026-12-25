@@ -20,7 +20,8 @@ $FILAMENT/bin/cmgen -q --size=128 --format=ktx --deploy=/tmp/ibl/studio /tmp/stu
 cp /tmp/ibl/studio/studio_ibl.ktx app/src/main/assets/hero/
 ```
 
-`preview_filament.py` renders the model with Filament's own viewer, in the app's light, without a phone.
+`preview_filament.py` renders the model with Filament's own viewer, in the app's light, without a phone:
+`--stage away`, `nearby` or `connected` for how it stands in each state, `--open 0.5` for the lens, `--hood` for the hood.
 `preview.py` does so with Blender. `tools/hero-shots.sh` takes pictures of the app itself on an emulator.
 
 ## Using another model
@@ -31,6 +32,8 @@ to face +Z and the top +Y, as is usual in glTF. A node the model does not have i
 | Node | What the app does with it |
 | --- | --- |
 | `lens` | opens Remote; dips when pressed |
+| `hood` | below `lens`; shown if the square lens hood is switched on in Settings; opens Remote as well |
+| `iris_0` to `iris_8` | below `lens`; the leaves that close it. Each turns 30 degrees clockwise around its own Z axis to open |
 | `shutter_button` | opens Remote; travels down when pressed and with each photo |
 | `rear_screen` | opens the newest photo; its material `screen` shows it, 3:2, through the emissive texture |
 | `dial_shutter` | turned around its own Y axis: `A` at rest, then a step of 360/17 degrees for each mark |
