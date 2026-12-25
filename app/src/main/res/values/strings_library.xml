@@ -2,6 +2,7 @@
 <resources>
     <!-- Home -->
     <string name="library_title">Photos</string>
+    <string name="library_tab_home">Home</string>
     <string name="library_tab_camera">On camera</string>
     <string name="library_tab_imported">Imported</string>
     <string name="library_open_remote">Open remote</string>

@@ -43,24 +43,26 @@ import dev.rangefinder.ui.common.rememberReduceMotion
 internal class HeroSpace(val top: Int, val bottom: Int)
 
 /**
- * The layout of Home: the model with the [caption] under it in the top half, then the [tabs] and the
- * [page] with the photos. Scrolling the photos up first closes the space of the model, until only the
- * caption and the tabs are left under the top bar.
+ * The layout of Home: the model with the [caption] under it, on one surface without any line. Once
+ * [collapse] has closed the space of the model, the caption is under the top bar and the [page] with the
+ * photos has everything below it.
  *
- * The page always has the size it has in the end, and only its place changes on the way. So a scroll
- * measures nothing again.
+ * The page always has the size it has in the end, and only its place changes on the way. So the way
+ * there measures nothing again.
  *
  * @param top what the top bar covers. The model may reach behind it while somebody zooms in.
+ * @param showsModel false as soon as the photos are asked for. With the model there the caption has
+ * only the space below it, and scrolls if large text needs more.
  * @param onScrollRest takes what is left of a drag beside the photos once the model is out of the way.
  */
 @Composable
 internal fun HeroPage(
     top: Dp,
     collapse: HeroCollapse,
+    showsModel: Boolean,
     onScrollRest: (Float) -> Unit,
     hero: @Composable (HeroSpace, onScroll: (Float) -> Unit, onScrollEnd: (Float) -> Unit) -> Unit,
     caption: @Composable () -> Unit,
-    tabs: @Composable () -> Unit,
     page: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -95,40 +97,37 @@ internal fun HeroPage(
                     },
                 ) { caption() }
             },
-            { Box(drag.fillMaxWidth()) { tabs() } },
             { Box(Modifier.drawBehind { drawRect(surface) }) { page() } },
         ),
         modifier = modifier
             .clipToBounds()
             .nestedScroll(rememberCollapseConnection(collapse) { reduceMotion }),
-    ) { (heroes, captions, tabRows, pages), constraints ->
+    ) { (heroes, captions, pages), constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
         val topPx = top.roundToPx()
         val range = room.roundToPx()
         val loose = Constraints(maxWidth = width)
-        val tabBox = tabRows.first().measure(loose)
-        val captionBox = captions.first().measure(loose.copy(maxHeight = (height - topPx - tabBox.height).coerceAtLeast(0)))
+        val captionBox = captions.first().measure(loose.copy(maxHeight = (height - topPx - if (showsModel) range else 0).coerceAtLeast(0)))
         val heroBox = heroes.firstOrNull()?.measure(Constraints.fixed(width, topPx + range + CAPTION_ROOM.roundToPx()))
-        val fixed = topPx + captionBox.height + tabBox.height
+        val fixed = topPx + captionBox.height
         val pageBox = pages.first().measure(Constraints.fixed(width, (height - fixed).coerceAtLeast(0)))
         collapse.updateRange(range)
         layout(width, height) {
             heroBox?.place(0, 0)
             val shown = range - collapse.offset.toInt()
             captionBox.place(0, topPx + shown)
-            tabBox.place(0, topPx + shown + captionBox.height)
             pageBox.place(0, fixed + shown)
         }
     }
 }
 
 /**
- * How high the model may be in a [window]: with everything around it, it takes the top half. Nothing if
- * that leaves too little to be worth it, as on a phone held sideways.
+ * How much of a [window] is for the model and the air around it. The rest is for the words under it and
+ * the navigation bar. Nothing if that leaves too little to be worth it, as on a phone held sideways.
  */
 internal fun heroRoom(window: Dp, top: Dp): Dp =
-    (window * TOP_HALF - top - CAPTION_ROOM - TABS_ROOM).takeIf { it >= SMALLEST_MODEL }?.coerceAtMost(LARGEST_MODEL) ?: 0.dp
+    (window * MODEL_SHARE - top - CAPTION_ROOM).takeIf { it >= SMALLEST_ROOM }?.coerceAtMost(LARGEST_ROOM) ?: 0.dp
 
 /** In place of the photos of a camera that cannot be reached: what to do about it, and the button for it. */
 @Composable
@@ -171,16 +170,18 @@ internal fun BatteryLevel(percent: Int) {
     }
 }
 
-private const val TOP_HALF = 0.6f
+/** Down to the end of the first line under the model. */
+private const val MODEL_SHARE = 0.6f
 
 /** Air around the model, for it to float well clear of the bar and of the words under it. */
-private val ABOVE_MODEL = 48.dp
-private val BELOW_MODEL = 16.dp
+private val ABOVE_MODEL = 80.dp
+private val BELOW_MODEL = 56.dp
 
-/** One line of status, and the tabs, at the usual size of text. With larger text they reach below the middle. */
+/** One line of status at the usual size of text. */
 private val CAPTION_ROOM = 48.dp
-private val TABS_ROOM = 72.dp
-private val SMALLEST_MODEL = 140.dp
+
+/** Including the air. */
+private val SMALLEST_ROOM = 212.dp
 
 /** On a tablet. */
-private val LARGEST_MODEL = 420.dp
+private val LARGEST_ROOM = 492.dp
