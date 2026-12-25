@@ -37,6 +37,8 @@ internal data class HeroFrame(
     /** The shutter button also moves by itself, with each photo. */
     val shutter: Float,
     val glint: Float,
+    /** How far the leaves in the lens are open, 0 to 1. */
+    val opening: Float,
     val shutterDial: Float,
     val exposureDial: Float,
     val lamp: HeroLamp,
@@ -47,17 +49,23 @@ internal data class HeroFrame(
 internal class HeroSpecs(
     /** Turning by itself: as slow as the theme has it, but without its bounce. */
     val turn: FiniteAnimationSpec<Float>,
+    /** From one stage to another: a long way, so softer still. */
+    val travel: FiniteAnimationSpec<Float>,
     /** Light, lamps and the screen. */
     val light: FiniteAnimationSpec<Float>,
     val press: FiniteAnimationSpec<Float>,
 ) {
     companion object {
-        fun from(slowSpatial: FiniteAnimationSpec<Float>, slowEffects: FiniteAnimationSpec<Float>, fastEffects: FiniteAnimationSpec<Float>) =
-            HeroSpecs(
-                turn = spring(Spring.DampingRatioNoBouncy, (slowSpatial as? SpringSpec<Float>)?.stiffness ?: Spring.StiffnessLow),
+        fun from(slowSpatial: FiniteAnimationSpec<Float>, slowEffects: FiniteAnimationSpec<Float>, fastEffects: FiniteAnimationSpec<Float>): HeroSpecs {
+            val stiffness = (slowSpatial as? SpringSpec<Float>)?.stiffness ?: Spring.StiffnessLow
+            return HeroSpecs(
+                turn = spring(Spring.DampingRatioNoBouncy, stiffness),
+                // Takes twice as long.
+                travel = spring(Spring.DampingRatioNoBouncy, stiffness / 4),
                 light = slowEffects,
                 press = fastEffects,
             )
+        }
     }
 }
 
@@ -113,7 +121,13 @@ internal class MovingValue(initial: Float) {
 
 /** How the model stands, turns and looks. All calls come from the main thread. */
 @Stable
-internal class HeroMotion(stage: HeroStage, pose: HeroPose? = null, private var held: Boolean = false) {
+internal class HeroMotion(
+    stage: HeroStage,
+    /** Its zoom is only what the fingers did. */
+    pose: HeroPose? = null,
+    size: Float = stage.size,
+    private var held: Boolean = false,
+) {
     private lateinit var scope: CoroutineScope
     private lateinit var specs: HeroSpecs
     private var reduceMotion = false
@@ -122,13 +136,18 @@ internal class HeroMotion(stage: HeroStage, pose: HeroPose? = null, private var 
         private set
 
     private val yaw = MovingValue(pose?.yaw ?: stage.yaw)
-    private val pitch = MovingValue(pose?.pitch ?: REST_PITCH)
+    private val pitch = MovingValue(pose?.pitch ?: stage.pitch)
+
+    /** By the fingers, and on top of it [size] by the stage. */
     private val zoom = MovingValue(pose?.zoom ?: 1f)
+    private val size = MovingValue(size)
     private val shake = MovingValue(0f)
     private val lightLevel = MovingValue(stage.light)
     private val press = MovingValue(0f)
     private val shutter = MovingValue(0f)
     private val glint = MovingValue(0f)
+    private val opening = MovingValue(if (stage.isOpen) 1f else 0f)
+    private var toOpen: Job? = null
     private val shutterDial = MovingValue(0f)
     private val exposureDial = MovingValue(0f)
     private val screen = MovingValue(0f)
@@ -137,18 +156,19 @@ internal class HeroMotion(stage: HeroStage, pose: HeroPose? = null, private var 
 
     /** Where it stands by itself in the current stage. */
     private var restYaw = stage.yaw
+    private var restPitch = stage.pitch
 
     var lamp by mutableStateOf(HeroLamp.Off)
 
     /** For [HeroLight.at]. */
     val light get() = lightLevel.value
 
-    val pose get() = HeroPose(yaw.value + shake.value, pitch.value, zoom.value)
+    val pose get() = HeroPose(yaw.value + shake.value, pitch.value, zoom.value * size.value)
 
     /** Read this in a `snapshotFlow`: it emits once for each frame in which something moved. */
     val frame
         get() = HeroFrame(
-            pose, light, pressed, press.value, shutter.value, glint.value,
+            pose, light, pressed, press.value, shutter.value, glint.value, opening.value,
             shutterDial.value, exposureDial.value, lamp, screen.value,
         )
 
@@ -163,36 +183,66 @@ internal class HeroMotion(stage: HeroStage, pose: HeroPose? = null, private var 
 
     /** Whether somebody left it other than it stands by itself: then a double tap has something to do. */
     val isDisplaced
-        get() = abs(yaw.value - nearestTurn(yaw.value, restYaw)) > 2 || abs(pitch.value - REST_PITCH) > 2 || abs(zoom.value - 1) > 0.02f
+        get() = held && (abs(yaw.value - nearestTurn(yaw.value, restYaw)) > 2 || abs(pitch.value - restPitch) > 2 || abs(zoom.value - 1) > 0.02f)
 
-    /** The link has changed. The model turns to its new rest pose, whatever anybody did with it. */
+    /** The link has changed. The model travels to its new rest pose, whatever anybody did with it. */
     fun enter(new: HeroStage) {
         if (new == stage) return
+        val wasOpen = stage.isOpen
         stage = new
         restYaw = new.yaw
+        restPitch = new.pitch
         lightLevel.animateTo(scope, new.light, specs.light)
-        returnToRest()
+        goToRest(specs.travel)
+        move(size, new.size, specs.travel)
+        if (new.isOpen != wasOpen) open(new.isOpen)
     }
 
-    /** Turns to the viewer as connecting goes on, unless somebody holds it otherwise. */
+    /**
+     * Opens the leaves once the lens has come round far enough to see it, with a glint on the glass
+     * behind them. They close at once.
+     */
+    private fun open(open: Boolean) {
+        toOpen?.cancel()
+        if (reduceMotion || !open) return move(opening, if (open) 1f else 0f, specs.turn)
+        toOpen = scope.launch {
+            delay(BEFORE_OPENING)
+            opening.animateTo(scope, 1f, specs.travel)
+            delay(BEFORE_GLINT)
+            glint.set(1f)
+            glint.animateTo(scope, 0f, specs.travel)
+        }
+    }
+
+    /**
+     * Comes closer and turns to the viewer as connecting goes on; how it is turned stays as it is if
+     * somebody holds it. The last part of the way comes with the connection itself.
+     */
     fun connecting(progress: Float) {
         if (stage != HeroStage.Connecting) return
-        lightLevel.animateTo(scope, lerp(HeroStage.Connecting.light, CONNECTING_LIGHT, progress), specs.light)
-        restYaw = lerp(HeroStage.Connecting.yaw, HeroStage.Connected.yaw, progress)
-        if (!held) turnTo(restYaw)
+        val from = HeroStage.Connecting
+        val to = HeroStage.Connected
+        val way = progress.coerceIn(0f, 1f) * CONNECTING_WAY
+        lightLevel.animateTo(scope, lerp(from.light, to.light, way), specs.light)
+        move(size, lerp(from.size, to.size, way), specs.travel)
+        restYaw = lerp(from.yaw, to.yaw, way)
+        restPitch = lerp(from.pitch, to.pitch, way)
+        if (held) return
+        move(yaw, nearestTurn(yaw.value, restYaw), specs.travel)
+        move(pitch, restPitch, specs.travel)
     }
 
-    fun returnToRest() {
+    fun returnToRest() = goToRest(specs.turn)
+
+    private fun goToRest(spec: FiniteAnimationSpec<Float>) {
         held = false
-        turnTo(restYaw)
-        move(pitch, REST_PITCH)
-        move(zoom, 1f)
+        move(yaw, nearestTurn(yaw.value, restYaw), spec)
+        move(pitch, restPitch, spec)
+        move(zoom, 1f, spec)
     }
 
-    private fun turnTo(target: Float) = move(yaw, nearestTurn(yaw.value, target))
-
-    private fun move(what: MovingValue, target: Float) {
-        if (reduceMotion) what.set(target) else what.animateTo(scope, target, specs.turn)
+    private fun move(what: MovingValue, target: Float, spec: FiniteAnimationSpec<Float> = specs.turn) {
+        if (reduceMotion) what.set(target) else what.animateTo(scope, target, spec)
     }
 
     /** Shakes its head, once: connecting has failed. */
@@ -202,7 +252,9 @@ internal class HeroMotion(stage: HeroStage, pose: HeroPose? = null, private var 
 
     // --- Under a finger ---
 
+    /** Only what somebody threw: on its own way to a new pose it does not stop for a tap. */
     fun catchSpin() {
+        if (!held) return
         yaw.stop()
         pitch.stop()
         zoom.stop()
@@ -281,15 +333,24 @@ internal class HeroMotion(stage: HeroStage, pose: HeroPose? = null, private var 
     companion object {
         /** Survives a visit to another screen, unless the link changed in the meantime. */
         val Saver = listSaver<HeroMotion, Any>(
-            save = { listOf(it.stage.name, it.held, it.yaw.value, it.pitch.value, it.zoom.value) },
-            restore = { (stage, held, yaw, pitch, zoom) ->
-                val pose = HeroPose(yaw as Float, (pitch as Float).coerceIn(PITCH_RANGE), (zoom as Float).coerceIn(ZOOM_RANGE))
-                HeroMotion(HeroStage.valueOf(stage as String), pose, held as Boolean)
+            save = { listOf(it.stage.name, it.held, it.size.value, it.yaw.value, it.pitch.value, it.zoom.value) },
+            restore = { saved ->
+                val (yaw, pitch, zoom) = saved.drop(3).map { it as Float }
+                HeroMotion(
+                    HeroStage.valueOf(saved[0] as String),
+                    HeroPose(yaw, pitch.coerceIn(PITCH_RANGE), zoom.coerceIn(ZOOM_RANGE)),
+                    size = saved[2] as Float,
+                    held = saved[1] as Boolean,
+                )
             },
         )
 
-        /** The rest of the light comes with the connection itself. */
-        private const val CONNECTING_LIGHT = 0.85f
+        /** How much of the way from nearby to connected the model goes while it connects. */
+        private const val CONNECTING_WAY = 0.75f
+
+        /** In milliseconds: the leaves open in the second half of the way there, and the glint is on the bare glass. */
+        private const val BEFORE_OPENING = 250L
+        private const val BEFORE_GLINT = 200L
         private const val FIRST_GIVE = 0.35f
         private const val SHUTTER_DOWN = 90L
 

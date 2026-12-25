@@ -99,7 +99,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             values?.let {
-                CameraSection(graph)
+                CameraSection(graph, it)
                 GeotaggingSection(graph, enabled = it.geotagging)
                 ImportSection(graph, it)
                 RemoteSection(graph, it)
@@ -116,13 +116,15 @@ private data class SettingsValues(
     val gridOverlay: Boolean,
     val volumeKeyShutter: Boolean,
     val demoMode: Boolean,
+    val squareHood: Boolean = false,
 )
 
 private fun AppSettings.values(): Flow<SettingsValues> =
     combine(geotagging, autoImport, gridOverlay, volumeKeyShutter, demoMode, ::SettingsValues)
+        .combine(squareHood) { values, hood -> values.copy(squareHood = hood) }
 
 @Composable
-private fun CameraSection(graph: AppGraph) {
+private fun CameraSection(graph: AppGraph, values: SettingsValues) {
     val context = LocalContext.current
     val paired by graph.link.paired.collectAsStateWithLifecycle()
     val state by graph.link.state.collectAsStateWithLifecycle()
@@ -133,6 +135,12 @@ private fun CameraSection(graph: AppGraph) {
     SettingsGroup(stringResource(R.string.settings_camera), buildList {
         val fix = (state as? LinkState.Blocked)?.let { blocked -> { context.openFixFor(blocked.reason) } }
         item(camera.displayName, linkStateText(state), onClick = fix)
+        switch(
+            title = stringResource(R.string.settings_square_hood),
+            supporting = stringResource(R.string.settings_square_hood_text),
+            checked = values.squareHood,
+            onCheckedChange = { graph.scope.launch { graph.settings.setSquareHood(it) } },
+        )
         item(stringResource(R.string.settings_forget), onClick = { confirmForget = true })
     })
 

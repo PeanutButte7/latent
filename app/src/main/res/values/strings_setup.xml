@@ -87,6 +87,8 @@
     <string name="settings_link_wifi_starting">Connecting over Wi-Fi</string>
     <string name="settings_link_wifi">Connected over Wi-Fi</string>
     <string name="settings_link_failed">The last connection attempt failed</string>
+    <string name="settings_square_hood">Square lens hood</string>
+    <string name="settings_square_hood_text">Only changes the camera shown on Home</string>
     <string name="settings_forget">Forget camera</string>
     <string name="settings_forget_title">Forget %1$s?</string>
     <string name="settings_forget_text">Imported photos stay on this phone. To use the camera again, pair it again.</string>

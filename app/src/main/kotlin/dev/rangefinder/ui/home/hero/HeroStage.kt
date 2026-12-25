@@ -3,19 +3,31 @@ package dev.rangefinder.ui.home.hero
 import dev.rangefinder.link.LinkState
 import dev.rangefinder.link.WifiStep
 
-/** What the link means for the model. Changing from one to another turns it to a new pose. */
+/**
+ * What the link means for the model. Changing from one to another moves it to a new pose: the more of a
+ * connection there is, the closer it comes, the more it faces the viewer and the lower it is looked at.
+ *
+ * The same numbers are in tools/camera-model/preview_filament.py, which shows them without a phone.
+ */
 internal enum class HeroStage(
     val yaw: Float,
+    val pitch: Float,
+    /** How large it is, of what the space for it allows: smaller is further away. */
+    val size: Float,
     /** For [HeroLight.at]. */
     val light: Float,
 ) {
-    /** Off, out of range, or Bluetooth is not available. */
-    Away(-60f, 0f),
-    Nearby(-46f, HeroLight.NEARBY),
+    /** Off, out of range, or Bluetooth is not available. Seen from behind, as something put down. */
+    Away(-142f, 24f, 0.62f, 0f),
+    Nearby(-56f, 15f, 0.8f, HeroLight.NEARBY),
 
-    /** On the way from the pose of [Nearby] to that of [Connected]. */
-    Connecting(-46f, HeroLight.NEARBY),
-    Connected(-24f, 1f),
+    /** On the way from the pose of [Nearby] to that of [Connected]; see [HeroMotion.connecting]. */
+    Connecting(-56f, 15f, 0.8f, HeroLight.NEARBY),
+    Connected(-30f, 4f, 1f, 1f),
+    ;
+
+    /** Whether the leaves in the lens are open. */
+    val isOpen get() = this == Connected
 }
 
 internal fun heroStage(link: LinkState): HeroStage = when (link) {

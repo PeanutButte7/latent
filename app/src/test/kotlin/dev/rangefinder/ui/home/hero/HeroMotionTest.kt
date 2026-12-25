@@ -7,6 +7,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
@@ -35,7 +36,7 @@ class HeroMotionTest {
     }
 
     private fun CoroutineScope.motion(stage: HeroStage, reduceMotion: Boolean = false) =
-        HeroMotion(stage).also { it.attach(this, HeroSpecs(spring(1f, 200f), spring(1f, 800f), spring(1f, 3800f)), reduceMotion) }
+        HeroMotion(stage).also { it.attach(this, HeroSpecs(spring(1f, 200f), spring(1f, 50f), spring(1f, 800f), spring(1f, 3800f)), reduceMotion) }
 
     @Test
     fun `turns to the viewer without going past`() = run {
@@ -100,7 +101,8 @@ class HeroMotionTest {
         motion.enter(HeroStage.Nearby)
         frames(200)
         assertEquals(HeroStage.Nearby.yaw + 720, motion.pose.yaw, 0.1f)
-        assertEquals(REST_PITCH, motion.pose.pitch, 0.1f)
+        assertEquals(HeroStage.Nearby.pitch, motion.pose.pitch, 0.1f)
+        assertEquals(HeroStage.Nearby.size, motion.pose.zoom, 0.01f)
     }
 
     @Test
@@ -108,12 +110,68 @@ class HeroMotionTest {
         val motion = motion(HeroStage.Connecting)
         motion.connecting(0.5f)
         frames(120)
-        assertEquals(-35f, motion.pose.yaw, 0.1f)
+        val turned = motion.pose
+        assertTrue("$turned", turned.yaw in HeroStage.Nearby.yaw + 5..HeroStage.Connected.yaw - 5)
+        assertTrue("$turned", turned.pitch in HeroStage.Connected.pitch + 2..HeroStage.Nearby.pitch - 2)
         motion.spinBy(90f, 0f)
         motion.letGo(0f, 0f)
         motion.connecting(0.9f)
         frames(120)
-        assertEquals(55f, motion.pose.yaw, 0.1f)
+        assertEquals(turned.yaw + 90, motion.pose.yaw, 0.1f)
+        assertTrue("it still comes closer", motion.pose.zoom > turned.zoom + 0.02f)
+        assertTrue("but not all the way", motion.pose.zoom < HeroStage.Connected.size - 0.02f)
+    }
+
+    @Test
+    fun `the lens opens once it has come round, and closes when the connection goes`() = run {
+        val motion = motion(HeroStage.Connecting)
+        assertEquals(0f, motion.frame.opening, 0f)
+        motion.enter(HeroStage.Connected)
+        frames(5)
+        assertEquals("not yet", 0f, motion.frame.opening, 0f)
+        delay(300)
+        frames(90)
+        assertEquals(1f, motion.frame.opening, 0.01f)
+        delay(300)
+        frames(2)
+        assertTrue("a glint on the glass", motion.frame.glint > 0.5f)
+        motion.enter(HeroStage.Nearby)
+        frames(90)
+        assertEquals(0f, motion.frame.opening, 0.01f)
+    }
+
+    @Test
+    fun `a connection that is gone at once does not open the lens afterwards`() = run {
+        val motion = motion(HeroStage.Connecting)
+        motion.enter(HeroStage.Connected)
+        frames(2)
+        motion.enter(HeroStage.Nearby)
+        delay(300)
+        frames(30)
+        assertEquals(0f, motion.frame.opening, 0.001f)
+    }
+
+    @Test
+    fun `a tap on its way does not stop it, and does not wait for a second one`() = run {
+        val motion = motion(HeroStage.Away)
+        motion.enter(HeroStage.Connected)
+        frames(10)
+        assertFalse(motion.isSpinning)
+        assertFalse(motion.isDisplaced)
+        motion.catchSpin()
+        frames(120)
+        assertEquals(HeroStage.Connected.yaw, motion.pose.yaw, 0.1f)
+    }
+
+    @Test
+    fun `fingers bring it closer from wherever it stands`() = run {
+        val motion = motion(HeroStage.Away)
+        motion.zoomBy(1.5f)
+        motion.endZoom()
+        assertEquals(HeroStage.Away.size * 1.5f, motion.pose.zoom, 0.01f)
+        motion.returnToRest()
+        frames(120)
+        assertEquals(HeroStage.Away.size, motion.pose.zoom, 0.01f)
     }
 
     @Test
@@ -134,7 +192,8 @@ class HeroMotionTest {
     fun `without motion everything is simply there`() = run {
         val motion = motion(HeroStage.Away, reduceMotion = true)
         motion.enter(HeroStage.Connected)
-        assertEquals(HeroStage.Connected.yaw, motion.pose.yaw, 0f)
+        assertEquals(HeroPose(HeroStage.Connected.yaw, HeroStage.Connected.pitch, HeroStage.Connected.size), motion.pose)
+        assertEquals(1f, motion.frame.opening, 0f)
         motion.refuse()
         motion.spinBy(50f, 0f)
         motion.letGo(900f, 0f)
@@ -146,6 +205,9 @@ class HeroMotionTest {
     fun `at rest nothing changes, so nothing is drawn`() = run {
         val motion = motion(HeroStage.Away)
         motion.enter(HeroStage.Connected)
+        delay(300)
+        frames(60)
+        delay(300)
         frames(300)
         val before = motion.frame
         frames(30) { assertEquals(before, motion.frame) }

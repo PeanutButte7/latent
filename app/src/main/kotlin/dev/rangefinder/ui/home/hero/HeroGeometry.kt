@@ -31,8 +31,13 @@ internal data class Vec3(val x: Float, val y: Float, val z: Float) {
 /** A box around something, along the axes. */
 internal data class Bounds(val center: Vec3, val half: Vec3)
 
-/** The size of the model and where its parts are, both in the units of its file. */
-internal data class HeroModel(val bounds: Bounds, val parts: Map<HeroPart, Bounds>) {
+/**
+ * The size of the model and where its parts are, both in the units of its file.
+ *
+ * @param hood where the lens hood is; null if there is none on it. It is not one of the [parts], as it
+ *   counts as the lens, but is square.
+ */
+internal data class HeroModel(val bounds: Bounds, val parts: Map<HeroPart, Bounds>, val hood: Bounds? = null) {
     /** The app shows every model at the same width, whatever units its file is in. */
     val scale get() = MODEL_WIDTH / (2 * bounds.half.x)
 }
@@ -43,6 +48,7 @@ internal data class HeroPose(
     val yaw: Float,
     /** How far from above the viewer looks at it. */
     val pitch: Float,
+    /** Of the size at which it fits its space: by how far away it stands, and by the fingers. */
     val zoom: Float = 1f,
 )
 
@@ -51,13 +57,13 @@ internal data class HeroPose(
  * The view is larger, so that the model is not cut off when it is zoomed in. The renderer and the
  * search for the part under a finger both go by this, so they cannot disagree.
  */
-internal class HeroFraming(val width: Float, val height: Float, val region: Rect, model: HeroModel) {
+internal class HeroFraming(val width: Float, val height: Float, val region: Rect, val model: HeroModel) {
     private val size = model.bounds.half * (2 * model.scale)
 
     /** How large one unit of the world is on screen, at the distance of the model's middle. */
     val pixelsPerUnit: Float = run {
-        val rest = Math.toRadians(REST_PITCH.toDouble()).toFloat()
-        val tall = (size.y * cos(rest) + size.z * sin(rest)) * PERSPECTIVE_ROOM
+        val seen = Math.toRadians(FITTED_PITCH.toDouble()).toFloat()
+        val tall = (size.y * cos(seen) + size.z * sin(seen)) * PERSPECTIVE_ROOM
         val wide = hypot(size.x, size.z) * MARGIN
         min(region.height / (tall * MARGIN), region.width / wide)
     }
@@ -84,6 +90,9 @@ internal class HeroFraming(val width: Float, val height: Float, val region: Rect
         Math.toDegrees(1.0 / (pixelsPerUnit * zoom * SURFACE_RADIUS)).toFloat()
 
     companion object {
+        /** Seen from this far above the model just fits. From higher up it stands smaller anyway: see [HeroStage]. */
+        private const val FITTED_PITCH = 13f
+
         /** From the viewer's eye to the middle of the model. */
         const val DISTANCE = 5.4f
         private const val MARGIN = 1.04f
@@ -123,7 +132,8 @@ internal fun partAt(position: Offset, model: HeroModel, framing: HeroFraming, po
         return Rect(corners.minOf { it.x }, corners.minOf { it.y }, corners.maxOf { it.x }, corners.maxOf { it.y })
     }
 
-    val hit = model.parts.mapNotNull { (part, bounds) ->
+    val touchable = model.parts.toList() + listOfNotNull(model.hood?.let { HeroPart.Lens to it })
+    val hit = touchable.mapNotNull { (part, bounds) ->
         val outward = part.outward
         if (outward != null && (turned(outward, pose.yaw) dot eye) < FACING_AWAY) return@mapNotNull null
         val box = bounds.onScreen()
@@ -131,7 +141,8 @@ internal fun partAt(position: Offset, model: HeroModel, framing: HeroFraming, po
         // An ellipse: the corners of the box around a round part are not part of it.
         val x = away.x / max(box.width / 2, reach)
         val y = away.y / max(box.height / 2, reach)
-        val inside = if (part == HeroPart.RearScreen) max(abs(x), abs(y)) else hypot(x, y)
+        val isSquare = part == HeroPart.RearScreen || bounds === model.hood
+        val inside = if (isSquare) max(abs(x), abs(y)) else hypot(x, y)
         if (inside <= 1f) part to inside else null
     }.minByOrNull { it.second }?.first
     return hit ?: HeroPart.Body.takeIf { model.bounds.onScreen().contains(position) }
@@ -160,9 +171,6 @@ internal const val MODEL_WIDTH = 1.28f
 
 /** About 80 degrees from the viewer a part is too narrow to aim at. */
 private const val FACING_AWAY = 0.17f
-
-/** From where the model is looked at until somebody turns it. */
-internal const val REST_PITCH = 13f
 
 /** Never from below, and not from straight above, where it stops looking like a camera. */
 internal val PITCH_RANGE = 1f..62f

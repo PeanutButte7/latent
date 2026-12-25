@@ -28,7 +28,7 @@ LIGHT = {  # environment and key light in lux, colour of the key light
 }
 STAGES = {  # yaw (to the other side than here), pitch, size, light, how far the lens is open
     "away": (-142, 24, 0.62, "away", 0),
-    "nearby": (-64, 15, 0.8, "nearby", 0),
+    "nearby": (-56, 15, 0.8, "nearby", 0),
     "connected": (-30, 4, 1.0, "connected", 1),
 }
 IRIS_TURN = -30
