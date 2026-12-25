@@ -426,6 +426,9 @@ class LinkEngineTest {
         setup.link.bluetoothShutter(ShutterAction.FullPress)
         setup.link.bluetoothShutter(ShutterAction.Release)
         runCurrent()
+        // The join gets a moment more, in case the camera was wrong about its access point.
+        assertEquals(LinkState.WifiStarting(WifiStep.JoiningNetwork), setup.state)
+        advanceTimeBy(3_001)
         assertEquals(LinkState.WifiStarting(WifiStep.AskingCamera), setup.state)
         assertEquals(LinkState.Wifi(opening.await()), setup.state)
         assertEquals(2, setup.body.written(Fuji.wifiTrigger).size)

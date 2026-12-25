@@ -598,6 +598,10 @@ internal class LinkEngine(
         val joining = launch { link.lease = wifi.join(accessPoint) }
         val stopped = launch {
             session.awaitAccessPointStopped()
+            // Not at once: should the camera say so about an access point that is in fact still up,
+            // the join that worked before this check existed must still get through.
+            log.log(TAG_WIFI, "The camera says its access point has stopped")
+            delay(STOPPED_GRACE)
             joining.cancel()
         }
         joining.join()
@@ -895,6 +899,9 @@ internal class LinkEngine(
         val SESSION_WAIT = 15.seconds
         val ASK_TIMEOUT = 30.seconds
         const val ACCESS_POINT_ATTEMPTS = 2
+
+        /** How long a join may still succeed after the camera reported its access point gone. */
+        val STOPPED_GRACE = 3.seconds
 
         /** For an access point that may not be up. Leaves time to answer Android's dialog. */
         val RECOVERY_JOIN = 30.seconds
