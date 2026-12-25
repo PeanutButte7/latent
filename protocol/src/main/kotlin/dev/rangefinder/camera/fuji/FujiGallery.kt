@@ -4,6 +4,8 @@ package dev.rangefinder.camera.fuji
 
 import dev.rangefinder.camera.CameraException
 import dev.rangefinder.camera.CameraGallery
+import dev.rangefinder.camera.DownloadEnd
+import dev.rangefinder.camera.DownloadedPart
 import dev.rangefinder.camera.MediaHandle
 import dev.rangefinder.camera.MediaInfo
 import dev.rangefinder.camera.MediaKind
@@ -22,6 +24,10 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration
+import kotlin.time.TimeSource
+import kotlin.time.measureTime
+import kotlin.time.measureTimedValue
 
 /** One stay in gallery mode. The files themselves are in [FujiCatalog], which outlives it. */
 internal class FujiGallery(private val catalog: FujiCatalog, private val guard: ModeGuard) : CameraGallery {
@@ -34,8 +40,17 @@ internal class FujiGallery(private val catalog: FujiCatalog, private val guard: 
     override suspend fun preview(handle: MediaHandle, onProgress: (TransferProgress) -> Unit) =
         guard.run { catalog.preview(handle, onProgress) }
 
-    override suspend fun download(handle: MediaHandle, sink: OutputStream, onProgress: (TransferProgress) -> Unit) =
-        guard.run { catalog.download(handle, sink, onProgress) }
+    override suspend fun download(handle: MediaHandle, sink: OutputStream, onProgress: (TransferProgress) -> Unit) {
+        guard.run { catalog.download(handle, sink, null, { false }, onProgress) }
+    }
+
+    override suspend fun download(
+        handle: MediaHandle,
+        sink: OutputStream,
+        after: DownloadedPart?,
+        stop: () -> Boolean,
+        onProgress: (TransferProgress) -> Unit,
+    ) = guard.run { catalog.download(handle, sink, after, stop, onProgress) }
 
     override val added: Flow<MediaHandle> = catalog.added
 }
@@ -231,7 +246,7 @@ internal class FujiCatalog(private val session: FujiSession, private val dialect
     suspend fun preview(handle: MediaHandle, onProgress: (TransferProgress) -> Unit): ByteArray {
         val wire = wireId(handle)
         if (infos[handle]?.kind == MediaKind.Movie) throw CameraException.Unsupported("Movies have no preview")
-        return transfer(resetCompression = true) {
+        return transfer(resetCompression = true, isWhole = { true }) {
             if (!session.trySetProp(Prop.COMPRESS_SMALL, 1, 2)) {
                 throw CameraException.Unsupported("The camera does not offer previews")
             }
@@ -258,12 +273,24 @@ internal class FujiCatalog(private val session: FujiSession, private val dialect
         }
     }
 
-    suspend fun download(handle: MediaHandle, sink: OutputStream, onProgress: (TransferProgress) -> Unit) {
+    suspend fun download(
+        handle: MediaHandle,
+        sink: OutputStream,
+        after: DownloadedPart?,
+        stop: () -> Boolean,
+        onProgress: (TransferProgress) -> Unit,
+    ): DownloadEnd {
+        val started = TimeSource.Monotonic.markNow()
         val wire = wireId(handle)
-        val kind = info(handle).kind
-        var written = 0L
-        try {
-            transfer(resetCompression = xapp) {
+        val known = info(handle)
+        val kind = known.kind
+        val from = after?.bytes ?: 0L
+        var written = from
+        var setUp = Duration.ZERO
+        var writing = Duration.ZERO
+        var reading = Duration.ZERO
+        val end = try {
+            transfer(resetCompression = xapp, isWhole = { it == DownloadEnd.Complete }) {
                 val correctSize = if (xapp) {
                     session.trySetProp(Prop.COMPRESS_SMALL, 2, 2)
                 } else {
@@ -273,13 +300,19 @@ internal class FujiCatalog(private val session: FujiSession, private val dialect
                 remember(handle, info)
                 if (!xapp && kind != MediaKind.Jpeg) session.trySetProp(Prop.CORRECT_FILE_SIZE, 0, 2)
                 val total = info.size.takeIf { correctSize && it.isKnownSize() }
-                read(wire, total, onProgress) { chunk ->
-                    if (written == 0L && kind == MediaKind.Raw && jpegFrom(chunk, within = 0) != null) {
-                        throw CameraException.Unsupported("The camera only offers a JPEG of this RAW file")
+                if (after != null && !isSameFile(wire, total, after)) return@transfer DownloadEnd.Changed
+                setUp = started.elapsedNow()
+                val whole: Boolean
+                reading = measureTime {
+                    whole = read(wire, total, onProgress, from, stop) { chunk ->
+                        if (written == 0L && kind == MediaKind.Raw && jpegFrom(chunk, within = 0) != null) {
+                            throw CameraException.Unsupported("The camera only offers a JPEG of this RAW file")
+                        }
+                        writing += measureTime { sink.write(chunk) }
+                        written += chunk.size
                     }
-                    sink.write(chunk)
-                    written += chunk.size
-                }
+                } - writing
+                if (whole) DownloadEnd.Complete else DownloadEnd.Stopped
             }
         } catch (e: CameraException.Rejected) {
             // UNVERIFIED: bodies are said to refuse RAW and movie originals over Wi-Fi, but not with
@@ -289,23 +322,55 @@ internal class FujiCatalog(private val session: FujiSession, private val dialect
             }
             throw e
         }
-        sizes[handle] = written
-        infos.computeIfPresent(handle) { _, info -> info.copy(sizeBytes = written) }
+        val total = started.elapsedNow()
+        session.timing(
+            "download ${known.fileName}: ${end.name.lowercase()}, ${written - from} bytes from $from in ${total.inWholeMilliseconds} ms, " +
+                "before the first ${setUp.inWholeMilliseconds}, camera ${reading.inWholeMilliseconds}, " +
+                "writing ${writing.inWholeMilliseconds}, after the last ${(total - setUp - reading - writing).inWholeMilliseconds}, " +
+                "in pieces of $pieceBytes",
+        )
+        if (end == DownloadEnd.Complete) {
+            sizes[handle] = written
+            infos.computeIfPresent(handle) { _, info -> info.copy(sizeBytes = written) }
+        }
+        return end
     }
 
-    /** Reads an object in chunks, so that cancelling takes effect after at most one of them. */
+    /** Handles may have come to mean another file since [part] was read. */
+    private suspend fun isSameFile(wire: Int, total: Long?, part: DownloadedPart): Boolean {
+        if (total != part.totalBytes || total != null && part.bytes > total) {
+            log("not carrying on at ${part.bytes}: the file had ${part.totalBytes} bytes, now $total")
+            return false
+        }
+        // UNVERIFIED: that the camera reads from any offset, also going back and then skipping ahead. The
+        // "download" timing lines show it: one ending "stopped", the next "complete" from where it stopped.
+        // If the camera only reads in order it refuses here, and imports go back to sending files whole.
+        val (beginning, took) = measureTimedValue { session.request(Op.GET_PARTIAL_OBJECT, wire, 0, part.beginning.size).data }
+        val same = beginning.contentEquals(part.beginning)
+        log("carrying on at ${part.bytes} of $total: ${if (same) "same" else "different"} beginning, checked in ${took.inWholeMilliseconds} ms")
+        return same
+    }
+
+    private val pieceBytes = session.config.partialReadBytes
+
+    /**
+     * Reads an object in pieces, so that cancelling takes effect after at most one of them. Returns
+     * false if it was [stop]ped between two.
+     */
     private suspend fun read(
         wire: Int,
         total: Long?,
         onProgress: (TransferProgress) -> Unit,
+        from: Long = 0,
+        stop: () -> Boolean = { false },
         onChunk: (ByteArray) -> Unit,
-    ) {
-        var offset = 0L
-        var reported = 0L
+    ): Boolean {
+        var offset = from
+        var reported = from
         while (total == null || offset < total) {
             // Offsets are 32 bits on the wire.
-            if (offset > 0xFFFF_FFFFL - CHUNK) throw CameraException.Unsupported("The file is too large to transfer")
-            val wanted = minOf(CHUNK.toLong(), (total ?: Long.MAX_VALUE) - offset).toInt()
+            if (offset > 0xFFFF_FFFFL - pieceBytes) throw CameraException.Unsupported("The file is too large to transfer")
+            val wanted = minOf(pieceBytes.toLong(), (total ?: Long.MAX_VALUE) - offset).toInt()
             val chunk = session.request(Op.GET_PARTIAL_OBJECT, wire, offset.toInt(), wanted) { received, _ ->
                 val now = offset + received
                 if (now - reported >= PROGRESS_STEP) {
@@ -315,7 +380,7 @@ internal class FujiCatalog(private val session: FujiSession, private val dialect
             }.data
             if (chunk.isEmpty()) {
                 if (total != null || offset == 0L) throw CameraException.Protocol("The camera stopped sending at $offset of $total")
-                return
+                return true
             }
             onChunk(chunk)
             offset += chunk.size
@@ -323,21 +388,25 @@ internal class FujiCatalog(private val session: FujiSession, private val dialect
                 reported = offset
                 onProgress(TransferProgress(offset, total ?: offset.takeIf { chunk.size < wanted }))
             }
-            if (total == null && chunk.size < wanted) return
+            if (total == null && chunk.size < wanted) return true
+            if (offset != total && stop()) return false
         }
+        return true
     }
 
     /** Runs [block] between event polls and puts the size properties back whatever happens. */
-    private suspend fun <T> transfer(resetCompression: Boolean, block: suspend () -> T): T {
+    private suspend fun <T> transfer(resetCompression: Boolean, isWhole: (T) -> Boolean, block: suspend () -> T): T {
         var completed = false
         try {
             session.pollEvents()
-            return block().also { completed = true }
+            return block().also { completed = isWhole(it) }
         } finally {
             withContext(NonCancellable) {
                 try {
                     // After an interrupted transfer cameras ignore object requests until they have
                     // been polled a few times.
+                    // UNVERIFIED: whether that also goes for one that ends between two pieces. If the time
+                    // "after the last" in the timing line of a stopped download is long, try with one poll.
                     repeat(if (completed) 1 else 4) { session.pollEvents() }
                     if (resetCompression) session.trySetProp(Prop.COMPRESS_SMALL, 0, 2)
                     if (!xapp) session.trySetProp(Prop.CORRECT_FILE_SIZE, 0, 2)
@@ -350,7 +419,6 @@ internal class FujiCatalog(private val session: FujiSession, private val dialect
     }
 
     private companion object {
-        const val CHUNK = 0x100000
         const val PROGRESS_STEP = 64 * 1024
         const val MIN_THUMBNAIL = 100
         const val MAX_PREVIEW = 8 * 1024 * 1024

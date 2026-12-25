@@ -15,11 +15,19 @@ import java.io.File
  */
 internal class DevSwitches(private val directory: File) {
     fun isOn(name: String): Boolean =
-        BuildConfig.DEV_SWITCHES && (File(directory, name).exists() || property("debug.rangefinder.$name") == "1")
+        BuildConfig.DEV_SWITCHES && (File(directory, name).exists() || property(name) == "1")
+
+    /** For a switch that carries a value: what is in its file, or its property. Null while it is off. */
+    fun text(name: String): String? {
+        if (!BuildConfig.DEV_SWITCHES) return null
+        val file = File(directory, name)
+        return (if (file.exists()) file.readText() else property(name))?.trim()?.takeIf { it.isNotEmpty() }
+    }
 
     /** There is no public way to read a system property, and none of this is in a release build. */
     private fun property(name: String): String? = try {
-        Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, name) as? String
+        Class.forName("android.os.SystemProperties").getMethod("get", String::class.java)
+            .invoke(null, "debug.rangefinder.$name") as? String
     } catch (_: ReflectiveOperationException) {
         null
     }

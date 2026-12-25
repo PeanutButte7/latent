@@ -174,6 +174,14 @@ class CameraLibrary(
     private var opened: TimeMark? = null
 
     private val screens = MutableStateFlow(0)
+
+    private val _remoteOpen = MutableStateFlow(false)
+
+    /** Whether Remote is the screen in front, which has the camera to itself. */
+    val remoteOpen: StateFlow<Boolean> = _remoteOpen.asStateFlow()
+
+    /** Imports wait for the camera, also when no library screen does. */
+    private val importsWaiting = MutableStateFlow(false)
     private val retries = Channel<Unit>(Channel.CONFLATED)
     private val withoutPreview: MutableSet<MediaKey> = ConcurrentHashMap.newKeySet()
 
@@ -199,10 +207,18 @@ class CameraLibrary(
     fun onScreenPaused() = screens.update { it - 1 }
 
     /**
-     * Stops using the camera at once, so that Remote does not have to wait for a transfer to end.
-     * Imports start the interrupted file again when a library screen is back.
+     * Call as soon as it is certain that Remote is or is no longer the screen in front. While it is, the
+     * library leaves the camera alone: a download ends after the piece under way, and carries on from
+     * there afterwards. Imports do not wait for a library screen to have arrived.
      */
-    fun releaseCamera() = scheduler.release()
+    fun setRemoteOpen(open: Boolean) {
+        _remoteOpen.value = open
+        if (open) scheduler.release()
+    }
+
+    internal fun setImportsWaiting(waiting: Boolean) {
+        importsWaiting.value = waiting
+    }
 
     fun retry() {
         retries.trySend(Unit)
@@ -511,16 +527,16 @@ class CameraLibrary(
         }
         var failures = 0
         while (true) {
-            setPhase(
-                when (camera.mode.value) {
-                    CameraMode.Remote -> LibraryPhase.RemoteInUse
-                    CameraMode.Closed -> LibraryPhase.Offline
-                    else -> LibraryPhase.Opening
-                },
-            )
-            // Closed: the link reports the drop next, which ends this function.
-            if (camera.mode.value == CameraMode.Closed) awaitCancellation()
-            screens.first { it > 0 }
+            // The link reports the drop next, which ends this function.
+            if (camera.mode.value == CameraMode.Closed) {
+                setPhase(LibraryPhase.Offline)
+                awaitCancellation()
+            }
+            combine(remoteOpen, screens, importsWaiting) { remote, screens, imports ->
+                val inRemote = remote || (screens == 0 && camera.mode.value == CameraMode.Remote)
+                setPhase(if (inRemote) LibraryPhase.RemoteInUse else LibraryPhase.Opening)
+                !remote && (screens > 0 || imports)
+            }.first { it }
             setPhase(LibraryPhase.Opening)
             try {
                 browse(camera)
@@ -551,8 +567,11 @@ class CameraLibrary(
         val added = Channel<MediaHandle>(Channel.UNLIMITED)
         launch(start = CoroutineStart.UNDISPATCHED) { gallery.added.collect { added.send(it) } }
         val handles = gallery.handles()
+        // Remote came in front meanwhile, and waits for the camera.
+        if (remoteOpen.value) return@coroutineScope coroutineContext.cancelChildren()
 
         scheduler.attach(session)
+        if (remoteOpen.value) scheduler.release()
         _state.update { old ->
             // Handles usually still mean the same file. Showing what we knew avoids a blank grid;
             // indexing corrects it if the card was changed.

@@ -9,6 +9,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import dev.rangefinder.camera.CameraConnector
 import dev.rangefinder.camera.fake.FakeCameraConnector
 import dev.rangefinder.camera.fake.FakeLiveView
+import dev.rangefinder.camera.fake.FakeOriginals
 import dev.rangefinder.camera.fuji.FujiCameraConnector
 import dev.rangefinder.diag.DiagnosticsLog
 import dev.rangefinder.link.CameraLink
@@ -108,7 +109,7 @@ class AppGraph(
             // As many photos as the real card held when it was measured.
             itemCount = if (switches.isOn("demo-full")) 1631 else 240,
             turnEvery = 20.seconds,
-            // Off, only its photos show how the camera is held.
+            // With the switch on, only its photos show how the camera is held.
             reportsTurns = !switches.isOn("demo-photos-tell"),
             // To measure the viewfinder at a high frame rate.
             liveView = (if (switches.isOn("demo-fast")) FakeLiveView.Fast else FakeLiveView())
@@ -116,11 +117,21 @@ class AppGraph(
                 .copy(pauseAfterPhoto = 850.milliseconds),
             // Each file's info says which way up it belongs.
             infoTellsOrientation = switches.isOn("demo-info-tells"),
+            originals = demoOriginals(),
         ),
         scope = scope,
         // To measure a start with a library that was there before.
         startPaired = switches.isOn("demo-paired"),
     )
+
+    /**
+     * For measuring imports: `demo-originals` holds bytes per second and the size of a photo, such as
+     * "2000000 20000000". 0 bytes per second is as fast as the phone takes them.
+     */
+    private fun demoOriginals(): FakeOriginals {
+        val (rate, size) = switches.text("demo-originals")?.split(' ') ?: return FakeOriginals()
+        return FakeOriginals(rate.toInt().takeIf { it > 0 }, size.toLong())
+    }
 
     private fun createRealLink(): CameraLink = RealCameraLink(
         context = appContext,

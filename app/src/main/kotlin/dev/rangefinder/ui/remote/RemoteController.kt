@@ -142,7 +142,7 @@ internal class RemoteController(
         if (permitted) connect() else endSession(Phase.Blocked(BlockReason.MissingPermission))
     }
 
-    /** The viewer is about to open and take the camera: stop fighting for it. */
+    /** The viewer is about to open, or this screen to close, and the library takes the camera: stop fighting for it. */
     fun onOpeningViewer() {
         started = false
     }

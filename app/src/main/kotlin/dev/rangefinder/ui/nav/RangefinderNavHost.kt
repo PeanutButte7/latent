@@ -21,6 +21,7 @@ import dev.rangefinder.ui.viewer.ViewerScreen
 @Composable
 fun RangefinderNavHost(navController: NavHostController = rememberNavController()) {
     val link = LocalAppGraph.current.link
+    val library = LocalAppGraph.current.media.camera
     val startDestination: Any = remember { if (link.paired.value == null) Pairing else Home }
 
     NavHost(navController, startDestination) {
@@ -65,6 +66,12 @@ fun RangefinderNavHost(navController: NavHostController = rememberNavController(
         composable<Settings> {
             SettingsScreen(onBack = dropUnlessResumed { navController.popBackStack() })
         }
+    }
+
+    // The entry changes as soon as a back gesture is certain, well before the screens have moved. Until
+    // then Remote keeps the camera, also while the gesture shows what is behind it.
+    LaunchedEffect(library, navController) {
+        navController.currentBackStackEntryFlow.collect { library.setRemoteOpen(it.destination.hasRoute<Remote>()) }
     }
 
     // Forgetting the camera, from any screen, leads back to pairing.

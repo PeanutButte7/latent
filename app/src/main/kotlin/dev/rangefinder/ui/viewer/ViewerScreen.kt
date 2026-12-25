@@ -272,7 +272,8 @@ private fun ImportAction(photo: Photo) {
     when (entry?.status) {
         ImportStatus.Running -> {
             val progress by imports.progress.collectAsState()
-            val percent = ((progress?.takeIf { it.key == entry.key }?.fraction ?: 0f) * 100).toInt()
+            val fraction = maxOf(entry.received, progress?.takeIf { it.key == entry.key }?.fraction ?: 0f)
+            val percent = (fraction * 100).toInt()
             Note(stringResource(R.string.viewer_importing, percent))
         }
         ImportStatus.Queued -> Note(stringResource(R.string.viewer_import_waiting))

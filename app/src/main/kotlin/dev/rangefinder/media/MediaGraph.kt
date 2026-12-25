@@ -50,6 +50,8 @@ class MediaGraph(
         autoImport = settings.autoImport,
         scope = scope,
         log = log,
+        timing = { diagnostics.log("timing", it) },
+        onSaved = imported::add,
     )
 
     internal val importNotifier by lazy { ImportNotifier(context, imports, scope, log) }

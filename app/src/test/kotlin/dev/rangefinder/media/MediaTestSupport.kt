@@ -6,12 +6,16 @@ import dev.rangefinder.camera.CameraException
 import dev.rangefinder.camera.CameraGallery
 import dev.rangefinder.camera.ConnectParams
 import dev.rangefinder.camera.ConnectStatus
+import dev.rangefinder.camera.DownloadEnd
+import dev.rangefinder.camera.DownloadedPart
 import dev.rangefinder.camera.MediaHandle
 import dev.rangefinder.camera.MediaInfo
 import dev.rangefinder.camera.MediaKind
 import dev.rangefinder.camera.SocketProvider
+import dev.rangefinder.camera.TransferProgress
 import dev.rangefinder.camera.fake.FakeCamera
 import dev.rangefinder.camera.fake.FakeCameraConnector
+import dev.rangefinder.camera.fake.FakeOriginals
 import dev.rangefinder.camera.fake.JpegEncoder
 import dev.rangefinder.camera.withOrientation
 import dev.rangefinder.link.fake.FakeCameraLink
@@ -21,9 +25,11 @@ import java.io.IOException
 import java.io.OutputStream
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlin.time.Duration
 
 internal fun mediaInfo(
     name: String = "DSCF4127.JPG",
@@ -66,9 +72,20 @@ internal class MemoryStore : ImportStore {
     var discarded = 0
     var full = false
 
+    /** What was published, in that order. */
+    val contents = mutableListOf<ByteArray>()
+
+    /** How long the system takes to create a file, and again to make it visible. */
+    var savingTime = Duration.ZERO
+
     override suspend fun removeLeftovers() = Unit
 
-    override suspend fun create(info: MediaInfo) = object : PendingImport {
+    override suspend fun create(info: MediaInfo): PendingImport {
+        delay(savingTime)
+        return Pending(info)
+    }
+
+    private inner class Pending(private val info: MediaInfo) : PendingImport {
         private val bytes = ByteArrayOutputStream()
         private var settled = false
 
@@ -76,7 +93,14 @@ internal class MemoryStore : ImportStore {
             open++
         }
 
-        override suspend fun open() = object : OutputStream() {
+        override suspend fun open(from: Long) = object : OutputStream() {
+            init {
+                if (bytes.size() < from) throw IOException("Only ${bytes.size()} bytes")
+                val kept = bytes.toByteArray().copyOf(from.toInt())
+                bytes.reset()
+                bytes.write(kept)
+            }
+
             override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
             override fun write(b: ByteArray, off: Int, len: Int) {
                 if (full) throw IOException("No space left on device")
@@ -84,7 +108,10 @@ internal class MemoryStore : ImportStore {
             }
         }
 
-        override suspend fun publish(): Long {
+        override suspend fun publish(size: Long): Long {
+            delay(savingTime)
+            if (bytes.size().toLong() != size) throw IOException("${bytes.size()} bytes instead of $size")
+            contents += bytes.toByteArray()
             settled = true
             open--
             val id = album.value.size + 1L
@@ -113,6 +140,7 @@ internal class MediaHarness(
     val shapesFile: File = File(ledgerFile.path + ".shapes"),
     val snapshots: MemorySnapshots = MemorySnapshots(),
     infoTellsOrientation: Boolean = false,
+    originals: FakeOriginals = FakeOriginals(),
 ) {
     val connector = FakeCameraConnector(
         encoder = encoder,
@@ -120,9 +148,32 @@ internal class MediaHarness(
         timeSource = test.testScheduler.timeSource,
         itemCount = itemCount,
         infoTellsOrientation = infoTellsOrientation,
+        originals = originals,
     )
     private val scope = test.backgroundScope
     var galleryRefusals = 0
+    private lateinit var fake: FakeCamera
+
+    /** The next attempt to carry on with a download finds another file. */
+    var changesOnce = false
+
+    /** The camera refuses to carry on with downloads. */
+    var carryingOnFails = false
+
+    private inner class Unreliable(private val gallery: CameraGallery) : CameraGallery by gallery {
+        override suspend fun download(
+            handle: MediaHandle,
+            sink: OutputStream,
+            after: DownloadedPart?,
+            stop: () -> Boolean,
+            onProgress: (TransferProgress) -> Unit,
+        ): DownloadEnd {
+            if (after != null && carryingOnFails) throw CameraException.Rejected(0x2002, "No")
+            if (after != null && changesOnce) return DownloadEnd.Changed.also { changesOnce = false }
+            return gallery.download(handle, sink, after, stop, onProgress)
+        }
+    }
+
     val link = FakeCameraLink(
         object : CameraConnector {
             override suspend fun connect(
@@ -131,10 +182,11 @@ internal class MediaHarness(
                 onStatus: (ConnectStatus) -> Unit,
             ): Camera {
                 val camera = connector.connect(sockets, params, onStatus)
-                return if (galleryRefusals == 0) camera else object : Camera by camera {
+                fake = camera
+                return object : Camera by camera {
                     override suspend fun openGallery(): CameraGallery {
                         if (galleryRefusals-- > 0) throw CameraException.Rejected(0x2019, "Busy")
-                        return camera.openGallery()
+                        return Unreliable(camera.openGallery())
                     }
                 }
             }
@@ -161,14 +213,15 @@ internal class MediaHarness(
         },
         autoImport = autoImport,
         scope = scope,
+        log = log::add,
     )
 
     suspend fun connect(): FakeCamera {
         ledger.load()
         library.onScreenResumed()
-        val camera = link.openWifi() as FakeCamera
+        link.openWifi()
         library.state.first { it.indexed }
-        return camera
+        return fake
     }
 
     fun files() = library.state.value.items.map { it.file.value!! }
