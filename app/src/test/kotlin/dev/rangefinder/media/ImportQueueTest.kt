@@ -83,4 +83,14 @@ class ImportQueueTest {
         assertEquals(0.75f, queue.fraction(ImportProgress(b.key, 0.5f)), 0.001f)
         assertEquals(2, queue.position)
     }
+
+    @Test
+    fun `progress keeps what an interrupted file already has`() {
+        val running = ImportQueue().enqueue(listOf(a, b), false).start(a.key).receive(a.key, 0.5f)
+        val stopped = running.interrupt(a.key)
+        assertEquals(0.25f, stopped.fraction(null), 0.001f)
+        assertEquals("sent again from the start", 0.25f, stopped.fraction(ImportProgress(a.key, 0.1f)), 0.001f)
+        assertEquals("another came in between", 0.5f, stopped.fraction(ImportProgress(b.key, 0.5f)), 0.001f)
+        assertEquals(0.5f, stopped.start(a.key).finish(a.key).fraction(ImportProgress(a.key, 1f)), 0.001f)
+    }
 }

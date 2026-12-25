@@ -18,20 +18,26 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +59,12 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -65,6 +77,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.R
 import dev.rangefinder.link.LinkPermissions
+import dev.rangefinder.media.ImportManager
+import dev.rangefinder.media.ImportPhase
 import dev.rangefinder.settings.LiveViewTurn
 import dev.rangefinder.ui.common.rememberReduceMotion
 import dev.rangefinder.ui.nav.ViewerSource
@@ -118,6 +132,7 @@ fun RemoteScreen(
         snackbars = snackbars,
         gridOverlay = gridOverlay,
         reduceMotion = reduceMotion,
+        imports = LocalAppGraph.current.media.imports,
         onToggleGrid = model::setGridOverlay,
         onTurn = model::setTurn,
         onBack = { if (state.recording) controller.toggleMovie() else onBack() },
@@ -140,6 +155,7 @@ private fun RemoteContent(
     snackbars: SnackbarHostState,
     gridOverlay: Boolean,
     reduceMotion: Boolean,
+    imports: ImportManager,
     onToggleGrid: (Boolean) -> Unit,
     onTurn: (LiveViewTurn) -> Unit,
     onBack: () -> Unit,
@@ -172,6 +188,7 @@ private fun RemoteContent(
                 Box(Modifier.fillMaxSize().padding(bottom = DIAL_HEIGHT), Alignment.Center) {
                     Viewfinder(state, controller, player, zoom, arrival, gridOverlay, reduceMotion, angle)
                 }
+                ImportsPaused(imports, hidden = state.openDial != null, angle, Modifier.align(Alignment.BottomCenter))
                 Dial(state, controller, angle, reduceMotion, Modifier.align(Alignment.BottomCenter))
                 SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter))
             }
@@ -226,6 +243,34 @@ private fun Viewfinder(
         MagnifiedLabel(zoom, uprightAngle, Modifier.align(Alignment.BottomCenter).padding(4.dp))
         state.recordingSince?.takeIf { state.recording }?.let {
             RecordingTime(it, uprightAngle, Modifier.align(Alignment.TopCenter).padding(24.dp))
+        }
+    }
+}
+
+/** Where the dial opens, which is empty otherwise. Says that photos wait for this screen to be closed. */
+@Composable
+private fun ImportsPaused(imports: ImportManager, hidden: Boolean, uprightAngle: () -> Float, modifier: Modifier = Modifier) {
+    val phase by imports.phase.collectAsStateWithLifecycle()
+    val queue by imports.queue.collectAsStateWithLifecycle()
+    if (hidden || phase != ImportPhase.RemoteOpen) return
+    val description = pluralStringResource(R.plurals.remote_imports_paused_description, queue.remaining, queue.remaining)
+    Box(modifier.height(DIAL_HEIGHT), Alignment.Center) {
+        Column(
+            // Small enough to stay in its place when turned for landscape.
+            Modifier.width(DIAL_HEIGHT).uprightIn(uprightAngle).clearAndSetSemantics { contentDescription = description },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val color = MaterialTheme.colorScheme.onSurfaceVariant
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ic_library_download), contentDescription = null, Modifier.size(16.dp), tint = color)
+                Text("${queue.remaining}", Modifier.padding(start = 4.dp), color, style = MaterialTheme.typography.labelMedium)
+            }
+            Text(
+                stringResource(R.string.remote_imports_paused),
+                color = color,
+                style = MaterialTheme.typography.labelMedium,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }

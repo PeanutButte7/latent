@@ -7,6 +7,7 @@ import dev.rangefinder.camera.MediaInfo
 import dev.rangefinder.camera.TransferProgress
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
@@ -16,6 +17,7 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -114,26 +116,21 @@ class CameraRequestSchedulerTest {
     }
 
     @Test
-    fun `browsing interrupts an automatic import, but not forever and not one the user asked for`() = runTest {
+    fun `a long request makes way for what is on screen, and for nothing else`() = runTest {
         val scheduler = scheduler()
-        val auto = ask(scheduler, "auto", RequestPriority.AutoImport, abortable = true, millis = 4_000)
-        repeat(5) {
-            advanceTimeBy(1_000)
-            ask(scheduler, "thumb $it", RequestPriority.VisibleThumbnail)
-        }
-        settle()
-        assertTrue(auto.isCompleted && !auto.isCancelled)
-        assertEquals(
-            listOf("auto", "thumb 0", "auto", "thumb 1", "auto", "thumb 2", "auto", "thumb 3", "thumb 4"),
-            ran,
-        )
-
-        ran.clear()
         ask(scheduler, "import", RequestPriority.Import, abortable = true, millis = 4_000)
-        advanceTimeBy(1_000)
-        ask(scheduler, "thumb", RequestPriority.VisibleThumbnail)
-        settle()
-        assertEquals(listOf("import", "thumb"), ran)
+        ask(scheduler, "ahead", RequestPriority.Ahead)
+        runCurrent()
+        assertFalse(scheduler.mustYield(session))
+        val visible = ask(scheduler, "preview", RequestPriority.VisiblePreview)
+        runCurrent()
+        assertTrue(scheduler.mustYield(session))
+        visible.cancel()
+        runCurrent()
+        assertFalse("scrolled away again", scheduler.mustYield(session))
+        scheduler.release()
+        assertTrue(scheduler.mustYield(session))
+        coroutineContext.cancelChildren()
     }
 
     @Test
@@ -161,7 +158,10 @@ class CameraRequestSchedulerTest {
     fun `a bound request fails when its session ends, running or not`() = runTest {
         val scheduler = scheduler()
         suspend fun outcome(name: String) = runCatching {
-            scheduler.request(name, RequestPriority.Import, boundTo = session, abortable = true) { delay(1_000) }
+            scheduler.request(name, RequestPriority.Import, boundTo = session, abortable = true) {
+                delay(1_000)
+                throw CameraException.Rejected(0x2005, "not in this mode")
+            }
         }.exceptionOrNull()
         val running = async { outcome("running") }
         val queued = async { outcome("queued") }
@@ -170,7 +170,6 @@ class CameraRequestSchedulerTest {
         assertTrue(running.await() is GalleryLostException)
         assertTrue(queued.await() is GalleryLostException)
         assertTrue(outcome("late") is GalleryLostException)
-        assertEquals(100, currentTime)
     }
 
     @Test
