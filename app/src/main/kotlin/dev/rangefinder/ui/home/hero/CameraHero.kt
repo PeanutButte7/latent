@@ -166,7 +166,9 @@ internal fun CameraHero(
     var size by remember { mutableStateOf(IntSize.Zero) }
     val framing = remember(model, size, top, bottom) {
         model?.takeIf { size.width > 0 }?.let {
-            val region = Rect(0f, top.toFloat(), size.width.toFloat(), (size.height - bottom).toFloat())
+            // Narrower than the screen, so that it floats with air on both sides.
+            val side = size.width * 0.08f
+            val region = Rect(side, top.toFloat(), size.width - side, (size.height - bottom).toFloat())
             HeroFraming(size.width.toFloat(), size.height.toFloat(), region, it)
         }
     }

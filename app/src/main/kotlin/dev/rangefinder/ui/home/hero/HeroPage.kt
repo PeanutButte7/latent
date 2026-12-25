@@ -83,7 +83,7 @@ internal fun HeroPage(
         contents = listOf(
             {
                 if (room > 0.dp) {
-                    hero(with(density) { HeroSpace(top.roundToPx(), CAPTION_ROOM.roundToPx()) }, scroll, end)
+                    hero(with(density) { HeroSpace((top + ABOVE_MODEL).roundToPx(), (CAPTION_ROOM + BELOW_MODEL).roundToPx()) }, scroll, end)
                 }
             },
             {
@@ -171,11 +171,15 @@ internal fun BatteryLevel(percent: Int) {
     }
 }
 
-private const val TOP_HALF = 0.49f
+private const val TOP_HALF = 0.6f
+
+/** Air around the model, for it to float well clear of the bar and of the words under it. */
+private val ABOVE_MODEL = 48.dp
+private val BELOW_MODEL = 16.dp
 
 /** One line of status, and the tabs, at the usual size of text. With larger text they reach below the middle. */
 private val CAPTION_ROOM = 48.dp
-private val TABS_ROOM = 48.dp
+private val TABS_ROOM = 72.dp
 private val SMALLEST_MODEL = 140.dp
 
 /** On a tablet. */

@@ -177,7 +177,7 @@ class HeroMotionTest {
 
     @Test
     fun `there is a model on a phone, and none if it is held sideways`() {
-        assertTrue(heroRoom(915.dp, 88.dp) in 240.dp..290.dp)
+        assertTrue(heroRoom(915.dp, 88.dp) in 320.dp..360.dp)
         assertEquals(0.dp, heroRoom(411.dp, 88.dp))
     }
 }

@@ -37,6 +37,9 @@ internal class HeroCollapse(private var restored: Float? = null) {
         private set
     private var settling: Job? = null
 
+    /** Only [close] and [open] move it: no finger does. */
+    var locked = false
+
     val fraction get() = if (range == 0) 1f else offset / range
 
     /** So far gone that drawing it would be for nothing. */
@@ -58,6 +61,7 @@ internal class HeroCollapse(private var restored: Float? = null) {
 
     /** Moves with a finger; up is negative. Returns how much of [delta] it took. */
     fun dragBy(delta: Float): Float {
+        if (locked) return 0f
         stop()
         val before = offset
         offset = (before - delta).coerceIn(0f, range.toFloat())
@@ -66,6 +70,7 @@ internal class HeroCollapse(private var restored: Float? = null) {
 
     /** The finger is gone: goes on to the closer end, or the one it was thrown to. [velocity] up is negative. */
     fun settle(scope: CoroutineScope, velocity: Float, reduceMotion: Boolean) {
+        if (locked) return
         stop()
         if (offset <= 0f || offset >= range) return
         val target = restingPlace(offset, range.toFloat(), velocity)
@@ -82,6 +87,12 @@ internal class HeroCollapse(private var restored: Float? = null) {
     fun close(scope: CoroutineScope, reduceMotion: Boolean) {
         stop()
         if (reduceMotion) offset = range.toFloat() else settling = scope.launch { animate(offset, range.toFloat(), 0f, SETTLE) { now, _ -> offset = now } }
+    }
+
+    /** Brings the model back without a finger. */
+    fun open(scope: CoroutineScope, reduceMotion: Boolean) {
+        stop()
+        if (reduceMotion) offset = 0f else settling = scope.launch { animate(offset, 0f, 0f, SETTLE) { now, _ -> offset = now } }
     }
 
     /** How much of the page under the model is off screen, in pixels. */

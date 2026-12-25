@@ -2,6 +2,7 @@ package dev.rangefinder.ui.home
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -9,12 +10,16 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -22,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -133,6 +139,18 @@ fun HomeScreen(
     val memory = rememberHeroMemory(graph)
     val mayStartHero = rememberMayStartHero(graph) { gridTimer.hasPictures }
 
+    // Home with only the model, or the photos with all of the screen.
+    var browsing by rememberSaveable { mutableStateOf(false) }
+    collapse.locked = true
+    val browse = { source: ViewerSource ->
+        tab = source
+        browsing = true
+        collapse.close(scope, reduceMotion)
+    }
+    BackHandler(enabled = browsing && !selection.isActive) {
+        browsing = false
+        collapse.open(scope, reduceMotion)
+    }
     BackHandler(enabled = selection.isActive) { selection.clear() }
 
     val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -176,7 +194,7 @@ fun HomeScreen(
                     title = cameraName.ifEmpty { stringResource(R.string.library_title) },
                     // Until then it is in the status row.
                     battery = memory.battery.takeIf { status?.battery == null },
-                    columns = columns,
+                    columns = columns.takeIf { browsing },
                     onCycleColumns = { columns?.cycle() },
                     onOpenSettings = onOpenSettings,
                 )
@@ -227,8 +245,7 @@ fun HomeScreen(
                                 HeroPart.RearScreen -> if (newest != null) {
                                     onOpenViewer(ViewerSource.Camera, newest.id)
                                 } else {
-                                    tab = ViewerSource.Camera
-                                    collapse.close(scope, reduceMotion)
+                                    browse(ViewerSource.Camera)
                                 }
                                 HeroPart.Body -> when {
                                     bodyAction != null -> onStatusAction(bodyAction)
@@ -256,20 +273,38 @@ fun HomeScreen(
                     }
                 },
                 tabs = {
-                    PrimaryTabRow(tab.ordinal) {
-                        Tab(
-                            selected = tab == ViewerSource.Camera,
-                            onClick = { tab = ViewerSource.Camera },
-                            text = { Text(stringResource(R.string.library_tab_camera)) },
-                        )
-                        Tab(
-                            selected = tab == ViewerSource.Imported,
-                            onClick = { tab = ViewerSource.Imported },
-                            text = { Text(stringResource(R.string.library_tab_imported)) },
-                        )
+                    AnimatedContent(browsing, label = "tabs") { open ->
+                        if (open) {
+                            PrimaryTabRow(tab.ordinal) {
+                                Tab(
+                                    selected = tab == ViewerSource.Camera,
+                                    onClick = { tab = ViewerSource.Camera },
+                                    text = { Text(stringResource(R.string.library_tab_camera)) },
+                                )
+                                Tab(
+                                    selected = tab == ViewerSource.Imported,
+                                    onClick = { tab = ViewerSource.Imported },
+                                    text = { Text(stringResource(R.string.library_tab_imported)) },
+                                )
+                            }
+                        } else {
+                            // No bar and no line: only the two ways in, under the model.
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                FilledTonalButton({ browse(ViewerSource.Camera) }, Modifier.weight(1f).height(56.dp)) {
+                                    Text(stringResource(R.string.library_tab_camera))
+                                }
+                                FilledTonalButton({ browse(ViewerSource.Imported) }, Modifier.weight(1f).height(56.dp)) {
+                                    Text(stringResource(R.string.library_tab_imported))
+                                }
+                            }
+                        }
                     }
                 },
                 page = {
+                    if (browsing) {
                     // Room to scroll the last row, or the end of a message, clear of the buttons.
                     val gridPadding = navigationBar + CAMERA_BUTTON_ROOM
                     when (tab) {
@@ -324,6 +359,7 @@ fun HomeScreen(
                                 ) { item, square -> ImportedCell(item, media.imageLoader, square) }
                             }
                         }
+                    }
                     }
                 },
             )
