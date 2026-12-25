@@ -115,6 +115,8 @@ data class CameraLibraryState(
     val items: List<CameraItem> = emptyList(),
     /** True once every file's info was confirmed in this session. */
     val indexed: Boolean = false,
+    /** True once [items] holds what was remembered from earlier. Until then an empty list means nothing. */
+    val restored: Boolean = false,
 )
 
 enum class Rendition { Thumbnail, Preview }
@@ -477,7 +479,7 @@ class CameraLibrary(
 
     private suspend fun followPairing() {
         link.paired.map { it?.address }.distinctUntilChanged().collectLatest { address ->
-            _state.update { it.copy(items = emptyList(), indexed = false) }
+            _state.update { it.copy(items = emptyList(), indexed = false, restored = address == null) }
             if (address == null) return@collectLatest
             shapes.load()
             val known = snapshots.load(address).map { info ->
@@ -493,7 +495,10 @@ class CameraLibrary(
                 infoOrientation = InfoOrientation.Proven
             }
             // Never overwrite a list that came from the camera in the meantime.
-            _state.update { if (it.phase == LibraryPhase.Live || it.items.isNotEmpty()) it else it.copy(items = known) }
+            _state.update {
+                val current = it.phase == LibraryPhase.Live || it.items.isNotEmpty()
+                it.copy(items = if (current) it.items else known, restored = true)
+            }
         }
     }
 

@@ -43,6 +43,23 @@ class CameraLibraryTest {
     }
 
     @Test
+    fun `an empty list only counts once the one from last time was read`() = runTest {
+        val before = MediaHarness(this, folder.newFile())
+        before.connect()
+        runCurrent()
+
+        val media = MediaHarness(this, folder.newFile(), snapshots = before.snapshots)
+        assertFalse(media.library.state.value.restored)
+        val restored = media.library.state.first { it.restored }
+        assertEquals(12, restored.items.size)
+
+        media.link.forget()
+        runCurrent()
+        assertTrue(media.library.state.value.restored)
+        assertTrue(media.library.state.value.items.isEmpty())
+    }
+
+    @Test
     fun `a gallery refused once opens without a message, refused twice says so`() = runTest {
         for ((refusals, message) in listOf(1 to false, 2 to true)) {
             val media = MediaHarness(this, folder.newFile())

@@ -231,7 +231,8 @@ fun HomeScreen(
                             stringResource(R.string.library_camera_empty_hint),
                             gridPadding,
                         )
-                        current != null -> ConnectionPage(current, gridPadding, onStatusAction)
+                        // Moments after the start the photos from last time take its place.
+                        current != null && library.restored -> ConnectionPage(current, gridPadding, onStatusAction)
                     }
                     ViewerSource.Imported -> {
                         val items = importedItems
