@@ -21,7 +21,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1"
-        // The phone and the emulator. Filament's native code is 5 MB for each.
+        // The phone and the emulator. Filament's native code is 7 MB for each.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
@@ -59,6 +59,8 @@ androidComponents {
             variant.buildConfigFields?.put("DEV_SWITCHES", BuildConfigField("boolean", "true", null))
         }
     }
+    // Only for the phone.
+    onVariants(selector().withBuildType("release")) { it.packaging.jniLibs.excludes.add("lib/x86_64/**") }
 }
 
 dependencies {

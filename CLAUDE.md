@@ -14,7 +14,7 @@ Needs JDK 17 and the Android SDK, from `ANDROID_HOME` or `sdk.dir` in `local.pro
 - Lint: `./gradlew :app:lintDebug`
 - For the phone: `./gradlew :app:assembleRelease`. Minified, compiled ahead of time by its baseline
   profile, and signed with the debug key, so it installs over a debug build and keeps its data. The
-  diagnostics log is there, in Settings, but not mirrored to logcat.
+  diagnostics log is there, in Settings, but not mirrored to logcat. Has no native code for an emulator.
 - To measure: `./gradlew :app:assembleBenchmarkRelease`. The release build, plus the dev switches
   and the logcat mirror.
 
@@ -48,6 +48,7 @@ Dev switches, such as the demo camera: see `DevSwitches.kt`.
   - `media/`: photos on the camera and on the phone, request scheduling, caches, importing.
   - `settings/AppSettings.kt`: DataStore preferences.
   - `ui/nav`: routes and nav graph. `ui/<screen>`: one package per screen.
+  - `ui/home/hero`: the 3D model of the camera, drawn with Filament. Its files come from `tools/camera-model`.
   - `ui/common`: helpers shared by more than one screen. `ui/theme`: the theme.
 - `:baselineprofile`: drives the installed app on an emulator to record the profile and to benchmark.
 
