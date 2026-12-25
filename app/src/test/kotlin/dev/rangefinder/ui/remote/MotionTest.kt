@@ -2,7 +2,7 @@ package dev.rangefinder.ui.remote
 
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -142,14 +142,14 @@ class MotionTest {
     @Test
     fun `magnifier stays inside the picture and resets fully`() = runTest {
         val zoom = PreviewZoom(animating())
-        zoom.grab(IntSize(900, 600))
+        zoom.grab(FRAME, FRAME)
         zoom.pinchBy(3f, Offset(200f, 0f))
         zoom.release(Velocity.Zero)
         advanceTimeBy(1_000)
         assertEquals(3f, zoom.scale, 0f)
         assertEquals(-400f, zoom.offsetX, 1f)
 
-        zoom.grab(IntSize(900, 600))
+        zoom.grab(FRAME, FRAME)
         zoom.panBy(-300f, 0f)
         zoom.release(Velocity(-5_000f, 0f))
         advanceTimeBy(2_000)
@@ -165,7 +165,7 @@ class MotionTest {
     @Test
     fun `over-pinching springs back to the limits`() = runTest {
         val zoom = PreviewZoom(animating())
-        zoom.grab(IntSize(900, 600))
+        zoom.grab(FRAME, FRAME)
         zoom.pinchBy(0.5f, Offset(100f, 50f))
         assertEquals(0.875f, zoom.scale, 1e-4f)
         zoom.release(Velocity.Zero)
@@ -173,11 +173,28 @@ class MotionTest {
         assertEquals(1f, zoom.scale, 0f)
         assertEquals(0f, zoom.offsetX, 0f)
 
-        zoom.grab(IntSize(900, 600))
+        zoom.grab(FRAME, FRAME)
         zoom.pinchBy(10f, Offset.Zero)
         zoom.release(Velocity.Zero)
         advanceTimeBy(1_000)
         assertEquals(ZoomMath.MAX_SCALE, zoom.scale, 0f)
+    }
+
+    @Test
+    fun `a cropped picture goes back to its middle`() = runTest {
+        val zoom = PreviewZoom(animating())
+        zoom.grab(Size(400f, 900f), Size(1350f, 900f))
+        zoom.pinchBy(2f, Offset.Zero)
+        zoom.panBy(-2_000f, 0f)
+        zoom.release(Velocity.Zero)
+        advanceTimeBy(2_000)
+        // 2700 px of picture behind 400: its right edge is at the screen's.
+        assertEquals(-1150f, zoom.offsetX, 1f)
+
+        zoom.reset()
+        advanceTimeBy(1_000)
+        assertEquals(1f, zoom.scale, 0f)
+        assertEquals(0f, zoom.offsetX, 0f)
     }
 
     @Test
@@ -189,5 +206,9 @@ class MotionTest {
         assertEquals(-180, uprightAngle(-90, 175))
         assertEquals(-270, uprightAngle(-180, 270))
         assertEquals(-360, uprightAngle(-270, 2))
+    }
+
+    private companion object {
+        val FRAME = Size(900f, 600f)
     }
 }

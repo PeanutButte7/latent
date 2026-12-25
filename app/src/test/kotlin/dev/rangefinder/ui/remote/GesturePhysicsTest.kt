@@ -2,6 +2,8 @@ package dev.rangefinder.ui.remote
 
 import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import dev.rangefinder.ui.remote.DialMath.Settle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -60,9 +62,21 @@ class GesturePhysicsTest {
         // A point 100 px right of centre stays put while the scale doubles.
         val offset = ZoomMath.offsetAround(offset = 0f, focus = 100f, scaleChange = 2f)
         assertEquals(-100f, offset, 1e-4f)
-        assertEquals(0.75f, ZoomMath.toFrame(at = 300f, side = 400f, scale = 2f, offset = offset), 1e-4f)
-        assertEquals(0.75f, ZoomMath.toFrame(at = 300f, side = 400f, scale = 1f, offset = 0f), 1e-4f)
+        val window = Size(400f, 400f)
+        val magnified = PicturePlacement(window, window, 2f, Offset(offset, 0f))
+        assertEquals(0.75f, magnified.toPicture(Offset(300f, 200f)).x, 1e-4f)
+        assertEquals(0.75f, PicturePlacement(window, window).toPicture(Offset(300f, 200f)).x, 1e-4f)
         assertEquals(200f, ZoomMath.maxOffset(2f, 400f), 0f)
         assertTrue(ZoomMath.maxOffset(0.9f, 400f) == 0f)
+    }
+
+    @Test
+    fun `a cropped picture rests in the middle, and magnified can be moved up to its own edges`() {
+        assertEquals(0f, ZoomMath.maxOffset(1f, window = 400f, picture = 1000f), 0f)
+        assertEquals(0f, ZoomMath.maxOffset(0.9f, window = 400f, picture = 1000f), 0f)
+        // 2000 px of picture behind 400 px of screen.
+        assertEquals(800f, ZoomMath.maxOffset(2f, window = 400f, picture = 1000f), 0f)
+        val limits = (100..200).map { ZoomMath.maxOffset(it / 100f, window = 400f, picture = 1000f) }
+        assertEquals(limits.sorted(), limits)
     }
 }

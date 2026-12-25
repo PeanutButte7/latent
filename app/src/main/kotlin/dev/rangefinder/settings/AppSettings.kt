@@ -73,6 +73,10 @@ class AppSettings(context: Context) {
     }
     suspend fun setLiveViewTurn(turn: LiveViewTurn) = write(LIVE_VIEW_TURN, turn.name)
 
+    /** Whether Remote's picture fills the screen, cropped, rather than being shown whole. */
+    val liveViewFill: Flow<Boolean> = read(LIVE_VIEW_FILL, true)
+    suspend fun setLiveViewFill(fill: Boolean) = write(LIVE_VIEW_FILL, fill)
+
     /** How the camera was held when that was last known; null before the first time. */
     val cameraHeld: Flow<CameraOrientation?> = read(CAMERA_HELD, "").map { name ->
         CameraOrientation.entries.find { it.name == name }
@@ -111,6 +115,7 @@ class AppSettings(context: Context) {
         val SQUARE_HOOD = booleanPreferencesKey("square_hood")
         val AUTO_CONNECT_WIFI = booleanPreferencesKey("auto_connect_wifi")
         val LIVE_VIEW_TURN = stringPreferencesKey("live_view_turn")
+        val LIVE_VIEW_FILL = booleanPreferencesKey("live_view_fill")
         val CAMERA_HELD = stringPreferencesKey("camera_held")
         val REMOTE_SETTINGS = stringPreferencesKey("remote_settings")
     }
