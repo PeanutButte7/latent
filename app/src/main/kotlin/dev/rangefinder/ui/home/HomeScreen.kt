@@ -48,11 +48,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,7 +67,16 @@ import dev.rangefinder.media.LibraryPhase
 import dev.rangefinder.media.needsPreview
 import dev.rangefinder.ui.common.displayName
 import dev.rangefinder.ui.common.rememberImportStarter
+import dev.rangefinder.ui.common.rememberReduceMotion
 import dev.rangefinder.ui.common.sharePhotos
+import dev.rangefinder.ui.home.hero.BatteryLevel
+import dev.rangefinder.ui.home.hero.CameraHero
+import dev.rangefinder.ui.home.hero.HeroMessage
+import dev.rangefinder.ui.home.hero.HeroPage
+import dev.rangefinder.ui.home.hero.HeroPart
+import dev.rangefinder.ui.home.hero.rememberHeroCollapse
+import dev.rangefinder.ui.home.hero.rememberHeroMemory
+import dev.rangefinder.ui.home.hero.rememberMayStartHero
 import dev.rangefinder.ui.nav.ViewerSource
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -117,6 +128,10 @@ fun HomeScreen(
     val selection = remember(tab) { GridSelection() }
     val onStatusAction = rememberStatusActions(model)
     val startImport = rememberImportStarter()
+    val collapse = rememberHeroCollapse()
+    val reduceMotion = rememberReduceMotion()
+    val memory = rememberHeroMemory(graph)
+    val mayStartHero = rememberMayStartHero(graph) { gridTimer.hasPictures }
 
     BackHandler(enabled = selection.isActive) { selection.clear() }
 
@@ -158,6 +173,9 @@ fun HomeScreen(
                 }
             } else {
                 LibraryBar(
+                    title = cameraName.ifEmpty { stringResource(R.string.library_title) },
+                    // Until then it is in the status row.
+                    battery = memory.battery.takeIf { status?.battery == null },
                     columns = columns,
                     onCycleColumns = { columns?.cycle() },
                     onOpenSettings = onOpenSettings,
@@ -177,96 +195,147 @@ fun HomeScreen(
         },
     ) { insets ->
         val direction = LocalLayoutDirection.current
-        Column(
+        val current = status
+        val newest = library.items.firstOrNull()
+        val showsConnectionPage = tab == ViewerSource.Camera && newest == null && !library.indexed && library.restored
+        // Not what a tap that was meant to turn the model should end: neither the link nor the way to it.
+        val bodyAction = current?.pageAction.takeIf { it != StatusAction.CancelConnecting }
+        // Over the end of the page, which is off screen while the model is there.
+        Box(
             Modifier.fillMaxSize().padding(
                 start = insets.calculateStartPadding(direction),
-                top = insets.calculateTopPadding(),
                 end = insets.calculateEndPadding(direction),
             ),
         ) {
-            val current = status
-            val showsConnectionPage = tab == ViewerSource.Camera && library.items.isEmpty() && !library.indexed
-            if (current != null) {
-                val pageHasAction = showsConnectionPage && current.pageAction != null
-                StatusRows(current, cameraName, showAction = !pageHasAction, onStatusAction, media.imports)
-            }
-            PrimaryTabRow(tab.ordinal) {
-                Tab(
-                    selected = tab == ViewerSource.Camera,
-                    onClick = { tab = ViewerSource.Camera },
-                    text = { Text(stringResource(R.string.library_tab_camera)) },
-                )
-                Tab(
-                    selected = tab == ViewerSource.Imported,
-                    onClick = { tab = ViewerSource.Imported },
-                    text = { Text(stringResource(R.string.library_tab_imported)) },
-                )
-            }
-            Box(Modifier.fillMaxSize()) {
-                // Room to scroll the last row, or the end of a message, clear of the buttons.
-                val gridPadding = navigationBar + CAMERA_BUTTON_ROOM
-                when (tab) {
-                    ViewerSource.Camera -> when {
-                        library.items.isNotEmpty() -> if (columns != null) {
-                            PhotoGrid(
-                                items = library.items,
-                                id = { it.id },
-                                aspectRatio = ::cameraAspectRatio,
-                                layoutChanges = media.camera.layoutChanges,
-                                grid = cameraGrid,
-                                columns = columns,
-                                selection = selection,
-                                bottomPadding = gridPadding,
-                                onOpen = { onOpenViewer(ViewerSource.Camera, it.id) },
-                            ) { item, square ->
-                                CameraCell(item, media.camera, importedIndex, media.imageLoader, square, gridTimer)
+            HeroPage(
+                top = insets.calculateTopPadding(),
+                collapse = collapse,
+                onScrollRest = { (if (tab == ViewerSource.Camera) cameraGrid else importedGrid).dispatchRawDelta(-it) },
+                hero = { space, onScroll, onScrollEnd ->
+                    CameraHero(
+                        name = cameraName,
+                        memory = memory,
+                        collapse = collapse,
+                        mayStart = mayStartHero,
+                        top = space.top,
+                        bottom = space.bottom,
+                        bodyAction = bodyAction?.let { stringResource(it.label) }
+                            ?: stringResource(R.string.library_open_remote).takeIf { current?.action == StatusAction.Disconnect },
+                        onPart = { part ->
+                            when (part) {
+                                HeroPart.Lens, HeroPart.ShutterButton -> onOpenRemote()
+                                HeroPart.RearScreen -> if (newest != null) {
+                                    onOpenViewer(ViewerSource.Camera, newest.id)
+                                } else {
+                                    tab = ViewerSource.Camera
+                                    collapse.close(scope, reduceMotion)
+                                }
+                                HeroPart.Body -> when {
+                                    bodyAction != null -> onStatusAction(bodyAction)
+                                    current?.action == StatusAction.Disconnect -> onOpenRemote()
+                                }
+                            }
+                        },
+                        onScroll = onScroll,
+                        onScrollEnd = onScrollEnd,
+                    )
+                },
+                caption = {
+                    if (current != null) {
+                        Column {
+                            val messageHasAction = showsConnectionPage && current.pageAction != null
+                            StatusRows(current, cameraName, showAction = !messageHasAction, onStatusAction, media.imports)
+                            if (showsConnectionPage) {
+                                HeroMessage(
+                                    stringResource(current.title),
+                                    current.hint?.let { stringResource(it) },
+                                    current.pageAction?.let { stringResource(it.label) },
+                                ) { current.pageAction?.let(onStatusAction) }
                             }
                         }
-                        library.indexed -> MessagePage(
-                            R.drawable.ic_library_photos,
-                            stringResource(R.string.library_camera_empty),
-                            stringResource(R.string.library_camera_empty_hint),
-                            gridPadding,
-                        )
-                        // Moments after the start the photos from last time take its place.
-                        current != null && library.restored -> ConnectionPage(current, gridPadding, onStatusAction)
                     }
-                    ViewerSource.Imported -> {
-                        val items = importedItems
-                        when {
-                            items == null || columns == null -> Unit // Read from disk within moments.
-                            items.isEmpty() -> MessagePage(
+                },
+                tabs = {
+                    PrimaryTabRow(tab.ordinal) {
+                        Tab(
+                            selected = tab == ViewerSource.Camera,
+                            onClick = { tab = ViewerSource.Camera },
+                            text = { Text(stringResource(R.string.library_tab_camera)) },
+                        )
+                        Tab(
+                            selected = tab == ViewerSource.Imported,
+                            onClick = { tab = ViewerSource.Imported },
+                            text = { Text(stringResource(R.string.library_tab_imported)) },
+                        )
+                    }
+                },
+                page = {
+                    // Room to scroll the last row, or the end of a message, clear of the buttons.
+                    val gridPadding = navigationBar + CAMERA_BUTTON_ROOM
+                    when (tab) {
+                        ViewerSource.Camera -> when {
+                            library.items.isNotEmpty() -> if (columns != null) {
+                                PhotoGrid(
+                                    items = library.items,
+                                    id = { it.id },
+                                    aspectRatio = ::cameraAspectRatio,
+                                    layoutChanges = media.camera.layoutChanges,
+                                    grid = cameraGrid,
+                                    columns = columns,
+                                    selection = selection,
+                                    bottomPadding = gridPadding,
+                                    hiddenBelow = collapse::hiddenBelow,
+                                    onOpen = { onOpenViewer(ViewerSource.Camera, it.id) },
+                                ) { item, square ->
+                                    CameraCell(item, media.camera, importedIndex, media.imageLoader, square, gridTimer)
+                                }
+                            }
+                            library.indexed -> MessagePage(
                                 R.drawable.ic_library_photos,
-                                stringResource(R.string.library_imported_empty),
-                                stringResource(R.string.library_imported_empty_hint),
+                                stringResource(R.string.library_camera_empty),
+                                stringResource(R.string.library_camera_empty_hint),
                                 gridPadding,
-                                stringResource(R.string.library_action_browse_camera),
-                                { tab = ViewerSource.Camera },
                             )
-                            else -> PhotoGrid(
-                                items = items,
-                                id = { it.id },
-                                aspectRatio = ::importedAspectRatio,
-                                layoutChanges = remember { flowOf(Unit) },
-                                grid = importedGrid,
-                                columns = columns,
-                                selection = selection,
-                                bottomPadding = gridPadding,
-                                onOpen = { onOpenViewer(ViewerSource.Imported, it.id) },
-                            ) { item, square -> ImportedCell(item, media.imageLoader, square) }
+                            // Otherwise the caption of the model says what to do.
+                        }
+                        ViewerSource.Imported -> {
+                            val items = importedItems
+                            when {
+                                items == null || columns == null -> Unit // Read from disk within moments.
+                                items.isEmpty() -> MessagePage(
+                                    R.drawable.ic_library_photos,
+                                    stringResource(R.string.library_imported_empty),
+                                    stringResource(R.string.library_imported_empty_hint),
+                                    gridPadding,
+                                    stringResource(R.string.library_action_browse_camera),
+                                    { tab = ViewerSource.Camera },
+                                )
+                                else -> PhotoGrid(
+                                    items = items,
+                                    id = { it.id },
+                                    aspectRatio = ::importedAspectRatio,
+                                    layoutChanges = remember { flowOf(Unit) },
+                                    grid = importedGrid,
+                                    columns = columns,
+                                    selection = selection,
+                                    bottomPadding = gridPadding,
+                                    hiddenBelow = collapse::hiddenBelow,
+                                    onOpen = { onOpenViewer(ViewerSource.Imported, it.id) },
+                                ) { item, square -> ImportedCell(item, media.imageLoader, square) }
+                            }
                         }
                     }
-                }
-                ImportNewButton(
-                    count = importable.size,
-                    visible = importable.isNotEmpty() && tab == ViewerSource.Camera && !selection.isActive,
-                    onClick = { startImport(importable) },
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        // With large text it grows upwards instead of under the camera button.
-                        .padding(start = 16.dp, end = CAMERA_BUTTON_ROOM, bottom = navigationBar + 16.dp),
-                )
-            }
+                },
+            )
+            ImportNewButton(
+                count = importable.size,
+                visible = importable.isNotEmpty() && tab == ViewerSource.Camera && !selection.isActive,
+                onClick = { startImport(importable) },
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    // With large text it grows upwards instead of under the camera button.
+                    .padding(start = 16.dp, end = CAMERA_BUTTON_ROOM, bottom = navigationBar + 16.dp),
+            )
         }
     }
 }
@@ -313,10 +382,19 @@ private val CAMERA_BUTTON_ROOM = 128.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LibraryBar(columns: GridColumnsState?, onCycleColumns: () -> Unit, onOpenSettings: () -> Unit) {
+private fun LibraryBar(
+    title: String,
+    battery: Int?,
+    columns: GridColumnsState?,
+    onCycleColumns: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     TopAppBar(
-        title = { Text(stringResource(R.string.library_title)) },
+        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        // The model shows through behind it when it is large.
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         actions = {
+            if (battery != null) BatteryLevel(battery)
             if (columns != null) {
                 val count = columns.columns
                 IconButton(onCycleColumns) {

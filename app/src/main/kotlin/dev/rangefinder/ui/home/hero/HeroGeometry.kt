@@ -1,0 +1,166 @@
+package dev.rangefinder.ui.home.hero
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.round
+import kotlin.math.sin
+
+/** Parts of the model that do something. [node] is their name in camera.glb; see tools/camera-model. */
+internal enum class HeroPart(val node: String?) {
+    Lens("lens"),
+    ShutterButton("shutter_button"),
+    RearScreen("rear_screen"),
+
+    /** Everything else. */
+    Body(null),
+}
+
+/** A point or a size in the model's world: X to the right, Y up, Z towards the viewer. */
+internal data class Vec3(val x: Float, val y: Float, val z: Float) {
+    operator fun plus(o: Vec3) = Vec3(x + o.x, y + o.y, z + o.z)
+    operator fun minus(o: Vec3) = Vec3(x - o.x, y - o.y, z - o.z)
+    operator fun times(f: Float) = Vec3(x * f, y * f, z * f)
+    infix fun dot(o: Vec3) = x * o.x + y * o.y + z * o.z
+}
+
+/** A box around something, along the axes. */
+internal data class Bounds(val center: Vec3, val half: Vec3)
+
+/** The size of the model and where its parts are, both in the units of its file. */
+internal data class HeroModel(val bounds: Bounds, val parts: Map<HeroPart, Bounds>) {
+    /** The app shows every model at the same width, whatever units its file is in. */
+    val scale get() = MODEL_WIDTH / (2 * bounds.half.x)
+}
+
+/** How the model is turned, in degrees, and how close it is. */
+internal data class HeroPose(
+    /** To the right around its vertical axis, as a finger moving right turns it. */
+    val yaw: Float,
+    /** How far from above the viewer looks at it. */
+    val pitch: Float,
+    val zoom: Float = 1f,
+)
+
+/**
+ * Where the model is within a view: it fills [region] as well as it can, whichever way it is turned.
+ * The view is larger, so that the model is not cut off when it is zoomed in. The renderer and the
+ * search for the part under a finger both go by this, so they cannot disagree.
+ */
+internal class HeroFraming(val width: Float, val height: Float, val region: Rect, model: HeroModel) {
+    private val size = model.bounds.half * (2 * model.scale)
+    private val center = region.center
+
+    /** How large one unit of the world is on screen, at the distance of the model's middle. */
+    val pixelsPerUnit: Float = run {
+        val rest = Math.toRadians(REST_PITCH.toDouble()).toFloat()
+        val tall = (size.y * cos(rest) + size.z * sin(rest)) * PERSPECTIVE_ROOM
+        val wide = hypot(size.x, size.z) * MARGIN
+        min(region.height / (tall * MARGIN), region.width / wide)
+    }
+
+    /** What the viewer sees at distance [near]: left, right, bottom, top. For an off-centre projection. */
+    fun frustum(zoom: Float, near: Double): DoubleArray {
+        val unit = near / (DISTANCE * pixelsPerUnit * zoom)
+        return doubleArrayOf(-center.x * unit, (width - center.x) * unit, -(height - center.y) * unit, center.y * unit)
+    }
+
+    /** Where [world] is on screen. */
+    fun project(world: Vec3, pose: HeroPose): Offset {
+        val eye = eyeDirection(pose.pitch)
+        val up = Vec3(0f, eye.z, -eye.y)
+        val size = pixelsPerUnit * pose.zoom * DISTANCE / (DISTANCE - (world dot eye))
+        return Offset(center.x + world.x * size, center.y - (world dot up) * size)
+    }
+
+    /** How many degrees the model turns for a finger's way of one pixel, for its surface to stay with the finger. */
+    fun degreesPerPixel(zoom: Float): Float =
+        Math.toDegrees(1.0 / (pixelsPerUnit * zoom * SURFACE_RADIUS)).toFloat()
+
+    companion object {
+        /** From the viewer's eye to the middle of the model. */
+        const val DISTANCE = 5.4f
+        private const val MARGIN = 1.04f
+
+        /** What is closer than the middle looks larger. */
+        private const val PERSPECTIVE_ROOM = 1.05f
+
+        /** Between the front of the lens and the ends of the body. */
+        private const val SURFACE_RADIUS = 0.45f
+    }
+}
+
+/** From the middle of the model to the viewer. */
+internal fun eyeDirection(pitch: Float): Vec3 {
+    val angle = Math.toRadians(pitch.toDouble())
+    return Vec3(0f, sin(angle).toFloat(), cos(angle).toFloat())
+}
+
+/** Turns [v] around the vertical axis. */
+internal fun turned(v: Vec3, yaw: Float): Vec3 {
+    val angle = Math.toRadians(yaw.toDouble())
+    val c = cos(angle).toFloat()
+    val s = sin(angle).toFloat()
+    return Vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c)
+}
+
+/**
+ * The part of the model at [position], or null beside it. By the boxes around the parts rather than
+ * by asking the renderer, which would only answer a frame or two later. Parts smaller than a fingertip can be
+ * touched within [reach] of their middle; where two overlap, the one whose middle is closer wins.
+ */
+internal fun partAt(position: Offset, model: HeroModel, framing: HeroFraming, pose: HeroPose, reach: Float): HeroPart? {
+    val eye = eyeDirection(pose.pitch)
+    fun Bounds.onScreen(): Rect {
+        val corners = corners().map { framing.project(turned((it - model.bounds.center) * model.scale, pose.yaw), pose) }
+        return Rect(corners.minOf { it.x }, corners.minOf { it.y }, corners.maxOf { it.x }, corners.maxOf { it.y })
+    }
+
+    val hit = model.parts.mapNotNull { (part, bounds) ->
+        val outward = part.outward
+        if (outward != null && (turned(outward, pose.yaw) dot eye) < FACING_AWAY) return@mapNotNull null
+        val box = bounds.onScreen()
+        val away = position - box.center
+        // An ellipse: the corners of the box around a round part are not part of it.
+        val x = away.x / max(box.width / 2, reach)
+        val y = away.y / max(box.height / 2, reach)
+        val inside = if (part == HeroPart.RearScreen) max(abs(x), abs(y)) else hypot(x, y)
+        if (inside <= 1f) part to inside else null
+    }.minByOrNull { it.second }?.first
+    return hit ?: HeroPart.Body.takeIf { model.bounds.onScreen().contains(position) }
+}
+
+/** Where a part looks: seen from behind it cannot be touched. Null if it can from everywhere. */
+private val HeroPart.outward
+    get() = when (this) {
+        HeroPart.Lens, HeroPart.Body -> Vec3(0f, 0f, 1f)
+        HeroPart.RearScreen -> Vec3(0f, 0f, -1f)
+        // It stands out of the top plate.
+        HeroPart.ShutterButton -> null
+    }
+
+private fun Bounds.corners(): List<Vec3> = buildList {
+    for (x in SIDES) for (y in SIDES) for (z in SIDES) add(center + Vec3(half.x * x, half.y * y, half.z * z))
+}
+
+/** The angle that looks like [target] and is closest to [current], so that the model turns the short way round. */
+internal fun nearestTurn(current: Float, target: Float): Float = target + 360 * round((current - target) / 360)
+
+private val SIDES = floatArrayOf(-1f, 1f)
+
+/** In units of the world. */
+internal const val MODEL_WIDTH = 1.28f
+
+/** About 80 degrees from the viewer a part is too narrow to aim at. */
+private const val FACING_AWAY = 0.17f
+
+/** From where the model is looked at until somebody turns it. */
+internal const val REST_PITCH = 13f
+
+/** Never from below, and not from straight above, where it stops looking like a camera. */
+internal val PITCH_RANGE = 1f..62f
+internal val ZOOM_RANGE = 0.9f..1.7f

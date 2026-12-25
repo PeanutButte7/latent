@@ -1,0 +1,70 @@
+package dev.rangefinder.ui.home.hero
+
+import dev.rangefinder.camera.RemoteSetting
+import dev.rangefinder.camera.SettingId
+import kotlin.math.abs
+import kotlin.math.ln
+import kotlin.math.roundToInt
+
+/** What the dials of the model point to, from the settings Remote saw last. Null is not known. */
+internal data class HeroDials(
+    /** In degrees around the dial's axis. 0 is the neutral mark. */
+    val shutter: Float = 0f,
+    val exposure: Float = 0f,
+    val iso: String? = null,
+)
+
+internal fun heroDials(settings: Map<SettingId, RemoteSetting>): HeroDials {
+    fun label(id: SettingId) = settings[id]?.current?.label
+    return HeroDials(
+        shutter = shutterMark(label(SettingId.ShutterSpeed)) * -SHUTTER_STEP,
+        exposure = exposureMark(label(SettingId.ExposureCompensation)) * -EXPOSURE_STEP,
+        iso = isoText(label(SettingId.Iso)),
+    )
+}
+
+/**
+ * Which mark on the shutter speed dial, counted from "A": the closest one, as the camera sets the
+ * thirds between them elsewhere.
+ *
+ * UNVERIFIED: if the dial stands at A, the camera may still name the speed it chose itself, and the
+ * model then shows that. Compare the real dial with "shutter" in the [hero] line of the log.
+ */
+internal fun shutterMark(label: String?): Int {
+    if (label == null) return 0
+    if (label == "Bulb") return BULB
+    val seconds = when {
+        label.startsWith("1/") -> label.drop(2).toFloatOrNull()?.takeIf { it > 0 }?.let { 1 / it }
+        label.endsWith(" s") -> label.dropLast(2).toFloatOrNull()?.takeIf { it > 0 }
+        else -> null
+    } ?: return 0
+    // Longer times are only set with the dial at T.
+    if (seconds > 1.2f) return TIME
+    return SPEEDS.indices.minBy { abs(ln(seconds * SPEEDS[it])) }.let { if (it < X_SYNC - 1) it + 1 else it + 2 }
+}
+
+/** Which mark on the exposure compensation dial, counted from 0 in thirds. */
+internal fun exposureMark(label: String?): Int {
+    val thirds = ((label?.toFloatOrNull() ?: 0f) * 3).roundToInt()
+    return if (abs(thirds) > 9) CUSTOM else Math.floorMod(thirds, EXPOSURE_MARKS)
+}
+
+/** Short enough for the little window in the dial. */
+private fun isoText(label: String?): String? = when {
+    label == null -> null
+    label.startsWith("Auto") -> "A"
+    else -> label.substringAfterLast(' ')
+}
+
+// The marks as engraved, in tools/camera-model/build_camera.py:
+// A 4000 2000 1000 500 250 180x 125 60 30 15 8 4 2 1 T B
+private val SPEEDS = floatArrayOf(4000f, 2000f, 1000f, 500f, 250f, 125f, 60f, 30f, 15f, 8f, 4f, 2f, 1f)
+private const val X_SYNC = 6
+private const val TIME = 15
+private const val BULB = 16
+private const val SHUTTER_STEP = 360f / 17
+
+// 0 to +3 in thirds, C, then -3 back to 0.
+private const val EXPOSURE_MARKS = 20
+private const val CUSTOM = 10
+private const val EXPOSURE_STEP = 360f / EXPOSURE_MARKS

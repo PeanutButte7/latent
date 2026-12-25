@@ -255,6 +255,12 @@ class CameraLibrary(
         return upright(jpeg, item.shape.value)
     }
 
+    /** The same if it is on the phone already, otherwise null: never bothers the camera, and never waits for it. */
+    suspend fun loadIfCached(item: CameraItem, rendition: Rendition): ByteArray? {
+        val file = item.file.value ?: return null
+        return cacheFor(rendition).get(file.key)?.let { upright(it, item.shape.value) }
+    }
+
     /**
      * The first step for a cell on screen. Afterwards the item's file and [CameraItem.thumbnailEdge]
      * are known, and its [CameraItem.shape] if the thumbnail tells.
