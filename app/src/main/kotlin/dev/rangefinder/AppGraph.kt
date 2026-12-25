@@ -26,11 +26,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -77,10 +75,9 @@ class AppGraph(
         scope.launch { settings.geotagging.collect { link.setGeotagging(it) } }
     }
 
-    /** Blocks briefly: the start screen depends on which link there is. */
     private fun readDemoMode(): Boolean {
         if (switches.isOn("demo")) return true
-        return runBlocking { settings.demoMode.first() }
+        return settings.demoMode.value
     }
 
     /** Photos on the camera and on the phone, and importing from one to the other. */
@@ -92,7 +89,7 @@ class AppGraph(
         enabled = settings.autoConnectWifi,
         busy = media.imports.phase.map { it == ImportPhase.Running }.stateIn(scope, SharingStarted.Eagerly, false),
         permitted = ::mayJoinWifi,
-        alarm = AndroidReleaseAlarm(appContext),
+        alarm = AndroidReleaseAlarm(appContext, scope),
         scope = scope,
         log = { diagnostics.log("wifi", it) },
     )

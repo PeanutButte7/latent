@@ -99,10 +99,11 @@ class ImportedLibrary(
     }
 
     init {
-        // Lives as long as the process, like this object.
-        resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
-        resolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer)
         scope.launch {
+            // Lives as long as the process, like this object. Before the first query, so that no change
+            // is missed, but not on the main thread, which is busy with the first frame.
+            resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
+            resolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer)
             ledger.load()
             while (true) {
                 _items.value = query()

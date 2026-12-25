@@ -7,6 +7,7 @@ import dev.rangefinder.link.CameraLink
 import dev.rangefinder.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import java.io.File
 
@@ -51,10 +52,18 @@ class MediaGraph(
         log = log,
     )
 
-    internal val importNotifier = ImportNotifier(context, imports, scope, log)
+    internal val importNotifier by lazy { ImportNotifier(context, imports, scope, log) }
 
     /** Loads [CameraImage] and [ImportedThumbnail] as well as the usual models. */
-    val imageLoader: ImageLoader = mediaImageLoader(context, camera)
+    val imageLoader: ImageLoader by lazy { mediaImageLoader(context, camera) }
+
+    init {
+        // Neither is needed for the first frame, so they do not hold it up. Whoever is first makes them.
+        scope.launch {
+            imageLoader
+            importNotifier
+        }
+    }
 
     private companion object {
         const val MEGABYTE = 1024L * 1024
