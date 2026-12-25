@@ -26,10 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.ScaleFactor
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -42,7 +39,6 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.request.crossfade
-import coil3.request.transformations
 import dev.rangefinder.R
 import dev.rangefinder.camera.CameraException
 import dev.rangefinder.camera.MediaKind
@@ -54,12 +50,12 @@ import dev.rangefinder.media.ImportedIndex
 import dev.rangefinder.media.ImportedItem
 import dev.rangefinder.media.ImportedThumbnail
 import dev.rangefinder.media.LIKELY_ASPECT_RATIO
-import dev.rangefinder.media.LetterboxCrop
 import dev.rangefinder.media.Rendition
 import dev.rangefinder.media.RequestPriority
 import dev.rangefinder.media.aspectRatio
 import dev.rangefinder.media.displaySize
 import dev.rangefinder.media.needsPreview
+import dev.rangefinder.ui.common.PhotoScale
 import kotlinx.coroutines.flow.collectLatest
 
 /** Beyond this a cell is a sliver or fills several screens. A longer panorama is shown whole inside it. */
@@ -72,23 +68,6 @@ internal fun importedAspectRatio(item: ImportedItem): Float {
     val height = item.heightPx ?: 0
     return if (width > 0 && height > 0) cellRatio(width.toFloat() / height) else LIKELY_ASPECT_RATIO
 }
-
-/**
- * Shows the photo whole. Where the cell has the photo's shape but for the rounding, fills it, so
- * that no hairline of background is left at an edge.
- */
-internal object WholePhoto : ContentScale {
-    override fun computeScaleFactor(srcSize: Size, dstSize: Size): ScaleFactor {
-        val x = dstSize.width / srcSize.width
-        val y = dstSize.height / srcSize.height
-        val whole = minOf(x, y)
-        val filling = maxOf(x, y)
-        val scale = if (filling < whole * 1.02f) filling else whole
-        return ScaleFactor(scale, scale)
-    }
-}
-
-private fun photoScale(square: Boolean) = if (square) ContentScale.Crop else WholePhoto
 
 /** With [square] the photo is cropped to fill the cell, otherwise the cell has its shape. */
 @Composable
@@ -171,12 +150,15 @@ private fun CameraPhoto(
             val thumbnail = remember(item, file.key, shape) {
                 ImageRequest.Builder(context)
                     .data(CameraImage(item, file.key, Rendition.Thumbnail, RequestPriority.VisibleThumbnail))
-                    .allowHardware(false) // The crop needs to read its pixels.
-                    .transformations(LetterboxCrop(displaySize(file.info, shape)))
+                    // UNVERIFIED on a phone: in graphics memory from the start, as is the default, may be
+                    // cheaper to draw. On the emulator that made decoding 40% dearer and flings no smoother.
+                    // Leave this out and compare `dumpsys gfxinfo` for a fling at 3 columns.
+                    .allowHardware(false)
                     .build()
             }
+            val scale = remember(file, shape, square) { PhotoScale(displaySize(file.info, shape), square) }
             AsyncImage(
-                thumbnail, null, imageLoader, Modifier.fillMaxSize(), contentScale = photoScale(square),
+                thumbnail, null, imageLoader, Modifier.fillMaxSize(), contentScale = scale,
                 onSuccess = { hasThumbnail = true },
             )
         }
@@ -188,7 +170,7 @@ private fun CameraPhoto(
                     .build()
             }
             AsyncImage(
-                preview, null, imageLoader, Modifier.fillMaxSize(), contentScale = photoScale(square),
+                preview, null, imageLoader, Modifier.fillMaxSize(), contentScale = PhotoScale(null, square),
                 onSuccess = { hasPreview = true },
             )
         }
@@ -207,11 +189,10 @@ internal fun ImportedCell(item: ImportedItem, imageLoader: ImageLoader, square: 
         val thumbnail = remember(item) {
             ImageRequest.Builder(context)
                 .data(ImportedThumbnail(item))
-                .allowHardware(false)
-                .transformations(LetterboxCrop(item.widthPx ?: 0, item.heightPx ?: 0))
                 .build()
         }
-        AsyncImage(thumbnail, null, imageLoader, Modifier.fillMaxSize(), contentScale = photoScale(square))
+        val scale = PhotoScale(item.widthPx?.let { width -> item.heightPx?.let { width to it } }, square)
+        AsyncImage(thumbnail, null, imageLoader, Modifier.fillMaxSize(), contentScale = scale)
     }
 }
 

@@ -106,6 +106,8 @@ class AppGraph(
             turnEvery = 20.seconds,
             // Like files/demo: with files/demo-photos-tell only its photos show how the camera is held.
             reportsTurns = !(BuildConfig.DEBUG && File(appContext.filesDir, "demo-photos-tell").exists()),
+            // Like files/demo, too: with files/demo-info-tells each file's info says which way up it belongs.
+            infoTellsOrientation = BuildConfig.DEBUG && File(appContext.filesDir, "demo-info-tells").exists(),
         ),
         scope = scope,
         startPaired = false,

@@ -1,7 +1,6 @@
 package dev.rangefinder.media
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.os.CancellationSignal
 import android.util.Size
 import coil3.ImageLoader
@@ -15,7 +14,6 @@ import coil3.fetch.SourceFetchResult
 import coil3.key.Keyer
 import coil3.memory.MemoryCache
 import coil3.request.Options
-import coil3.transform.Transformation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -100,23 +98,9 @@ private class ImportedThumbnailFetcher(
 }
 
 /**
- * Cuts a thumbnail down to the shape of the photo. Cameras store 4:3 thumbnails by convention
- * and pad 3:2 photos with black bars, which would show until the preview arrives.
+ * The largest centred area of a [width] x [height] image with the photo's aspect ratio. Cameras store
+ * 4:3 thumbnails by convention and pad 3:2 photos with black bars, which are left out this way.
  */
-class LetterboxCrop(private val photoWidth: Int, private val photoHeight: Int) : Transformation() {
-    /** [size] is as displayed, or null if unknown. */
-    constructor(size: Pair<Int, Int>?) : this(size?.first ?: 0, size?.second ?: 0)
-
-    override val cacheKey = "letterbox:$photoWidth:$photoHeight"
-
-    override suspend fun transform(input: Bitmap, size: coil3.size.Size): Bitmap {
-        val (width, height) = croppedSize(input.width, input.height, photoWidth, photoHeight)
-        if (width == input.width && height == input.height) return input
-        return Bitmap.createBitmap(input, (input.width - width) / 2, (input.height - height) / 2, width, height)
-    }
-}
-
-/** The largest centred area of a [width] x [height] image with the photo's aspect ratio. */
 internal fun croppedSize(width: Int, height: Int, photoWidth: Int, photoHeight: Int): Pair<Int, Int> {
     if (photoWidth <= 0 || photoHeight <= 0) return width to height
     // One lies on its side: this is not letterboxing, and cropping would lose most of the image.

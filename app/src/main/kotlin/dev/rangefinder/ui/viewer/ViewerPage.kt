@@ -47,9 +47,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
-import coil3.request.allowHardware
 import coil3.request.crossfade
-import coil3.request.transformations
 import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.R
 import dev.rangefinder.camera.CameraException
@@ -60,7 +58,6 @@ import dev.rangefinder.media.CameraItem
 import dev.rangefinder.media.FullImage
 import dev.rangefinder.media.ImportedItem
 import dev.rangefinder.media.ImportedThumbnail
-import dev.rangefinder.media.LetterboxCrop
 import dev.rangefinder.media.LibraryPhase
 import dev.rangefinder.media.PhotoShape
 import dev.rangefinder.media.PixelBox
@@ -69,6 +66,7 @@ import dev.rangefinder.media.RequestPriority
 import dev.rangefinder.media.aspectRatio
 import dev.rangefinder.media.displaySize
 import dev.rangefinder.media.turnedLike
+import dev.rangefinder.ui.common.PhotoScale
 import dev.rangefinder.ui.common.openInPhotos
 import dev.rangefinder.ui.common.rememberReduceMotion
 import kotlin.math.roundToInt
@@ -265,11 +263,10 @@ private fun PhotoLayers(photo: Photo, onImage: () -> Unit, onSharpImage: (aspect
         val thumbnail = remember(item, file.key, photo.shape) {
             ImageRequest.Builder(context)
                 .data(CameraImage(item, file.key, Rendition.Thumbnail, RequestPriority.VisibleThumbnail))
-                .allowHardware(false)
-                .transformations(LetterboxCrop(displaySize(file.info, photo.shape)))
                 .build()
         }
-        AsyncImage(thumbnail, null, loader, fill, contentScale = ContentScale.Fit, onSuccess = { onImage() })
+        val scale = remember(file, photo.shape) { PhotoScale(displaySize(file.info, photo.shape)) }
+        AsyncImage(thumbnail, null, loader, fill, contentScale = scale, onSuccess = { onImage() })
     }
     if (item != null && file != null) {
         // RAW copies are the exception: the phone may not be able to open them.
