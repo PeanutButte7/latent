@@ -1,4 +1,5 @@
-// Android specifics learned from Fudge (WiFi.kt).
+// Android specifics learned from Fudge (WiFi.kt) and from Android's own WifiNetworkFactory.java, which
+// carries out these requests (read as of Android 16 and 17).
 package dev.rangefinder.link.real
 
 import android.content.Context
@@ -31,10 +32,12 @@ internal class AndroidWifiJoiner(context: Context, private val log: LinkLog) : W
     private val wifi = context.getSystemService(WifiManager::class.java)
     private val memory = AccessPointMemory(context, log)
 
+    override val isOn get() = wifi.isWifiEnabled
+
     override suspend fun join(accessPoint: AccessPoint): WifiLease {
-        if (!wifi.isWifiEnabled) {
+        if (!isOn) {
             log.log(TAG, "The phone's Wi-Fi is off")
-            throw LinkException(LinkError.WifiJoinFailed)
+            throw LinkException(LinkError.PhoneWifiOff)
         }
         val started = TimeSource.Monotonic.markNow()
         val known = memory.load(accessPoint.ssid)
@@ -44,7 +47,7 @@ internal class AndroidWifiJoiner(context: Context, private val log: LinkLog) : W
         val request = request(accessPoint)
         var attempt = 1
         while (true) {
-            val connection = Connection(request)
+            val connection = Connection(request, missed = known != null)
             try {
                 connection.await(JOIN_TIMEOUT)
                 return connection.joinedAfter(started, "new")
@@ -64,11 +67,12 @@ internal class AndroidWifiJoiner(context: Context, private val log: LinkLog) : W
     override suspend fun rejoin(accessPoint: AccessPoint, mayAsk: Boolean): WifiLease {
         val known = memory.load(accessPoint.ssid)
         val quiet = known?.proven == true
-        if (!wifi.isWifiEnabled || (!quiet && !mayAsk)) throw LinkException(LinkError.WifiJoinFailed)
+        if (!isOn) throw LinkException(LinkError.PhoneWifiOff)
+        if ((!quiet && !mayAsk)) throw LinkException(LinkError.WifiJoinFailed)
         val started = TimeSource.Monotonic.markNow()
-        val connection = Connection(request(accessPoint, known))
+        val connection = Connection(request(accessPoint, known), known)
         try {
-            connection.await(if (quiet) KNOWN_TIMEOUT else JOIN_TIMEOUT)
+            connection.await(if (quiet) REJOIN_TIMEOUT else JOIN_TIMEOUT)
             return connection.joinedAfter(started, "remembered")
         } catch (e: Throwable) {
             connection.release()
@@ -84,10 +88,13 @@ internal class AndroidWifiJoiner(context: Context, private val log: LinkLog) : W
     /**
      * Asks for the very access point we were on last time, which Android joins without its dialog: for
      * a network without a password it only skips that if the request names the access point's address.
-     * Null if that one is not there, after which it is not tried again until learned anew.
+     * It still scans, but only a few channels. (Not at all if somebody's scan saw it within 30 s.)
+     *
+     * Null if that one is not there. It stays remembered: if the camera has another by now, joining
+     * that one replaces it, and if it was merely missed, the next time should be a quick one again.
      */
     private suspend fun joinKnown(accessPoint: AccessPoint, known: KnownAccessPoint): Connection? {
-        val connection = Connection(request(accessPoint, known))
+        val connection = Connection(request(accessPoint, known), known)
         try {
             // Until it has worked once, the dialog may still come up, and the user needs time for that.
             connection.await(if (known.proven) KNOWN_TIMEOUT else JOIN_TIMEOUT)
@@ -95,7 +102,6 @@ internal class AndroidWifiJoiner(context: Context, private val log: LinkLog) : W
         } catch (e: Throwable) {
             connection.release()
             if (e !is LinkException) throw e
-            memory.forget()
             if (e.error == LinkError.WifiJoinDeclined) throw e
             log.log(TAG, "The access point is not the one from last time")
             return null
@@ -114,8 +120,13 @@ internal class AndroidWifiJoiner(context: Context, private val log: LinkLog) : W
             .apply {
                 if (known == null) return@apply
                 setBssid(MacAddress.fromString(known.bssid))
-                // Android otherwise first scans every channel of every band, which takes seconds. A
-                // miss costs ten seconds until its next scan, so this needs a channel seen before.
+                // Android otherwise scans every channel of every band, which takes seconds. If it finds
+                // nothing on these it does so right away, and only then waits ten seconds before it
+                // looks again. So a changed channel costs one full scan, but asking before the access
+                // point is up costs those ten seconds. More than five channels and it refuses.
+                // UNVERIFIED: on the phone. "network: available" in the log should come within about
+                // 3 s; `adb shell cmd wifi set-verbose-logging enabled` and
+                // `adb logcat -s WifiNetworkFactory WifiClientModeImpl DhcpClient` show each scan.
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     setPreferredChannelsFrequenciesMhz((listOf(known.frequency) + USUAL_CHANNELS).distinct().toIntArray())
                 }
@@ -137,12 +148,23 @@ internal class AndroidWifiJoiner(context: Context, private val log: LinkLog) : W
     }
 
     // Without the flag, or the location permission, the access point's address reads as zeros.
-    private inner class Connection(private val request: NetworkRequest) :
+    private inner class Connection(
+        private val request: NetworkRequest,
+        /** The access point that [request] names, if it does. */
+        private val known: KnownAccessPoint? = null,
+        /** The one remembered was not there. */
+        private val missed: Boolean = false,
+    ) :
         ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO), WifiLease {
         /** Null once Android has given up. */
         private val network = CompletableDeferred<Network?>()
         private val released = AtomicBoolean(false)
         private val failure = FailureReason()
+
+        @Volatile
+        private var requested = TimeSource.Monotonic.markNow()
+        private val learned = AtomicBoolean(false)
+        private val addressed = AtomicBoolean(false)
 
         override val lost = MutableStateFlow(false)
         override val sockets = SocketProvider {
@@ -170,6 +192,8 @@ internal class AndroidWifiJoiner(context: Context, private val log: LinkLog) : W
         suspend fun await(timeout: Duration) {
             failure.listen()
             log.log(TAG, "Requesting the network")
+            log.log("timing", "network: requested ${known?.let { "by address, ${it.frequency} MHz first" } ?: "by name"}")
+            requested = TimeSource.Monotonic.markNow()
             try {
                 connectivity.requestNetwork(request, this)
             } catch (e: SecurityException) {
@@ -192,17 +216,32 @@ internal class AndroidWifiJoiner(context: Context, private val log: LinkLog) : W
         }
 
         override fun onAvailable(network: Network) {
+            // Android only says so once it has an address: this is scan, dialog, association and DHCP.
+            log.log("timing", "network: available ${sinceRequest()}")
             log.log(TAG, "Network $network available")
             this.network.complete(network)
         }
 
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
             val info = capabilities.transportInfo as? WifiInfo ?: return
-            memory.learn(info.ssid.removeSurrounding("\""), info.bssid, info.frequency)
+            // Comes again and again with the signal strength; only the first has news.
+            if (learned.get()) return
+            val named = known != null && known.bssid.equals(info.bssid, ignoreCase = true)
+            if (memory.learn(info.ssid.removeSurrounding("\""), info.bssid, info.frequency, named)) {
+                learned.set(true)
+                log.log("timing", "network: access point known ${sinceRequest()}")
+            } else if (missed) {
+                // There is a camera, and no telling whether it still has the address remembered.
+                memory.forget()
+            }
         }
 
-        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) =
+        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
             log.log(TAG, "Addresses: ${properties.linkAddresses}")
+            if (addressed.compareAndSet(false, true)) log.log("timing", "network: addresses known ${sinceRequest()}")
+        }
+
+        private fun sinceRequest() = "${requested.elapsedNow().inWholeMilliseconds} ms after the request"
 
         override fun onUnavailable() {
             network.complete(null)
@@ -268,7 +307,17 @@ internal class AndroidWifiJoiner(context: Context, private val log: LinkLog) : W
         const val TAG = "wifi"
         const val ATTEMPTS = 2
         val JOIN_TIMEOUT = 45.seconds
-        val KNOWN_TIMEOUT = 10.seconds
+
+        /**
+         * For an access point that is up. If the first quick scan misses it, the full one that follows
+         * takes 4 to 6 s, and joining 2 to 3 s more. Giving up in the middle of that would be the worst
+         * choice, as what comes next is a dialog.
+         * UNVERIFIED: judged. Compare "network: available" lines of requests "by address".
+         */
+        val KNOWN_TIMEOUT = 13.seconds
+
+        /** For one that most likely is not. */
+        val REJOIN_TIMEOUT = 10.seconds
 
         /** 1, 6 and 11. Together with the camera's own that is within Android's limit of five. */
         val USUAL_CHANNELS = listOf(2412, 2437, 2462)

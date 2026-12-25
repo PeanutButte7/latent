@@ -139,7 +139,14 @@ internal class FakeConnection(private val body: FakeBody) : BleConnection {
     }
 
     override suspend fun rediscoverServices() = Unit
-    override fun hurry(on: Boolean) = Unit
+
+    var hurried = true
+        private set
+
+    override fun hurry(on: Boolean) {
+        hurried = on
+    }
+
     override suspend fun awaitClosed() = closed.await()
     override fun close() {
         closed.complete(Unit)
@@ -198,6 +205,7 @@ internal class FakeWifi : WifiJoiner {
         }
     }
 
+    override var isOn = true
     val leases = mutableListOf<Lease>()
     var joined: AccessPoint? = null
     var beforeJoin: suspend () -> Unit = {}
