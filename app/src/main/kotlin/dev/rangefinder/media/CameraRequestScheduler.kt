@@ -80,6 +80,9 @@ class CameraRequestScheduler(
     private var running: Request<*>? = null
     private var sequence = 0L
 
+    /** Requests less urgent than this wait for a download that is about to be asked for. */
+    private var held: RequestPriority? = null
+
     /** How many requests have run, for the timing log. */
     @Volatile
     var executed = 0
@@ -130,6 +133,21 @@ class CameraRequestScheduler(
     fun release() = replaceSession(null)
 
     /**
+     * Announces that the next download follows in a moment, so that nothing less urgent than [priority]
+     * slips in before it: a single preview would hold it up for a second. Ends when a download is asked
+     * for, with the session, or with [endHold]. Call it from within the download before, as the next
+     * request is picked the instant that one ends.
+     */
+    fun holdFor(priority: RequestPriority, session: GallerySession) = synchronized(lock) {
+        if (_session.value === session) held = priority
+    }
+
+    fun endHold() {
+        synchronized(lock) { held = null }
+        wake.trySend(Unit)
+    }
+
+    /**
      * For a long request running in [session] to ask now and then: whether it should end early, because
      * something on screen waits for the camera or because the session is over.
      */
@@ -141,6 +159,7 @@ class CameraRequestScheduler(
 
     private fun replaceSession(session: GallerySession?) = synchronized(lock) {
         _session.value = session
+        held = null
         val stale = requests.values.filter {
             it !== running && it.boundTo != null && it.boundTo !== session
         }
@@ -167,6 +186,7 @@ class CameraRequestScheduler(
             val request = shared
                 ?: Request(key, sequence++, boundTo, abortable, block).also { requests[key] = it }
             request.waiters += waiter
+            if (abortable) held = null
             request
         }
         wake.trySend(Unit)
@@ -188,8 +208,9 @@ class CameraRequestScheduler(
 
     private fun takeNext(): Pair<Request<*>, GallerySession>? = synchronized(lock) {
         val session = _session.value ?: return null
+        val limit = held ?: RequestPriority.entries.last()
         val next = requests.values
-            .filter { it.waiters.isNotEmpty() }
+            .filter { it.waiters.isNotEmpty() && it.priority() <= limit }
             .minWithOrNull(compareBy({ it.priority() }, { it.order })) ?: return null
         running = next
         next to session

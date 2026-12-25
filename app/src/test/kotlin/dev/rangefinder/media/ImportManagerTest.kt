@@ -192,6 +192,30 @@ class ImportManagerTest {
     }
 
     @Test
+    fun `previews fetched ahead of time do not slip in between two files`() = runTest {
+        for (automatic in listOf(true, false)) {
+            val media = MediaHarness(this, folder.newFile(), itemCount = 40, originals = large)
+            media.connect()
+            advanceTimeBy(5_000) // Now fetching one preview after another, which takes a second each.
+            val before = media.previews.files.size
+            media.store.savingTime = 500.milliseconds
+            val begun = currentTime
+            media.imports.enqueue(media.jpegs.take(4), automatic)
+            advanceTimeBy(3_000)
+            // One on screen interrupts the first file, which must not let the others in either.
+            media.scheduler.request("cell", RequestPriority.VisibleThumbnail) { delay(100) }
+            assertEquals(4, media.finishImports().count(ImportStatus.Done))
+            // The one under way, and at most one more until the first file is created.
+            val previews = media.previews.files.size - before
+            assertTrue("$previews previews", previews <= 2)
+            val took = currentTime - begun
+            assertTrue("took $took ms", took <= previews * 1_000 + 40_000 + 500 + 540 + 100)
+            advanceTimeBy(10_000)
+            assertTrue("and then the previews go on", media.previews.files.size > before + 5)
+        }
+    }
+
+    @Test
     fun `starts over if the file is not the one that was interrupted`() = runTest {
         val media = MediaHarness(this, folder.newFile(), originals = large)
         val camera = media.connect()

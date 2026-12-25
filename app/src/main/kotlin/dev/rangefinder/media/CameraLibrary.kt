@@ -488,6 +488,10 @@ class CameraLibrary(
         return found
     }
 
+    /** Whether [find] would return at once. */
+    internal fun isConfirmed(key: MediaKey, session: GallerySession): Boolean =
+        _state.value.items.any { it.confirmedIn === session && it.file.value?.key == key }
+
     private fun cacheFor(rendition: Rendition) =
         if (rendition == Rendition.Thumbnail) thumbnails else previews
 
