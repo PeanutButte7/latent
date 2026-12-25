@@ -55,6 +55,35 @@ class FujiGalleryTest : FujiCameraTestBase() {
     }
 
     @Test
+    fun `listing costs two infos, and the newest thumbnail no more`() = test {
+        addPhotos(5)
+        val gallery = connect().openGallery()
+        val newest = gallery.handles().first()
+        assertEquals(2, server.sent(Op.GET_OBJECT_INFO))
+        gallery.thumbnail(newest)
+        gallery.info(newest)
+        assertEquals(2, server.sent(Op.GET_OBJECT_INFO))
+    }
+
+    @Test
+    fun `a preview reads the info once, also of a file never described`() = test {
+        addPhotos(5)
+        val gallery = connect().openGallery()
+        val handles = gallery.handles()
+        val before = server.sent(Op.GET_OBJECT_INFO)
+        gallery.preview(handles[2])
+        assertEquals(before + 1, server.sent(Op.GET_OBJECT_INFO))
+    }
+
+    @Test
+    fun `the info says which way up a photo belongs, if the camera does`() = test {
+        server.addFile("DSCF0001.JPG", 1000, keywords = "Orientation:8")
+        server.addFile("DSCF0002.JPG", 1000, keywords = "")
+        val gallery = connect().openGallery()
+        assertEquals(listOf(null, 8), gallery.handles().map { gallery.info(it).orientation })
+    }
+
+    @Test
     fun `an empty card has no handles`() = test {
         assertTrue(connect().openGallery().handles().isEmpty())
     }

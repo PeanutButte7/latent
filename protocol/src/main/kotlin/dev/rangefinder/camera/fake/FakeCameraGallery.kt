@@ -26,15 +26,16 @@ internal class FakeCameraGallery(private val camera: FakeCamera) : CameraGallery
         val handles = camera.card.handlesNewestFirst()
         // The first time, the dates of both ends are compared to find out which end is the newest.
         if (camera.described.isEmpty() && handles.size > 1) {
-            describe(handles.first())
             describe(handles.last())
+            describe(handles.first())
         }
         handles
     }
 
     override suspend fun info(handle: MediaHandle): MediaInfo = camera.transaction(CameraMode.Gallery) {
         describe(handle)
-        camera.card.file(handle).info
+        val info = camera.card.file(handle).info
+        if (camera.infoTellsOrientation) info.copy(orientation = camera.card.file(handle).orientation) else info
     }
 
     override suspend fun thumbnail(handle: MediaHandle): ByteArray = camera.transaction(CameraMode.Gallery) {

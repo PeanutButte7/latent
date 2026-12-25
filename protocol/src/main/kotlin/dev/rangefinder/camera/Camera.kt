@@ -103,6 +103,11 @@ data class MediaInfo(
      * display in the phone's zone.
      */
     val capturedAtMillis: Long?,
+    /**
+     * EXIF orientation, 1..8, that turns the stored pixels upright, if the camera says so along with
+     * the rest. Null if it does not. A camera may also say 1 about every photo without meaning it.
+     */
+    val orientation: Int? = null,
 )
 
 data class TransferProgress(val bytesTransferred: Long, val totalBytes: Long?)

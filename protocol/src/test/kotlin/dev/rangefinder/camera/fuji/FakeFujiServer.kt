@@ -161,10 +161,16 @@ class FakeFujiServer(
 
     fun value(code: Int) = props.getValue(code).second
 
-    fun addFile(name: String, size: Int, format: Int = 0x3801, preview: ByteArray? = jpeg(5000, 7)): File {
+    fun addFile(
+        name: String,
+        size: Int,
+        format: Int = 0x3801,
+        preview: ByteArray? = jpeg(5000, 7),
+        keywords: String = "Orientation:1",
+    ): File {
         val n = files.size + 1
         val content = if (format == 0x3801) jpeg(size, n) else ByteArray(size) { (it * n).toByte() }
-        return File(0x10000000 + n * 3, name, format, "20260102T1501%02d".format(n % 60), content, preview).also {
+        return File(0x10000000 + n * 3, name, format, "20260102T1501%02d".format(n % 60), content, preview, keywords).also {
             files += it
             synchronized(pendingChanges) { pendingChanges[Prop.OBJECT_COUNT] = files.size.toLong() }
         }

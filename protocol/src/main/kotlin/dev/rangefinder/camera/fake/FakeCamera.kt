@@ -33,6 +33,7 @@ class FakeCamera internal constructor(
     focusFailureRate: Float,
     turnEvery: Duration? = null,
     reportsTurns: Boolean = true,
+    internal val infoTellsOrientation: Boolean = false,
 ) : Camera {
     override val info = CameraInfo(
         name = "X100V",
