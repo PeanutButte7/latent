@@ -56,6 +56,7 @@ import dev.rangefinder.media.aspectRatio
 import dev.rangefinder.media.displaySize
 import dev.rangefinder.media.needsPreview
 import dev.rangefinder.ui.common.PhotoScale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
 /** Beyond this a cell is a sliver or fills several screens. A longer panorama is shown whole inside it. */
@@ -78,16 +79,20 @@ internal fun CameraCell(
     imageLoader: ImageLoader,
     square: Boolean,
     timer: GridTimer,
+    sheen: Sheen,
 ) {
     val file by item.file.collectAsState()
     val color by item.color.collectAsState()
     // 0 while the cell is only being prepared, off screen: then the camera has more urgent things to do.
     var cellEdge by remember(item) { mutableIntStateOf(0) }
+    // It has a picture, or something of it could not be read, and there may never be one.
+    var isSettled by remember(item) { mutableStateOf(false) }
+    val isWaiting = rememberIsWaiting(item, isSettled)
     LaunchedEffect(item) {
         // With its shape known the picture loads right away, and there is nothing to find out first.
         if (item.shape.value != null) return@LaunchedEffect
         snapshotFlow { cellEdge > 0 }.collectLatest { isOnScreen ->
-            ignoringUnreadable {
+            ignoringUnreadable({ isSettled = true }) {
                 library.prepareThumbnail(item, if (isOnScreen) RequestPriority.VisibleThumbnail else RequestPriority.Ahead)
             }
         }
@@ -104,19 +109,39 @@ internal fun CameraCell(
         isImported,
         Modifier.onPlaced { cellEdge = maxOf(it.size.width, it.size.height) },
         color?.let { Color(OPAQUE or it) } ?: MaterialTheme.colorScheme.surfaceContainerHighest,
+        sheen.takeIf { isWaiting },
     ) {
-        if (current != null) CameraPhoto(item, current, library, imageLoader, square, cellEdge, timer)
+        if (current != null) {
+            CameraPhoto(item, current, library, imageLoader, square, cellEdge, timer, isWaiting) { isSettled = true }
+        }
     }
 }
+
+/**
+ * Whether a cell shows the sheen: not for pictures that are there in no time, as in a scroll past photos
+ * that are on the phone, and until the picture has faded in over it.
+ */
+@Composable
+private fun rememberIsWaiting(item: Any, isSettled: Boolean): Boolean {
+    var isWaiting by remember(item) { mutableStateOf(false) }
+    LaunchedEffect(item, isSettled) {
+        delay(if (isSettled) FADE_MS.toLong() else SHEEN_AFTER_MS)
+        isWaiting = !isSettled
+    }
+    return isWaiting
+}
+
+private const val FADE_MS = 150
+private const val SHEEN_AFTER_MS = 200L
 
 private const val OPAQUE = 0xFF shl 24
 
 /** A file the camera cannot read keeps its placeholder. */
-private suspend fun ignoringUnreadable(block: suspend () -> Unit) {
+private suspend fun ignoringUnreadable(onUnreadable: () -> Unit, block: suspend () -> Unit) {
     try {
         block()
     } catch (_: CameraException) {
-        // Nothing more to show.
+        onUnreadable()
     }
 }
 
@@ -133,6 +158,10 @@ private fun CameraPhoto(
     square: Boolean,
     cellEdge: Int,
     timer: GridTimer,
+    /** Long enough for the picture to fade in rather than appear at once. */
+    hasWaited: Boolean,
+    /** There is a picture now, or one could not be had. */
+    onSettled: () -> Unit,
 ) {
     val context = LocalContext.current
     val shape by item.shape.collectAsState()
@@ -142,7 +171,11 @@ private fun CameraPhoto(
     val isMovie = file.info.kind == MediaKind.Movie
     val wantsPreview = !isMovie && needsPreview(cellEdge, thumbnailEdge, shape, small = square)
     if (wantsPreview && shape == null) {
-        LaunchedEffect(item) { ignoringUnreadable { library.learnOrientation(item, RequestPriority.VisiblePreview) } }
+        LaunchedEffect(item) {
+            ignoringUnreadable(onSettled) { library.learnOrientation(item, RequestPriority.VisiblePreview) }
+            // An image that does not even say its size: there is nothing more to try.
+            if (item.shape.value == null) onSettled()
+        }
     }
     Box(Modifier.fillMaxSize()) {
         val sharpens = wantsPreview && shape != null
@@ -154,24 +187,34 @@ private fun CameraPhoto(
                     // cheaper to draw. On the emulator that made decoding 40% dearer and flings no smoother.
                     // Leave this out and compare `dumpsys gfxinfo` for a fling at 3 columns.
                     .allowHardware(false)
+                    // Decided once: a scroll past photos that are on the phone has no use for fades.
+                    .crossfade(if (hasWaited) FADE_MS else 0)
                     .build()
             }
             val scale = remember(file, shape, square) { PhotoScale(displaySize(file.info, shape), square) }
             AsyncImage(
                 thumbnail, null, imageLoader, Modifier.fillMaxSize(), contentScale = scale,
-                onSuccess = { hasThumbnail = true },
+                onSuccess = {
+                    hasThumbnail = true
+                    onSettled()
+                },
+                onError = { if (!sharpens) onSettled() },
             )
         }
         if (sharpens) {
             val preview = remember(item, file.key) {
                 ImageRequest.Builder(context)
                     .data(CameraImage(item, file.key, Rendition.Preview, RequestPriority.VisiblePreview))
-                    .crossfade(150)
+                    .crossfade(FADE_MS)
                     .build()
             }
             AsyncImage(
                 preview, null, imageLoader, Modifier.fillMaxSize(), contentScale = PhotoScale(null, square),
-                onSuccess = { hasPreview = true },
+                onSuccess = {
+                    hasPreview = true
+                    onSettled()
+                },
+                onError = { onSettled() },
             )
         }
         if (hasThumbnail || hasPreview) {
@@ -183,16 +226,23 @@ private fun CameraPhoto(
 }
 
 @Composable
-internal fun ImportedCell(item: ImportedItem, imageLoader: ImageLoader, square: Boolean) {
+internal fun ImportedCell(item: ImportedItem, imageLoader: ImageLoader, square: Boolean, sheen: Sheen) {
     val context = LocalContext.current
-    CellFrame(item.fileName, item.kind, isImported = false) {
+    var isSettled by remember(item) { mutableStateOf(false) }
+    val isWaiting = rememberIsWaiting(item, isSettled)
+    CellFrame(item.fileName, item.kind, isImported = false, sheen = sheen.takeIf { isWaiting }) {
         val thumbnail = remember(item) {
             ImageRequest.Builder(context)
                 .data(ImportedThumbnail(item))
+                .crossfade(FADE_MS)
                 .build()
         }
         val scale = PhotoScale(item.widthPx?.let { width -> item.heightPx?.let { width to it } }, square)
-        AsyncImage(thumbnail, null, imageLoader, Modifier.fillMaxSize(), contentScale = scale)
+        AsyncImage(
+            thumbnail, null, imageLoader, Modifier.fillMaxSize(), contentScale = scale,
+            onSuccess = { isSettled = true },
+            onError = { isSettled = true },
+        )
     }
 }
 
@@ -203,6 +253,8 @@ private fun CellFrame(
     isImported: Boolean,
     modifier: Modifier = Modifier,
     placeholder: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    /** Passes over the placeholder while the cell waits; null if it does not. */
+    sheen: Sheen? = null,
     photo: @Composable BoxScope.() -> Unit,
 ) {
     val description = listOfNotNull(
@@ -215,6 +267,7 @@ private fun CellFrame(
         modifier
             .fillMaxSize()
             .background(placeholder)
+            .then(if (sheen != null) Modifier.sheen(sheen, placeholder) else Modifier)
             .semantics { contentDescription = description },
     ) {
         photo()

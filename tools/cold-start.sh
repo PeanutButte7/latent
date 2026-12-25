@@ -6,7 +6,8 @@
 # none: nothing compiled ahead of time. profile: compiled by the profiles inside the APK, which is what
 # a phone has after installing and a night on the charger. as-installed: use this for debug builds.
 # Needs a build with dev switches (debug or benchmarkRelease) and ANDROID_SERIAL if several devices are
-# connected. Both times count from the launch. Deletes the app's data. Compare its numbers with each other only, never with a phone's.
+# connected. Both times count from the launch; the second includes a tap on "On camera", since Home opens
+# without the photos. Deletes the app's data. Compare its numbers with each other only, never with a phone's.
 set -euo pipefail
 
 apk=$1 mode=$2 runs=${3:-12}
@@ -17,6 +18,9 @@ visit=75
 # As many photos as the real card, which takes the demo camera four minutes to list.
 if [[ ${CARD:-} == full ]]; then switches+=" demo-full" visit=300; fi
 
+read -r width height < <("$adb" shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+' | tr x ' ')
+# The middle one of the three destinations, in the navigation bar above the system's own.
+browse() { "$adb" shell input tap $((width / 2)) $((height * 94 / 100)); }
 launch() { "$adb" logcat -c; "$adb" shell am start -W -n $app/.MainActivity; }
 
 [[ $("$adb" get-serialno) == emulator-* ]] || { echo "Only for emulators: this deletes the app's data" >&2; exit 1; }
@@ -47,6 +51,7 @@ for run in $(seq $((runs + 2))); do
     "$adb" shell am force-stop $app
     sleep 1.5
     first=$(launch | sed -n 's/^TotalTime: \([0-9]*\).*/\1/p')
+    browse
     grid=
     for _ in $(seq 60); do
         grid=$("$adb" logcat -d -v epoch -s ActivityTaskManager:I RF:D | awk '

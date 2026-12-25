@@ -43,12 +43,13 @@ start; sleep 6; shot 1-away
 switch demo-away 0
 start; sleep 10; shot 2-connecting
 # "Cancel" under the message. Does not work yet: the app connects again, so this shows connecting.
-"$adb" shell input tap "$(x 50)" "$(y 56)"; sleep 3; shot 3-nearby
+"$adb" shell input tap "$(x 50)" "$(y 71)"; sleep 3; shot 3-nearby
 start; sleep 45; shot 4-connected
-swipe 80 27 25 27 250; sleep 3; shot 5-spun
-"$adb" shell "input tap $(x 50) $(y 27); input tap $(x 50) $(y 27)"; sleep 2; shot 6-double-tapped
-swipe 50 80 50 40 300; sleep 1; shot 7-photos
-swipe 50 60 50 95 300; swipe 50 60 50 95 300; sleep 2; shot 8-back
+swipe 80 33 25 33 250; sleep 3; shot 5-spun
+"$adb" shell "input tap $(x 50) $(y 33); input tap $(x 50) $(y 33)"; sleep 2; shot 6-double-tapped
+# "On camera", the middle one in the navigation bar.
+"$adb" shell input tap "$(x 50)" "$(y 94)"; sleep 2; shot 7-photos
+"$adb" shell input keyevent BACK; sleep 2; shot 8-back
 "$adb" shell cmd uimode night yes >/dev/null; sleep 5; shot 9-dark
 "$adb" shell settings put system font_scale 2.0; sleep 5; shot 10-dark-large-text
 

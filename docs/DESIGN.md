@@ -15,7 +15,7 @@ component already does by default, the Material default wins.
    photo viewer's zoom and swipe-to-dismiss, the last shot's way to its button,
    pinch-to-change-columns in the grid, the grid's masonry layout (the stock one moves photos
    to other columns when a size changes), and the 3D model of the camera on Home with the way it makes
-   room for the photos.
+   room for the photos, and the sheen over photos that are still loading.
 3. **The remote screen should feel like the phone's own camera app.** Someone who has used the
    Pixel camera should need no instruction. Same layout logic, same gestures, same vocabulary.
 4. **Status is always honest and visible.** The user always knows whether the camera is connected,
@@ -25,10 +25,17 @@ component already does by default, the Material default wins.
 
 ## Structure
 
-- **Home** is the camera and its photos. The top half shows a 3D model of the camera, with the
-  connection status row under it. The bottom half is the photo library, with two sources switched by
-  tabs: `On camera` and `Imported`. The top app bar has the camera's name, its battery when known, grid
-  density and Settings. A large floating action button opens Remote.
+- **Home** has a navigation bar with three destinations, one of which is always selected:
+  - `Home` is the camera alone. A 3D model of it floats over the connection status row, on one surface
+    without a line or a band between them. This is where the app opens.
+  - `On camera` and `Imported` are the photos. The model leaves, and the grid has everything between the
+    status row, now right under the top app bar, and the navigation bar. Back returns to `Home`.
+
+  The top app bar has the camera's name, its battery when known, grid density while there are photos to
+  see, and Settings. A medium floating action button above the navigation bar opens Remote.
+- The navigation bar is Material's short one (`ShortNavigationBar`), in its own colours. Every item has an
+  icon and a label, and the icon is filled while selected. From a width of 600 dp on, the labels stand
+  beside the icons. It stays during a selection; going to another destination ends the selection.
 - **Remote** is full screen, always in the dark theme, edge to edge, screen kept on.
 - **Viewer** is full screen over the library.
 - **Pairing** is a short guided flow shown when no camera is paired.
@@ -53,6 +60,11 @@ Navigation uses predictive back everywhere.
   without saying so, so a thumbnail stays a plain placeholder until it is known which way up it
   belongs. That placeholder is the photo's average colour as soon as its thumbnail was ever seen: one
   colour looks the same either way up. Nothing more detailed than that.
+- A soft sheen passes over every cell on screen that still waits for its picture: one slanted band of light
+  for the whole grid, 1.4 s across the screen and then a pause of 0.6 s. Its job is to say that pictures
+  are on their way, so there is none while the camera is not connected, over a file that cannot be read, or
+  for a picture that is there within 0.2 s. The picture fades in over it. It is drawn by the waiting cells
+  alone, and with none on screen nothing runs. With "remove animations" on there is only the placeholder.
 - Each cell shows the small thumbnail first. Only if that is too small for the cell does the sharp
   preview replace it (crossfade, no layout change). For a square it never is: there the preview is
   fetched only to find out which way up the photo belongs, or if there is no thumbnail. Both are
@@ -68,7 +80,7 @@ Navigation uses predictive back everywhere.
 - Imports pause while Remote is open, and both the status row and the notification say so. They carry on
   by themselves the moment it is closed.
 - The status row says how the link is, and offers one action. If there are no photos to show, a message
-  below it, still above the tabs, says what the user can do and has that action instead. It never repeats
+  below it, on `Home` and on `On camera`, says what the user can do and has that action instead. It never repeats
   the row.
 - The camera is called by its model, "X100V", not by its Bluetooth name. Only the list of cameras to
   pair shows what they advertise.
@@ -85,18 +97,19 @@ Navigation uses predictive back everywhere.
   shutter button.
 - A sideways drag turns it 1:1, all the way round. Let go it runs on, and a finger catches it. It stays
   where it was left until a double tap or a change of the link takes it back, the short way round. A pinch
-  brings it closer. An upright drag scrolls the page.
+  brings it closer. An upright drag does nothing on `Home`.
 - Its parts are buttons: lens and shutter button open Remote, the rear screen opens the newest photo, and
   the body does what the status row offers. **Nothing on it ever takes a photo.** Each part gives way under
   the finger at once. All of them are actions for TalkBack as well.
 - Turning by itself is slower than other motion, as it is a large thing, and has no bounce. With "remove
   animations" on it is simply in its new pose. The finger still turns it.
-- Scrolling the photos up first closes the model's space, 1:1, until only the status row and the tabs are
-  left. Let go in between it goes to the closer end, or the one it was thrown to. It comes back once the
-  photos are at their top.
-- The photos come first: the 3D engine starts after they are on screen, and the model then fades in. It is
+- Only the navigation bar and back move it out of the way and bring it back, in one movement without bounce:
+  it leaves upwards, getting smaller, and the status row and the photos follow. Scrolling the photos never
+  brings it back.
+- The first frame of `Home` comes first: the 3D engine starts after it, and the model then fades in. If the
+  app returns straight to the photos, they come before the model. It is
   drawn only when something about it changes, never while out of sight, and by a thread of its own.
-- There is no model where it would leave no room for photos, such as on a phone held sideways, and none
+- There is no model where there is no room for it, such as on a phone held sideways, and none
   while pairing. If the phone cannot draw it, its space stays empty and everything else works.
 - The model, its light and the scripts that make them are in `tools/camera-model`. It carries no logo.
 

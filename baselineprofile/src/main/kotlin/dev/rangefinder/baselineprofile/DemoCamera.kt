@@ -60,7 +60,13 @@ internal fun MacrobenchmarkScope.visitLibrary() {
     settle()
 }
 
+/** Home opens with the camera alone. Does nothing if its photos are on screen already. */
+internal fun MacrobenchmarkScope.browseCamera() {
+    await(By.text("On camera")).click()
+}
+
 internal fun MacrobenchmarkScope.awaitPhotos() {
+    browseCamera()
     await(photo)
     settle()
 }
@@ -93,6 +99,8 @@ internal fun MacrobenchmarkScope.scrollGrid() {
 }
 
 internal fun MacrobenchmarkScope.cycleColumns() {
+    // The button is only there with the photos.
+    browseCamera()
     // Three times, to end up where it began.
     repeat(3) {
         await(By.descStartsWith("Grid size:")).click()
@@ -102,10 +110,11 @@ internal fun MacrobenchmarkScope.cycleColumns() {
 }
 
 internal fun MacrobenchmarkScope.openAndCloseViewer() {
+    browseCamera()
     // A tap on a grid that still moves only stops it.
     Thread.sleep(1_500)
-    // Below the middle: the camera and the tabs have the top half.
-    val middle = device.displayHeight * 7 / 10
+    // Clear of the status at the top, and of the buttons and the navigation bar at the bottom.
+    val middle = device.displayHeight / 2
     device.click(device.displayWidth / 2, middle)
     await(By.text("Info"))
     repeat(2) {
