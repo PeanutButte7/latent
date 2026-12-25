@@ -5,6 +5,8 @@ import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Process
+import android.os.SystemClock
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.rangefinder.camera.CameraConnector
 import dev.rangefinder.camera.fake.FakeCameraConnector
@@ -60,6 +62,15 @@ class AppGraph(
     val diagnostics = DiagnosticsLog()
 
     private val timing: (String) -> Unit = { diagnostics.log("timing", it) }
+
+    /** Of a start, what [logStart] has reported. */
+    private val startLogged = HashSet<String>()
+
+    /** Says once per process how long after its start [what] was there. Call from the main thread. */
+    fun logStart(what: String) {
+        if (!startLogged.add(what)) return
+        timing("start: $what ${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms after the process began")
+    }
 
     private val realConnector: CameraConnector =
         realConnector ?: FujiCameraConnector(log = { diagnostics.log("ptp", it) }, timing = timing)

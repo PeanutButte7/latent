@@ -497,8 +497,13 @@ class CameraLibrary(
         link.paired.map { it?.address }.distinctUntilChanged().collectLatest { address ->
             _state.update { it.copy(items = emptyList(), indexed = false, restored = address == null) }
             if (address == null) return@collectLatest
-            shapes.load()
-            val known = snapshots.load(address).map { info ->
+            val started = TimeSource.Monotonic.markNow()
+            // Side by side: the grid waits for both.
+            val infos = coroutineScope {
+                launch { shapes.load() }
+                snapshots.load(address)
+            }
+            val known = infos.map { info ->
                 val file = CameraFile(info)
                 CameraItem(info.handle, file).also { item ->
                     shapes.find(file)?.let(item::learn)
@@ -515,6 +520,7 @@ class CameraLibrary(
                 val current = it.phase == LibraryPhase.Live || it.items.isNotEmpty()
                 it.copy(items = if (current) it.items else known, restored = true)
             }
+            timing("library: ${known.size} photos from last time after ${started.elapsedNow().inWholeMilliseconds} ms")
         }
     }
 

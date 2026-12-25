@@ -113,6 +113,7 @@ fun HomeScreen(
     if (tab == ViewerSource.Camera && columns != null) LoadAhead(media.camera, cameraGrid, columns)
     // For benchmarks, and for Android to learn what a start needs.
     ReportDrawnWhen { gridTimer.hasPictures }
+    if (gridTimer.hasPictures) LaunchedEffect(graph) { graph.logStart("a picture in every cell") }
     val selection = remember(tab) { GridSelection() }
     val onStatusAction = rememberStatusActions(model)
     val startImport = rememberImportStarter()

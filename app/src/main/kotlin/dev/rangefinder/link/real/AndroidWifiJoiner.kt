@@ -28,9 +28,10 @@ import kotlin.time.TimeSource
 
 /** Joins the camera's access point next to the phone's normal networks, which stay the default. */
 internal class AndroidWifiJoiner(context: Context, private val log: LinkLog) : WifiJoiner {
-    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
-    private val wifi = context.getSystemService(WifiManager::class.java)
-    private val memory = AccessPointMemory(context, log)
+    // Made while the app starts, but not needed before the first connect.
+    private val connectivity by lazy { context.getSystemService(ConnectivityManager::class.java) }
+    private val wifi by lazy { context.getSystemService(WifiManager::class.java) }
+    private val memory by lazy { AccessPointMemory(context, log) }
 
     override val isOn get() = wifi.isWifiEnabled
 

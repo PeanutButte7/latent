@@ -23,7 +23,7 @@ internal class AndroidLocationSource(
     private val access: AndroidAccess,
     private val log: LinkLog,
 ) : LocationSource {
-    private val manager = context.getSystemService(LocationManager::class.java)
+    private val manager by lazy { context.getSystemService(LocationManager::class.java) }
 
     private val _permitted = MutableStateFlow(access.location)
     override val permitted: StateFlow<Boolean> = _permitted.asStateFlow()
