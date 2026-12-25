@@ -61,6 +61,7 @@ import dev.rangefinder.R
 import dev.rangefinder.link.LinkState
 import dev.rangefinder.media.CameraLibrary
 import dev.rangefinder.media.LibraryPhase
+import dev.rangefinder.media.needsPreview
 import dev.rangefinder.ui.common.displayName
 import dev.rangefinder.ui.common.rememberImportStarter
 import dev.rangefinder.ui.common.sharePhotos
@@ -68,6 +69,7 @@ import dev.rangefinder.ui.nav.ViewerSource
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
@@ -107,6 +109,7 @@ fun HomeScreen(
     val cameraGrid = rememberMasonryState()
     val importedGrid = rememberMasonryState()
     val gridTimer = rememberGridTimer(media.camera, cameraGrid, columns)
+    if (tab == ViewerSource.Camera && columns != null) LoadAhead(media.camera, cameraGrid, columns)
     val selection = remember(tab) { GridSelection() }
     val onStatusAction = rememberStatusActions(model)
     val startImport = rememberImportStarter()
@@ -271,7 +274,9 @@ fun HomeScreen(
 @Composable
 private fun rememberGridTimer(library: CameraLibrary, grid: MasonryState, columns: GridColumnsState?): GridTimer {
     val timer = remember(library) { GridTimer({ library.requestCount }, library.timing) }
-    LaunchedEffect(timer, grid) { snapshotFlow { grid.visibleIds() }.collect(timer::onVisible) }
+    LaunchedEffect(timer, grid) {
+        snapshotFlow { if (grid.isScrollInProgress) null else grid.visibleIds() }.filterNotNull().collect(timer::onVisible)
+    }
     LaunchedEffect(timer, columns) {
         if (columns == null) return@LaunchedEffect
         val phase = library.state.map { it.phase == LibraryPhase.Live }.distinctUntilChanged()
@@ -283,6 +288,24 @@ private fun rememberGridTimer(library: CameraLibrary, grid: MasonryState, column
     }
     return timer
 }
+
+/** Once the grid rests, gets the photos ready that come next in the direction of the last scroll. */
+@Composable
+private fun LoadAhead(library: CameraLibrary, grid: MasonryState, columns: GridColumnsState) {
+    LaunchedEffect(library, grid, columns) {
+        snapshotFlow { if (grid.isScrollInProgress) emptyList() else grid.ahead(VIEWPORTS_AHEAD) }.collectLatest { next ->
+            if (next.isEmpty()) return@collectLatest
+            val items = library.state.value.items.associateBy { it.id }
+            val edges = next.toMap()
+            val square = isSquareLayout(columns.columns)
+            library.loadAhead(next.mapNotNull { items[it.first] }) { item ->
+                needsPreview(edges.getValue(item.id), item.thumbnailEdge.value, item.shape.value, small = square)
+            }
+        }
+    }
+}
+
+private const val VIEWPORTS_AHEAD = 2
 
 /** Size of the large floating action button, its margin to the edge, and as much space again. */
 private val CAMERA_BUTTON_ROOM = 128.dp

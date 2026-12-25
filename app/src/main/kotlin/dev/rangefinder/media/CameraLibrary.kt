@@ -3,8 +3,10 @@ package dev.rangefinder.media
 import dev.rangefinder.camera.Camera
 import dev.rangefinder.camera.CameraException
 import dev.rangefinder.camera.CameraMode
+import dev.rangefinder.camera.JpegHeader
 import dev.rangefinder.camera.MediaHandle
 import dev.rangefinder.camera.MediaKind
+import dev.rangefinder.camera.isTurned
 import dev.rangefinder.camera.readJpegHeader
 import dev.rangefinder.link.CameraLink
 import dev.rangefinder.link.LinkState
@@ -28,7 +30,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
@@ -57,14 +58,20 @@ class CameraItem internal constructor(val handle: MediaHandle, known: CameraFile
     /** Long edge of the thumbnail in pixels. Null until it was loaded, 0 if there is none. */
     val thumbnailEdge: StateFlow<Int?> = _thumbnailEdge.asStateFlow()
 
+    private val _color = MutableStateFlow<Int?>(null)
+
+    /** Average colour as 0xRRGGBB, to show until there is a picture. Null until a thumbnail was seen. */
+    val color: StateFlow<Int?> = _color.asStateFlow()
+
     /** The session in which the camera itself confirmed [file]. */
     @Volatile
     internal var confirmedIn: GallerySession? = null
         private set
 
-    internal fun confirm(file: CameraFile, shape: PhotoShape?, session: GallerySession) {
+    internal fun confirm(file: CameraFile, shape: PhotoShape?, color: Int?, session: GallerySession) {
         // First, so that the image of a new file is never turned like that of the old one.
         _shape.value = shape
+        _color.value = color
         _file.value = file
         confirmedIn = session
     }
@@ -76,6 +83,10 @@ class CameraItem internal constructor(val handle: MediaHandle, known: CameraFile
 
     internal fun learn(shape: PhotoShape) {
         _shape.value = shape
+    }
+
+    internal fun learnColor(rgb: Int) {
+        _color.value = rgb
     }
 
     internal fun learnThumbnailEdge(pixels: Int) {
@@ -119,6 +130,8 @@ class CameraLibrary(
     private val scope: CoroutineScope,
     private val log: (String) -> Unit = {},
     internal val timing: (String) -> Unit = {},
+    /** Of a JPEG, as 0xRRGGBB. */
+    private val averageColor: suspend (jpeg: ByteArray) -> Int? = { null },
 ) {
     private val _state = MutableStateFlow(CameraLibraryState())
     val state: StateFlow<CameraLibraryState> = _state.asStateFlow()
@@ -141,12 +154,19 @@ class CameraLibrary(
     /** Changes whenever the aspect ratio of any item may have. */
     val layoutChanges: StateFlow<Int> = _layoutChanges.asStateFlow()
 
-    /** Of each rendition, how many more to describe in the log. */
-    private val toDescribe = Rendition.entries.associateWith { AtomicInteger(DESCRIBED_IMAGES) }
+    /** Of each rendition, the first few images, which the log describes. */
+    private val described = Rendition.entries.associateWith { ConcurrentHashMap.newKeySet<MediaKey>() }
 
     /** Seen a thumbnail that says it is turned. Then one that says it is not can be believed. */
     @Volatile
     private var thumbnailsMarkTurned = false
+
+    @Volatile
+    private var infoOrientation = InfoOrientation.Unproven
+
+    /** Photos whose preview was fetched, or could not be, to prove [infoOrientation]. */
+    private val witnesses: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+
     /** When the gallery was asked for, until its first thumbnail has come. */
     @Volatile
     private var opened: TimeMark? = null
@@ -196,7 +216,8 @@ class CameraLibrary(
     private suspend fun readInfo(item: CameraItem, session: GallerySession): CameraFile {
         val file = CameraFile(session.gallery.info(item.handle))
         val changed = item.file.value != file
-        item.confirm(file, shapes.find(file), session)
+        item.confirm(file, shapes.find(file), shapes.findColor(file), session)
+        if (item.shape.value == null) learnFromInfo(item, file)
         if (changed) _layoutChanges.update { it + 1 }
         confirmations.update { it + 1 }
         return file
@@ -220,27 +241,106 @@ class CameraLibrary(
      * The first step for a cell on screen. Afterwards the item's file and [CameraItem.thumbnailEdge]
      * are known, and its [CameraItem.shape] if the thumbnail tells.
      */
-    suspend fun prepareThumbnail(item: CameraItem) {
+    suspend fun prepareThumbnail(item: CameraItem, priority: RequestPriority) {
         if (item.file.value != null && item.thumbnailEdge.value != null) return
-        load(item, Rendition.Thumbnail, RequestPriority.VisibleThumbnail)
+        load(item, Rendition.Thumbnail, priority)
+    }
+
+    /**
+     * Finds out which way up the photo belongs, at the cost of a preview if nothing cheaper told by the
+     * time the camera gets to it. Does nothing if that is known.
+     */
+    suspend fun learnOrientation(item: CameraItem, priority: RequestPriority) {
+        // One preview of a photo said to be turned may settle it for all the others.
+        findWitness()?.let { witness ->
+            try {
+                fetchOrientation(witness, priority)
+            } catch (_: CameraException) {
+                // Then not this one.
+            }
+            witnesses += witness.id
+        }
+        fetchOrientation(item, priority)
+    }
+
+    private fun findWitness(): CameraItem? =
+        if (infoOrientation != InfoOrientation.Unproven) null
+        else _state.value.items.find { item ->
+            item.shape.value == null && item.id !in witnesses &&
+                isTurned(item.file.value?.info?.orientation ?: 1) && item.confirmedIn === scheduler.session.value
+        }
+
+    private suspend fun fetchOrientation(item: CameraItem, priority: RequestPriority) {
+        if (item.shape.value != null) return
+        val file = item.file.value
+        if (file != null && previews.contains(file.key)) {
+            load(item, Rendition.Preview, priority)
+            return
+        }
+        scheduler.request("Orientation:${item.id}", priority) { session ->
+            if (item.shape.value != null) return@request
+            val confirmed = item.file.value?.takeIf { item.confirmedIn === session } ?: readInfo(item, session)
+            if (item.shape.value != null || confirmed.info.kind == MediaKind.Movie) return@request
+            if (confirmed.key in withoutPreview) throw CameraException.Unsupported("${confirmed.info.fileName} has no preview")
+            val jpeg = previews.get(confirmed.key)
+                ?: fetchPreview(session, item, confirmed).also { previews.put(confirmed.key, it) }
+            learnShape(item, confirmed, Rendition.Preview, jpeg)
+        }
+    }
+
+    /**
+     * Fetches what is missing of [items], which scrolling on would show next, while nothing on screen
+     * needs the camera: all thumbnails, then previews of those that [wantsPreview] once its thumbnail
+     * was seen.
+     */
+    suspend fun loadAhead(items: List<CameraItem>, wantsPreview: (CameraItem) -> Boolean) {
+        for (item in items) {
+            if (item.thumbnailEdge.value != null) continue
+            val key = item.file.value?.key
+            if (key == null || !thumbnails.contains(key)) scheduler.awaitQuiet()
+            skippingUnreadable { load(item, Rendition.Thumbnail, RequestPriority.Ahead) }
+        }
+        for (item in items) {
+            val file = item.file.value ?: continue
+            if (file.info.kind == MediaKind.Movie || file.key in withoutPreview || !wantsPreview(item)) continue
+            if (!previews.contains(file.key)) scheduler.awaitQuiet(QUIET_FOR_PREVIEWS)
+            skippingUnreadable {
+                learnOrientation(item, RequestPriority.Ahead)
+                if (wantsPreview(item) && !previews.contains(file.key)) load(item, Rendition.Preview, RequestPriority.Ahead)
+            }
+        }
     }
 
     /** Originals tell which way up a photo belongs, too. [start] is the beginning of the file. */
     suspend fun learnFromOriginal(item: CameraItem, file: CameraFile, start: ByteArray) {
-        readJpegHeader(start)?.takeIf { it.orientation != null }?.let { learn(item, file, shapeOf(it, file.info)) }
+        val header = readJpegHeader(start)?.takeIf { it.orientation != null } ?: return
+        compareInfo(file, header)
+        learn(item, file, shapeOf(header, file.info))
     }
 
     private suspend fun learnShape(item: CameraItem, file: CameraFile, rendition: Rendition, jpeg: ByteArray) {
         val header = readJpegHeader(jpeg)
-        if (rendition == Rendition.Thumbnail) item.learnThumbnailEdge(maxOf(header?.width ?: 0, header?.height ?: 0))
+        if (rendition == Rendition.Thumbnail) {
+            item.learnThumbnailEdge(maxOf(header?.width ?: 0, header?.height ?: 0))
+            if (item.color.value == null) {
+                averageColor(jpeg)?.let {
+                    item.learnColor(it)
+                    shapes.learnColor(file, it)
+                }
+            }
+        }
         if (header == null || file.info.kind == MediaKind.Movie) return
         if (rendition == Rendition.Thumbnail && (header.orientation ?: 1) != 1) thumbnailsMarkTurned = true
-        if (toDescribe.getValue(rendition).getAndUpdate { (it - 1).coerceAtLeast(0) } > 0) {
+        val described = described.getValue(rendition)
+        if (described.size < DESCRIBED_IMAGES && described.add(file.key)) {
             log(
                 "$rendition of ${file.info.fileName}: ${header.width}x${header.height}, ${jpeg.size} bytes, " +
-                    "EXIF orientation ${header.orientation ?: "missing"}; the camera reports ${file.info.widthPx}x${file.info.heightPx}",
+                    "EXIF orientation ${header.orientation ?: "missing"}; the camera reports ${file.info.widthPx}x${file.info.heightPx}, " +
+                    "orientation ${file.info.orientation ?: "missing"}",
             )
         }
+        // A thumbnail that says it is upright may just not know better.
+        if (rendition == Rendition.Preview || isTurned(header.orientation ?: 1)) compareInfo(file, header)
         val known = item.shape.value
         val shape = when (rendition) {
             Rendition.Thumbnail -> {
@@ -268,6 +368,23 @@ class CameraLibrary(
         _layoutChanges.update { it + 1 }
     }
 
+    private suspend fun learnFromInfo(item: CameraItem, file: CameraFile) {
+        if (infoOrientation == InfoOrientation.Proven) shapeFromInfo(file.info)?.let { learn(item, file, it) }
+    }
+
+    private suspend fun compareInfo(file: CameraFile, header: JpegHeader) {
+        val before = infoOrientation
+        val now = before.compared(file.info, header)
+        if (now == before) return
+        infoOrientation = now
+        log(
+            "Orientation in the file info is ${now.name.lowercase()}: ${file.info.fileName} is said to have " +
+                "${file.info.orientation}, its image has ${header.orientation ?: "none"}",
+        )
+        if (now != InfoOrientation.Proven) return
+        for (item in _state.value.items) if (item.shape.value == null) item.file.value?.let { learnFromInfo(item, it) }
+    }
+
     /** The bytes as the camera sent them. */
     private suspend fun loadStored(item: CameraItem, rendition: Rendition, priority: RequestPriority): ByteArray {
         val cache = cacheFor(rendition)
@@ -282,7 +399,11 @@ class CameraLibrary(
             val session = item.confirmedIn ?: continue
             try {
                 return scheduler.request("$rendition:${item.id}", priority, boundTo = session) {
-                    fetchPreview(it, item, file).also { jpeg -> cache.put(file.key, jpeg) }
+                    cache.get(file.key) ?: fetchPreview(it, item, file).also { jpeg ->
+                        cache.put(file.key, jpeg)
+                        // Now, so that the next request knows whether it is still needed.
+                        learnShape(item, file, rendition, jpeg)
+                    }
                 }
             } catch (_: GalleryLostException) {
                 // The handle may mean another file now: confirm it again first.
@@ -349,7 +470,10 @@ class CameraLibrary(
             shapes.load()
             val known = snapshots.load(address).map { info ->
                 val file = CameraFile(info)
-                CameraItem(info.handle, file).also { item -> shapes.find(file)?.let(item::learn) }
+                CameraItem(info.handle, file).also { item ->
+                    shapes.find(file)?.let(item::learn)
+                    shapes.findColor(file)?.let(item::learnColor)
+                }
             }
             // Never overwrite a list that came from the camera in the meantime.
             _state.update { if (it.phase == LibraryPhase.Live || it.items.isNotEmpty()) it else it.copy(items = known) }
@@ -461,7 +585,7 @@ class CameraLibrary(
             .take(MAX_PREFETCHED_PREVIEWS)
             .forEach {
                 scheduler.awaitQuiet(QUIET_FOR_PREVIEWS)
-                skippingUnreadable { load(it, Rendition.Preview, RequestPriority.PreviewPrefetch) }
+                skippingUnreadable { learnOrientation(it, RequestPriority.PreviewPrefetch) }
             }
     }
 

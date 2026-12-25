@@ -3,9 +3,16 @@ package dev.rangefinder.ui.home
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
+/** How much of its photo a cell shows, least first. */
+internal enum class CellContent(val inWords: String) {
+    Color("at least the colour of their photo"),
+    Picture("a picture"),
+    Sharpest("the sharpest picture they need"),
+}
+
 /**
- * Tells the diagnostics log how long a screen full of photos takes: until every cell on screen shows
- * a picture, and until every one is as sharp as it gets. Starts over with every change of columns.
+ * Tells the diagnostics log how long a screen full of photos takes, until every cell on screen has
+ * reached each stage of [CellContent]. Starts over with every change of columns.
  *
  * All calls come from the main thread.
  *
@@ -16,13 +23,12 @@ internal class GridTimer(
     private val log: (String) -> Unit,
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
-    private val pictures = HashSet<Long>()
-    private val sharp = HashSet<Long>()
+    private val cells = HashMap<Long, CellContent>()
     private var visible: List<Long> = emptyList()
     private var what = ""
     private var started: TimeMark? = null
     private var requestsBefore = 0
-    private var hasPictures = false
+    private var reported = 0
     private var isLaidOut = false
 
     /** [what] is asked for from now on. Call [laidOut] once the cells on screen are those of the new layout. */
@@ -30,7 +36,7 @@ internal class GridTimer(
         this.what = what
         started = timeSource.markNow()
         requestsBefore = requests()
-        hasPictures = false
+        reported = 0
         isLaidOut = false
     }
 
@@ -44,33 +50,29 @@ internal class GridTimer(
         check()
     }
 
-    /** The cell of photo [id] shows its thumbnail, or its preview if [isSharp]. */
-    fun onPicture(id: Long, isSharp: Boolean) {
-        pictures += id
-        if (isSharp) sharp += id else sharp -= id
+    /** What the cell of photo [id] shows now. */
+    fun onContent(id: Long, content: CellContent) {
+        // The colour may be learned from the very picture that is on screen by then.
+        if (content != CellContent.Color || id !in cells) cells[id] = content
         check()
     }
 
     fun onGone(id: Long) {
-        pictures -= id
-        sharp -= id
+        cells -= id
     }
 
     private fun check() {
         val since = started ?: return
         if (!isLaidOut || visible.isEmpty()) return
-        if (!hasPictures && pictures.containsAll(visible)) {
-            hasPictures = true
-            report("a picture", since)
+        while (reported < CellContent.entries.size) {
+            val next = CellContent.entries[reported]
+            if (!visible.all { id -> cells[id]?.let { it >= next } == true }) return
+            reported++
+            log(
+                "grid: $what, all ${visible.size} cells have ${next.inWords} after " +
+                    "${since.elapsedNow().inWholeMilliseconds} ms and ${requests() - requestsBefore} camera requests",
+            )
         }
-        if (hasPictures && sharp.containsAll(visible)) {
-            started = null
-            report("its sharpest picture", since)
-        }
+        started = null
     }
-
-    private fun report(state: String, since: TimeMark) = log(
-        "grid: $what, all ${visible.size} cells have $state after ${since.elapsedNow().inWholeMilliseconds} ms " +
-            "and ${requests() - requestsBefore} camera requests",
-    )
 }

@@ -42,6 +42,43 @@ internal fun shapeFromThumbnail(header: JpegHeader, info: MediaInfo, marksTurned
     return shape.copy(width = width, height = height)
 }
 
+/**
+ * What the camera's info about a file reveals. Null if it says nothing, or that the photo is upright,
+ * which may be all it ever says. Only to be believed once a preview has confirmed one: [InfoOrientation].
+ */
+internal fun shapeFromInfo(info: MediaInfo): PhotoShape? {
+    val orientation = info.orientation ?: return null
+    if (info.kind == MediaKind.Movie) return null
+    val width = info.widthPx?.takeIf { it > 0 } ?: 3
+    val height = info.heightPx?.takeIf { it > 0 } ?: 2
+    return if (isTurned(orientation)) PhotoShape(orientation, minOf(width, height), maxOf(width, height))
+    else PhotoShape(orientation, width, height)
+}
+
+/**
+ * Whether the orientation in a file's info can be believed. A camera may leave it out, or always say
+ * "upright", so it counts from the moment a preview agreed with it about a turned photo.
+ *
+ * UNVERIFIED: whether an X100V fills it in. The lines "Orientation in the file info" in the log tell.
+ * If it does not, or gets it wrong, orientations are learned from previews, a second for each photo.
+ */
+internal enum class InfoOrientation {
+    Unproven, Proven, Wrong;
+
+    /** After seeing a preview or original with [header] of the photo that [info] describes. */
+    fun compared(info: MediaInfo, header: JpegHeader): InfoOrientation {
+        val claimed = info.orientation ?: return this
+        val actual = header.orientation ?: 1
+        return when {
+            // Turned already, so that there is nothing left for its header to say.
+            isTurned(claimed) && actual == 1 && header.height > header.width -> this
+            claimed != actual -> Wrong
+            this == Unproven && isTurned(actual) -> Proven
+            else -> this
+        }
+    }
+}
+
 /** What a preview or an original reveals: they carry an orientation if they need one. */
 internal fun shapeOf(header: JpegHeader, info: MediaInfo): PhotoShape {
     val orientation = header.orientation ?: 1

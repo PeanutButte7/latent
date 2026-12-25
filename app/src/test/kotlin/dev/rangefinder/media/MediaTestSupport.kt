@@ -112,12 +112,14 @@ internal class MediaHarness(
     encoder: JpegEncoder = JpegEncoder { width, height, _, _ -> jpeg(width, height) },
     val shapesFile: File = File(ledgerFile.path + ".shapes"),
     val snapshots: MemorySnapshots = MemorySnapshots(),
+    infoTellsOrientation: Boolean = false,
 ) {
     val connector = FakeCameraConnector(
         encoder = encoder,
         dispatcher = StandardTestDispatcher(test.testScheduler),
         timeSource = test.testScheduler.timeSource,
         itemCount = itemCount,
+        infoTellsOrientation = infoTellsOrientation,
     )
     private val scope = test.backgroundScope
     var galleryRefusals = 0
@@ -147,6 +149,7 @@ internal class MediaHarness(
     val library = CameraLibrary(
         link, scheduler, thumbnails, previews, snapshots,
         PhotoShapes(shapesFile, StandardTestDispatcher(test.testScheduler)), scope, log::add,
+        averageColor = { it.size },
     )
     val store = MemoryStore()
     val ledger = ImportLedger(ledgerFile, StandardTestDispatcher(test.testScheduler))

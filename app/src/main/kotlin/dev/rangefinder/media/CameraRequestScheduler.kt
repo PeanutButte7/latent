@@ -36,6 +36,9 @@ enum class RequestPriority {
     /** Previews next to the one in the viewer. */
     Nearby,
 
+    /** What scrolling on will bring on screen. */
+    Ahead,
+
     /**
      * Info and thumbnails for the whole card, which "Import new" depends on. About 150 ms a file and
      * thousands of files, so also wait for [CameraRequestScheduler.awaitQuiet] before each.

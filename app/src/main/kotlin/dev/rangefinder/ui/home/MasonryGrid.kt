@@ -94,6 +94,18 @@ internal class MasonryState(restored: MasonryAnchor? = null) : ScrollableState {
         return read { content?.let { shown -> visible().map { shown.ids[it] } }.orEmpty() }
     }
 
+    /** Id and long edge of the photos that scrolling on in the same direction will show, nearest first. */
+    fun ahead(viewports: Int): List<Pair<Long, Int>> {
+        layouts
+        return read {
+            val plan = plan ?: return@read emptyList()
+            val end = scroll + viewportHeight
+            val reach = viewports * viewportHeight
+            val next = if (forward) plan.between(end, end + reach) else plan.between(scroll - reach, scroll).asReversed()
+            next.map { content!!.ids[it] to maxOf(plan.width(it), plan.heights[it]) }
+        }
+    }
+
     /** What is at [position] stays there if the number of columns changes next. */
     fun keepInPlace(position: Offset) {
         focus = position

@@ -23,12 +23,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.ScaleFactor
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -58,6 +60,7 @@ import dev.rangefinder.media.RequestPriority
 import dev.rangefinder.media.aspectRatio
 import dev.rangefinder.media.displaySize
 import dev.rangefinder.media.needsPreview
+import kotlinx.coroutines.flow.collectLatest
 
 /** Beyond this a cell is a sliver or fills several screens. A longer panorama is shown whole inside it. */
 private fun cellRatio(aspectRatio: Float) = aspectRatio.coerceIn(0.5f, 3f)
@@ -98,44 +101,72 @@ internal fun CameraCell(
     timer: GridTimer,
 ) {
     val file by item.file.collectAsState()
+    val color by item.color.collectAsState()
+    // 0 while the cell is only being prepared, off screen: then the camera has more urgent things to do.
+    var cellEdge by remember(item) { mutableIntStateOf(0) }
     LaunchedEffect(item) {
-        try {
-            library.prepareThumbnail(item)
-        } catch (_: CameraException) {
-            // An unreadable file keeps its placeholder.
+        // With its shape known the picture loads right away, and there is nothing to find out first.
+        if (item.shape.value != null) return@LaunchedEffect
+        snapshotFlow { cellEdge > 0 }.collectLatest { isOnScreen ->
+            ignoringUnreadable {
+                library.prepareThumbnail(item, if (isOnScreen) RequestPriority.VisibleThumbnail else RequestPriority.Ahead)
+            }
         }
     }
     DisposableEffect(item) { onDispose { timer.onGone(item.id) } }
+    if (color != null) LaunchedEffect(item) { timer.onContent(item.id, CellContent.Color) }
     val current = file
     val isImported by remember(current, imported) {
         derivedStateOf { current != null && imported.value?.find(current) != null }
     }
-    CellFrame(current?.info?.fileName, current?.info?.kind, isImported) {
-        if (current != null) CameraPhoto(item, current, imageLoader, square, timer)
+    CellFrame(
+        current?.info?.fileName,
+        current?.info?.kind,
+        isImported,
+        Modifier.onPlaced { cellEdge = maxOf(it.size.width, it.size.height) },
+        color?.let { Color(OPAQUE or it) } ?: MaterialTheme.colorScheme.surfaceContainerHighest,
+    ) {
+        if (current != null) CameraPhoto(item, current, library, imageLoader, square, cellEdge, timer)
+    }
+}
+
+private const val OPAQUE = 0xFF shl 24
+
+/** A file the camera cannot read keeps its placeholder. */
+private suspend fun ignoringUnreadable(block: suspend () -> Unit) {
+    try {
+        block()
+    } catch (_: CameraException) {
+        // Nothing more to show.
     }
 }
 
 /**
  * The thumbnail as soon as it is known which way up it belongs, and the preview over it if the
- * cell is too large for a thumbnail. Until then the cell stays empty rather than sideways.
+ * cell is too large for a thumbnail. Until then the cell shows its colour rather than a photo sideways.
  */
 @Composable
 private fun CameraPhoto(
     item: CameraItem,
     file: CameraFile,
+    library: CameraLibrary,
     imageLoader: ImageLoader,
     square: Boolean,
+    cellEdge: Int,
     timer: GridTimer,
 ) {
     val context = LocalContext.current
     val shape by item.shape.collectAsState()
     val thumbnailEdge by item.thumbnailEdge.collectAsState()
-    var cellEdge by remember { mutableIntStateOf(0) }
     var hasThumbnail by remember(item, file.key) { mutableStateOf(false) }
     var hasPreview by remember(item, file.key) { mutableStateOf(false) }
     val isMovie = file.info.kind == MediaKind.Movie
-    Box(Modifier.fillMaxSize().onSizeChanged { cellEdge = maxOf(it.width, it.height) }) {
-        val sharpens = !isMovie && needsPreview(cellEdge, thumbnailEdge, shape, small = square)
+    val wantsPreview = !isMovie && needsPreview(cellEdge, thumbnailEdge, shape, small = square)
+    if (wantsPreview && shape == null) {
+        LaunchedEffect(item) { ignoringUnreadable { library.learnOrientation(item, RequestPriority.VisiblePreview) } }
+    }
+    Box(Modifier.fillMaxSize()) {
+        val sharpens = wantsPreview && shape != null
         if (shape != null || isMovie) {
             val thumbnail = remember(item, file.key, shape) {
                 ImageRequest.Builder(context)
@@ -162,7 +193,9 @@ private fun CameraPhoto(
             )
         }
         if (hasThumbnail || hasPreview) {
-            LaunchedEffect(sharpens, hasPreview) { timer.onPicture(item.id, isSharp = !sharpens || hasPreview) }
+            LaunchedEffect(sharpens, hasPreview) {
+                timer.onContent(item.id, if (sharpens && !hasPreview) CellContent.Picture else CellContent.Sharpest)
+            }
         }
     }
 }
@@ -187,6 +220,8 @@ private fun CellFrame(
     fileName: String?,
     kind: MediaKind?,
     isImported: Boolean,
+    modifier: Modifier = Modifier,
+    placeholder: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
     photo: @Composable BoxScope.() -> Unit,
 ) {
     val description = listOfNotNull(
@@ -196,9 +231,9 @@ private fun CellFrame(
         if (isImported) stringResource(R.string.library_badge_imported) else null,
     ).joinToString()
     Box(
-        Modifier
+        modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .background(placeholder)
             .semantics { contentDescription = description },
     ) {
         photo()
