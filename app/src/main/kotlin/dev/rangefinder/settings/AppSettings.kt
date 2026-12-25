@@ -59,9 +59,9 @@ class AppSettings(context: Context) {
     val volumeKeyShutter: Flow<Boolean> = read(VOLUME_KEY_SHUTTER, true)
     suspend fun setVolumeKeyShutter(enabled: Boolean) = write(VOLUME_KEY_SHUTTER, enabled)
 
-    /** Whether the model of the camera on Home has the square lens hood on, as the real one may have. */
-    val squareHood: Flow<Boolean> = read(SQUARE_HOOD, false)
-    suspend fun setSquareHood(enabled: Boolean) = write(SQUARE_HOOD, enabled)
+    val cameraLook: Flow<CameraLook> =
+        store.data.map { CameraLook(hood = lensHood(it[LENS_HOOD], it[SQUARE_HOOD])) }.distinctUntilChanged()
+    suspend fun setLensHood(hood: LensHood) = write(LENS_HOOD, hood.name)
 
     /** Connect the camera's Wi-Fi whenever the app is open, and let go of it some time after. */
     val autoConnectWifi: Flow<Boolean> = read(AUTO_CONNECT_WIFI, true)
@@ -112,6 +112,9 @@ class AppSettings(context: Context) {
         val AUTO_IMPORT = booleanPreferencesKey("auto_import")
         val GRID_OVERLAY = booleanPreferencesKey("grid_overlay")
         val VOLUME_KEY_SHUTTER = booleanPreferencesKey("volume_key_shutter")
+        val LENS_HOOD = stringPreferencesKey("lens_hood")
+
+        /** From when there was only one hood. Only read. */
         val SQUARE_HOOD = booleanPreferencesKey("square_hood")
         val AUTO_CONNECT_WIFI = booleanPreferencesKey("auto_connect_wifi")
         val LIVE_VIEW_TURN = stringPreferencesKey("live_view_turn")
@@ -120,3 +123,7 @@ class AppSettings(context: Context) {
         val REMOTE_SETTINGS = stringPreferencesKey("remote_settings")
     }
 }
+
+/** @param square what an earlier version stored, which counts until there is a [stored] choice. */
+internal fun lensHood(stored: String?, square: Boolean?): LensHood =
+    LensHood.entries.find { it.name == stored } ?: if (square == true) LensHood.Slotted else LensHood.None

@@ -87,8 +87,11 @@
     <string name="settings_link_wifi_starting">Connecting over Wi-Fi</string>
     <string name="settings_link_wifi">Connected over Wi-Fi</string>
     <string name="settings_link_failed">The last connection attempt failed</string>
-    <string name="settings_square_hood">Square lens hood</string>
-    <string name="settings_square_hood_text">Only changes the camera shown on Home</string>
+    <string name="settings_hood">Lens hood</string>
+    <string name="settings_hood_text">Choose the one on your camera. It only changes the camera shown on Home.</string>
+    <string name="settings_hood_none">None</string>
+    <string name="settings_hood_round">Round, LH-X100</string>
+    <string name="settings_hood_slotted">Square with slots</string>
     <string name="settings_forget">Forget camera</string>
     <string name="settings_forget_title">Forget %1$s?</string>
     <string name="settings_forget_text">Imported photos stay on this phone. To use the camera again, pair it again.</string>

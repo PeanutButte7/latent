@@ -3,11 +3,17 @@ package dev.rangefinder.ui.settings
 import android.content.Context
 import android.provider.Settings
 import android.text.format.DateUtils
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -16,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -30,12 +37,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.rangefinder.AppGraph
@@ -46,6 +55,8 @@ import dev.rangefinder.link.GeotagState
 import dev.rangefinder.link.LinkState
 import dev.rangefinder.link.fake.FakeCameraLink
 import dev.rangefinder.settings.AppSettings
+import dev.rangefinder.settings.CameraLook
+import dev.rangefinder.settings.LensHood
 import dev.rangefinder.ui.common.displayName
 import dev.rangefinder.ui.common.openAppSettings
 import dev.rangefinder.ui.common.openSystemPage
@@ -116,12 +127,12 @@ private data class SettingsValues(
     val gridOverlay: Boolean,
     val volumeKeyShutter: Boolean,
     val demoMode: Boolean,
-    val squareHood: Boolean = false,
+    val look: CameraLook = CameraLook(),
 )
 
 private fun AppSettings.values(): Flow<SettingsValues> =
     combine(geotagging, autoImport, gridOverlay, volumeKeyShutter, demoMode, ::SettingsValues)
-        .combine(squareHood) { values, hood -> values.copy(squareHood = hood) }
+        .combine(cameraLook) { values, look -> values.copy(look = look) }
 
 @Composable
 private fun CameraSection(graph: AppGraph, values: SettingsValues) {
@@ -129,21 +140,34 @@ private fun CameraSection(graph: AppGraph, values: SettingsValues) {
     val paired by graph.link.paired.collectAsStateWithLifecycle()
     val state by graph.link.state.collectAsStateWithLifecycle()
     var confirmForget by rememberSaveable { mutableStateOf(false) }
+    var choosingHood by rememberSaveable { mutableStateOf(false) }
     // Gone for a moment while the nav graph leads back to pairing.
     val camera = paired ?: return
 
     SettingsGroup(stringResource(R.string.settings_camera), buildList {
         val fix = (state as? LinkState.Blocked)?.let { blocked -> { context.openFixFor(blocked.reason) } }
         item(camera.displayName, linkStateText(state), onClick = fix)
-        switch(
-            title = stringResource(R.string.settings_square_hood),
-            supporting = stringResource(R.string.settings_square_hood_text),
-            checked = values.squareHood,
-            onCheckedChange = { graph.scope.launch { graph.settings.setSquareHood(it) } },
+        item(
+            title = stringResource(R.string.settings_hood),
+            supporting = stringResource(values.look.hood.label),
+            onClick = { choosingHood = true },
         )
         item(stringResource(R.string.settings_forget), onClick = { confirmForget = true })
     })
 
+    if (choosingHood) {
+        ChoiceDialog(
+            title = stringResource(R.string.settings_hood),
+            text = stringResource(R.string.settings_hood_text),
+            options = LensHood.entries.map { it to stringResource(it.label) },
+            selected = values.look.hood,
+            onSelect = {
+                choosingHood = false
+                graph.scope.launch { graph.settings.setLensHood(it) }
+            },
+            onDismiss = { choosingHood = false },
+        )
+    }
     if (confirmForget) {
         ConfirmDialog(
             title = stringResource(R.string.settings_forget_title, camera.displayName),
@@ -372,6 +396,50 @@ private fun AboutSection() {
         item(stringResource(R.string.settings_version), appVersion)
         item(stringResource(R.string.settings_credits), stringResource(R.string.settings_credits_text))
     })
+}
+
+private val LensHood.label: Int
+    @StringRes get() = when (this) {
+        LensHood.None -> R.string.settings_hood_none
+        LensHood.Round -> R.string.settings_hood_round
+        LensHood.Slotted -> R.string.settings_hood_slotted
+    }
+
+/** One of a few [options]. Choosing one is the answer, so there is no button to confirm it. */
+@Composable
+private fun <T> ChoiceDialog(
+    title: String,
+    text: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(text, Modifier.padding(bottom = 8.dp))
+                Column(Modifier.selectableGroup()) {
+                    options.forEach { (option, label) ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .selectable(option == selected, role = Role.RadioButton) { onSelect(option) },
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(option == selected, onClick = null)
+                            Text(label, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.settings_cancel)) } },
+    )
 }
 
 @Composable

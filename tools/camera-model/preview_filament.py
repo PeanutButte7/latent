@@ -1,7 +1,7 @@
 """Renders camera.glb with Filament's own gltf_viewer, lit exactly as in the app, to look at without a phone.
 
 FILAMENT=/path/to/filament python preview_filament.py OUT.png [--yaw 28] [--pitch 14] [--state connected]
-[--stage away] [--open 1] [--hood]
+[--stage away] [--open 1] [--hood round]
 [--zoom 1] [--aim 0,0,0] [--background fef7ff] [--screen photo.png] [--iso number.png]
 
 --stage takes angles, size, light and lens from the app; what is given besides it wins. The numbers in
@@ -102,7 +102,7 @@ def main():
     a.add_argument("--pitch", type=float)
     a.add_argument("--zoom", type=float)
     a.add_argument("--open", type=float)
-    a.add_argument("--hood", action="store_true")
+    a.add_argument("--hood", default="none", choices=["none", "round", "slotted"])
     a.add_argument("--aim", default="0,0.034,0")
     a.add_argument("--state", choices=LIGHT)
     a.add_argument("--background", default="fef7ff")
@@ -127,7 +127,7 @@ def main():
     for node in tree["nodes"]:
         if node.get("name", "").startswith("iris_"):
             node["rotation"] = [0, 0, math.sin(half), math.cos(half)]
-        if node.get("name") == "hood" and not args.hood:
+        if node.get("name", "").startswith("hood_") and node["name"] != "hood_" + args.hood:
             del node["mesh"]
     binary = add_shadow(tree, binary, names.index("camera"))
     for name, path, glow in (("screen", args.screen, 1.0), ("iso", args.iso, 0.7)):

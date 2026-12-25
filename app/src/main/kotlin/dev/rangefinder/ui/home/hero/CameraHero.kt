@@ -66,6 +66,7 @@ import dev.rangefinder.camera.SettingId
 import dev.rangefinder.link.LinkState
 import dev.rangefinder.media.ImportPhase
 import dev.rangefinder.media.LibraryPhase
+import dev.rangefinder.settings.CameraLook
 import dev.rangefinder.ui.common.rememberReduceMotion
 import dev.rangefinder.ui.remote.decodeSettings
 import kotlinx.coroutines.delay
@@ -93,7 +94,7 @@ internal class HeroMemory : ViewModel() {
 }
 
 /** A picture of the model, and what it only fits. */
-internal class HeroSnapshot(val bitmap: ImageBitmap, val size: IntSize, val stage: HeroStage, val dark: Boolean, val hood: Boolean)
+internal class HeroSnapshot(val bitmap: ImageBitmap, val size: IntSize, val stage: HeroStage, val dark: Boolean, val look: CameraLook)
 
 @Composable
 internal fun rememberHeroMemory(graph: AppGraph): HeroMemory {
@@ -162,11 +163,10 @@ internal fun CameraHero(
 
     var renderer by remember { mutableStateOf<HeroRenderer?>(null) }
     var surface by remember { mutableStateOf<TextureView?>(null) }
-    var bare by remember { mutableStateOf<HeroModel?>(null) }
-    var hooded by remember { mutableStateOf<HeroModel?>(null) }
+    var kit by remember { mutableStateOf<HeroKit?>(null) }
     // Null for the first few milliseconds, and until then there is no model: it would change before one's eyes.
-    val hood by remember(graph) { graph.settings.squareHood }.collectAsStateWithLifecycle(null)
-    val model = hood?.let { if (it) hooded ?: bare else bare }
+    val look by remember(graph) { graph.settings.cameraLook }.collectAsStateWithLifecycle(null)
+    val model = remember(kit, look) { look?.let { kit?.model(it) } }
     var size by remember { mutableStateOf(IntSize.Zero) }
     val framing = remember(model, size, top, bottom) {
         model?.takeIf { size.width > 0 }?.let {
@@ -182,13 +182,15 @@ internal fun CameraHero(
     // The engine needs up to a second for its first frame, every time Home comes back. Until then the
     // model is seen as it was left.
     val dark = isSystemInDarkTheme()
-    val standIn = remember(size, dark, hood) {
-        memory.picture?.takeIf { it.size == size && it.dark == dark && it.stage == stage && (hood == null || it.hood == hood) }?.bitmap
+    val standIn = remember(size, dark, look) {
+        memory.picture?.takeIf { it.size == size && it.dark == dark && it.stage == stage && (look == null || it.look == look) }?.bitmap
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         val view = surface
         if (view != null && isShown && size.width > 0 && size.height > 0) {
-            view.getBitmap(size.width, size.height)?.let { memory.picture = HeroSnapshot(it.asImageBitmap(), size, stage, dark, hood == true) }
+            view.getBitmap(size.width, size.height)?.let {
+                memory.picture = HeroSnapshot(it.asImageBitmap(), size, stage, dark, look ?: CameraLook())
+            }
         }
     }
     if (isShown) LaunchedEffect(appearance) { appearance.animateTo(1f, specs.light) }
@@ -281,10 +283,7 @@ internal fun CameraHero(
                 factory = { context ->
                     val new = HeroRenderer(
                         assets,
-                        onModel = { without, with ->
-                            bare = without
-                            hooded = with
-                        },
+                        onModel = { kit = it },
                         onFirstFrame = { isShown = true },
                         timing = { graph.diagnostics.log("timing", it) },
                     )
