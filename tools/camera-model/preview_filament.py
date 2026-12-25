@@ -1,7 +1,7 @@
 """Renders camera.glb with Filament's own gltf_viewer, lit exactly as in the app, to look at without a phone.
 
 FILAMENT=/path/to/filament python preview_filament.py OUT.png [--yaw 28] [--pitch 14] [--state connected]
-[--zoom 1] [--aim 0,0,0] [--background fef7ff]
+[--zoom 1] [--aim 0,0,0] [--background fef7ff] [--screen photo.png] [--iso number.png]
 
 The numbers in LIGHT are the ones in HeroLight.kt; keep them in step.
 """
@@ -71,6 +71,21 @@ def add_shadow(tree, binary, root):
     return binary + more
 
 
+def add_picture(tree, binary, name, path, glow):
+    """Puts a PNG where the app puts its own pictures."""
+    data = open(path, "rb").read()
+    binary += b"\0" * (-len(binary) % 4)
+    tree["bufferViews"].append({"buffer": 0, "byteOffset": len(binary), "byteLength": len(data)})
+    tree["images"].append({"bufferView": len(tree["bufferViews"]) - 1, "mimeType": "image/png"})
+    tree["textures"].append({"source": len(tree["images"]) - 1})
+    material = next(m for m in tree["materials"] if m["name"] == name)
+    material["emissiveTexture"] = {"index": len(tree["textures"]) - 1}
+    material["emissiveFactor"] = [glow] * 3
+    material.pop("extensions", None)
+    tree["buffers"][0]["byteLength"] = len(binary) + len(data)
+    return binary + data
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("out")
@@ -82,6 +97,8 @@ def main():
     a.add_argument("--background", default="fef7ff")
     a.add_argument("--size", default="1000x760")
     a.add_argument("--model", default=os.path.join(ASSETS, "camera.glb"))
+    a.add_argument("--screen")
+    a.add_argument("--iso")
     args = a.parse_args()
 
     scale = 10.0
@@ -92,6 +109,9 @@ def main():
     root["rotation"] = [0, math.sin(-yaw / 2), 0, math.cos(yaw / 2)]
     root["scale"] = [scale] * 3
     binary = add_shadow(tree, binary, names.index("camera"))
+    for name, path, glow in (("screen", args.screen, 1.0), ("iso", args.iso, 0.7)):
+        if path:
+            binary = add_picture(tree, binary, name, path, glow)
     work = tempfile.mkdtemp()
     model = os.path.join(work, "model.glb")
     write_glb(model, tree, binary)

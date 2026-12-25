@@ -11,7 +11,8 @@ import java.io.File
  *   Benchmark builds are not debuggable, so `run-as` does not work for them.
  *
  * `demo` forces the demo camera, `demo-paired` starts with it already paired, `demo-full` gives it
- * as many photos as the real card has. See [AppGraph] for the others.
+ * as many photos as the real card has, and `demo-away` leaves it switched off. `no-hero` takes the 3D
+ * model off Home. See [AppGraph] for the others.
  */
 internal class DevSwitches(private val directory: File) {
     fun isOn(name: String): Boolean =

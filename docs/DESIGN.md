@@ -13,8 +13,9 @@ component already does by default, the Material default wins.
 2. **Custom only where Material has nothing.** Custom drawing, gestures and motion are allowed
    only for: the live-view surface and its overlays, the shutter button, the settings dial, the
    photo viewer's zoom and swipe-to-dismiss, the last shot's way to its button,
-   pinch-to-change-columns in the grid, and the grid's masonry layout (the stock one moves photos
-   to other columns when a size changes).
+   pinch-to-change-columns in the grid, the grid's masonry layout (the stock one moves photos
+   to other columns when a size changes), and the 3D model of the camera on Home with the way it makes
+   room for the photos.
 3. **The remote screen should feel like the phone's own camera app.** Someone who has used the
    Pixel camera should need no instruction. Same layout logic, same gestures, same vocabulary.
 4. **Status is always honest and visible.** The user always knows whether the camera is connected,
@@ -24,9 +25,10 @@ component already does by default, the Material default wins.
 
 ## Structure
 
-- **Home** is the photo library, with two sources switched by tabs: `On camera` and `Imported`.
-  A connection status row sits under the top app bar. A large floating action button opens Remote.
-  Settings is an icon in the top app bar.
+- **Home** is the camera and its photos. The top half shows a 3D model of the camera, with the
+  connection status row under it. The bottom half is the photo library, with two sources switched by
+  tabs: `On camera` and `Imported`. The top app bar has the camera's name, its battery when known, grid
+  density and Settings. A large floating action button opens Remote.
 - **Remote** is full screen, always in the dark theme, edge to edge, screen kept on.
 - **Viewer** is full screen over the library.
 - **Pairing** is a short guided flow shown when no camera is paired.
@@ -65,10 +67,38 @@ Navigation uses predictive back everywhere.
   stopped, so its progress never goes back.
 - Imports pause while Remote is open, and both the status row and the notification say so. They carry on
   by themselves the moment it is closed.
-- The status row says how the link is. The empty state below it says what the user can do about that
-  and offers the one action that fixes it. It never repeats the row.
+- The status row says how the link is, and offers one action. If there are no photos to show, a message
+  below it, still above the tabs, says what the user can do and has that action instead. It never repeats
+  the row.
 - The camera is called by its model, "X100V", not by its Bluetooth name. Only the list of cameras to
   pair shows what they advertise.
+
+### The camera on Home
+
+- It is there whether connected or not, and how it looks says how the link is. **Out of reach**: turned
+  away, dim and cool, with everything dark. **In reach over Bluetooth**: a little further round, half
+  lit. **Connecting**: turns to the viewer as far as connecting has come. **Connected**: three-quarter
+  view, fully lit, with the lamp and the rear screen on. **Failed**: shakes its head once.
+- It shows only what the app knows, and what it does not know stays neutral. The rear screen has the
+  newest photo that is already on the phone, the dials and the ISO window have what Remote saw last, the
+  lamp blinks as imported data arrives and is red when the battery is low, and a photo taken presses the
+  shutter button.
+- A sideways drag turns it 1:1, all the way round. Let go it runs on, and a finger catches it. It stays
+  where it was left until a double tap or a change of the link takes it back, the short way round. A pinch
+  brings it closer. An upright drag scrolls the page.
+- Its parts are buttons: lens and shutter button open Remote, the rear screen opens the newest photo, and
+  the body does what the status row offers. **Nothing on it ever takes a photo.** Each part gives way under
+  the finger at once. All of them are actions for TalkBack as well.
+- Turning by itself is slower than other motion, as it is a large thing, and has no bounce. With "remove
+  animations" on it is simply in its new pose. The finger still turns it.
+- Scrolling the photos up first closes the model's space, 1:1, until only the status row and the tabs are
+  left. Let go in between it goes to the closer end, or the one it was thrown to. It comes back once the
+  photos are at their top.
+- The photos come first: the 3D engine starts after they are on screen, and the model then fades in. It is
+  drawn only when something about it changes, never while out of sight, and by a thread of its own.
+- There is no model where it would leave no room for photos, such as on a phone held sideways, and none
+  while pairing. If the phone cannot draw it, its space stays empty and everything else works.
+- The model, its light and the scripts that make them are in `tools/camera-model`. It carries no logo.
 
 ## Remote
 

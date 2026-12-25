@@ -17,8 +17,8 @@ internal data class HeroDials(
 internal fun heroDials(settings: Map<SettingId, RemoteSetting>): HeroDials {
     fun label(id: SettingId) = settings[id]?.current?.label
     return HeroDials(
-        shutter = shutterMark(label(SettingId.ShutterSpeed)) * -SHUTTER_STEP,
-        exposure = exposureMark(label(SettingId.ExposureCompensation)) * -EXPOSURE_STEP,
+        shutter = -shutterMark(label(SettingId.ShutterSpeed)) * SHUTTER_STEP,
+        exposure = -exposureMark(label(SettingId.ExposureCompensation)) * EXPOSURE_STEP,
         iso = isoText(label(SettingId.Iso)),
     )
 }
@@ -28,7 +28,7 @@ internal fun heroDials(settings: Map<SettingId, RemoteSetting>): HeroDials {
  * thirds between them elsewhere.
  *
  * UNVERIFIED: if the dial stands at A, the camera may still name the speed it chose itself, and the
- * model then shows that. Compare the real dial with "shutter" in the [hero] line of the log.
+ * model then shows that. Compare the real dial with "dials: shutter" in the [hero] lines of the log.
  */
 internal fun shutterMark(label: String?): Int {
     if (label == null) return 0

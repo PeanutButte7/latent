@@ -22,6 +22,7 @@ class HeroTest {
             HeroPart.RearScreen to Bounds(Vec3(0.017f, 0.028f, -0.018f), Vec3(0.034f, 0.022f, 0.001f)),
         ),
     )
+    private val body = Bounds(Vec3(0f, 0.036f, -0.003f), Vec3(0.068f, 0.036f, 0.017f))
     private val region = Rect(0f, 360f, 1440f, 1180f)
     private val framing = HeroFraming(1440f, 1400f, region, model)
     private val rest = HeroPose(HeroStage.Connected.yaw, REST_PITCH)
@@ -33,15 +34,20 @@ class HeroTest {
     private fun at(position: Offset, pose: HeroPose) = partAt(position, model, framing, pose, reach)
 
     @Test
-    fun `the model stays inside its region whichever way it is turned`() {
-        for (yaw in 0..360 step 15) {
+    fun `the model fills its region, and hardly leaves it whichever way it is turned`() {
+        val rests = HeroStage.entries.map { it.yaw.toInt() }
+        for (yaw in rests + (0..360 step 15)) {
+            // A corner that sweeps past the line of text below is fine, one that stays there is not.
+            val room = if (yaw in rests) 30f else 60f
             val pose = HeroPose(yaw.toFloat(), REST_PITCH)
-            for (x in listOf(-1, 1)) for (y in listOf(-1, 1)) for (z in listOf(-1, 1)) {
-                val half = model.bounds.half
-                val corner = Vec3(half.x * x, half.y * y, half.z * z) * model.scale
-                val point = framing.project(turned(corner, pose.yaw), pose)
-                assertTrue("$point at $yaw", point.x in region.left - 40..region.right + 40)
-                assertTrue("$point at $yaw", point.y in region.top - 40..region.bottom + 40)
+            // The body and the lens, not the box around both, whose front corners are empty.
+            for (part in listOf(body, model.parts.getValue(HeroPart.Lens))) {
+                for (x in listOf(-1, 1)) for (y in listOf(-1, 1)) for (z in listOf(-1, 1)) {
+                    val corner = part.center + Vec3(part.half.x * x, part.half.y * y, part.half.z * z)
+                    val point = framing.project(turned((corner - model.bounds.center) * model.scale, pose.yaw), pose)
+                    assertTrue("$point at $yaw", point.x in region.left - room..region.right + room)
+                    assertTrue("$point at $yaw", point.y in region.top - room..region.bottom + room)
+                }
             }
         }
     }

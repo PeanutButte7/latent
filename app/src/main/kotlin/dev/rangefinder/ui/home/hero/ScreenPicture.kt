@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import androidx.core.graphics.createBitmap
 import dev.rangefinder.media.CameraItem
 import dev.rangefinder.media.CameraLibrary
 import dev.rangefinder.media.Rendition
@@ -72,7 +73,7 @@ private fun onScreen(photo: Bitmap, size: Pair<Int, Int>?): Bitmap {
     val shownHeight = height * scale
     val x = (SCREEN_WIDTH - shownWidth) / 2
     val y = (SCREEN_HEIGHT - shownHeight) / 2
-    return Bitmap.createBitmap(SCREEN_WIDTH, SCREEN_HEIGHT, Bitmap.Config.ARGB_8888).also {
+    return createBitmap(SCREEN_WIDTH, SCREEN_HEIGHT).also {
         val canvas = Canvas(it)
         canvas.drawColor(Color.BLACK)
         canvas.drawBitmap(
@@ -83,7 +84,7 @@ private fun onScreen(photo: Bitmap, size: Pair<Int, Int>?): Bitmap {
 }
 
 /** What the window in the shutter speed dial shows. */
-internal fun isoPicture(iso: String?): Bitmap = Bitmap.createBitmap(ISO_WIDTH, ISO_HEIGHT, Bitmap.Config.ARGB_8888).also {
+internal fun isoPicture(iso: String?): Bitmap = createBitmap(ISO_WIDTH, ISO_HEIGHT).also {
     val canvas = Canvas(it)
     canvas.drawColor(Color.BLACK)
     if (iso == null) return@also

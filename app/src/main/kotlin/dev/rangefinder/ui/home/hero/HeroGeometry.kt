@@ -53,7 +53,6 @@ internal data class HeroPose(
  */
 internal class HeroFraming(val width: Float, val height: Float, val region: Rect, model: HeroModel) {
     private val size = model.bounds.half * (2 * model.scale)
-    private val center = region.center
 
     /** How large one unit of the world is on screen, at the distance of the model's middle. */
     val pixelsPerUnit: Float = run {
@@ -62,6 +61,9 @@ internal class HeroFraming(val width: Float, val height: Float, val region: Rect
         val wide = hypot(size.x, size.z) * MARGIN
         min(region.height / (tall * MARGIN), region.width / wide)
     }
+
+    /** Of the model. A little high, as the end of the body that is turned to the viewer reaches further down. */
+    private val center = region.center - Offset(0f, LIFT * pixelsPerUnit)
 
     /** What the viewer sees at distance [near]: left, right, bottom, top. For an off-centre projection. */
     fun frustum(zoom: Float, near: Double): DoubleArray {
@@ -87,7 +89,8 @@ internal class HeroFraming(val width: Float, val height: Float, val region: Rect
         private const val MARGIN = 1.04f
 
         /** What is closer than the middle looks larger. */
-        private const val PERSPECTIVE_ROOM = 1.05f
+        private const val PERSPECTIVE_ROOM = 1.12f
+        private const val LIFT = 0.045f
 
         /** Between the front of the lens and the ends of the body. */
         private const val SURFACE_RADIUS = 0.45f

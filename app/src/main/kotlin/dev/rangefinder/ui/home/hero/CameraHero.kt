@@ -56,6 +56,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.rangefinder.AppGraph
 import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.R
+import dev.rangefinder.camera.SettingId
 import dev.rangefinder.link.LinkState
 import dev.rangefinder.media.ImportPhase
 import dev.rangefinder.media.LibraryPhase
@@ -343,8 +344,16 @@ private fun FollowCamera(
 private suspend fun showPictures(graph: AppGraph, motion: HeroMotion, renderer: HeroRenderer) {
     var iso: String? = null
     var hasPicture = false
-    val dials = graph.settings.remoteSettings.map { heroDials(decodeSettings(it)) }.distinctUntilChanged().map { new ->
+    val dials = graph.settings.remoteSettings.map(::decodeSettings).distinctUntilChanged().map { settings ->
         {
+            val new = heroDials(settings)
+            if (settings.isNotEmpty()) {
+                fun label(id: SettingId) = settings[id]?.current?.label
+                graph.diagnostics.log(
+                    "hero",
+                    "dials: shutter ${label(SettingId.ShutterSpeed)}, exposure ${label(SettingId.ExposureCompensation)}, ISO ${label(SettingId.Iso)}",
+                )
+            }
             motion.dials(new)
             if (new.iso != iso) renderer.show(HeroPicture.Iso, isoPicture(new.iso))
             iso = new.iso
