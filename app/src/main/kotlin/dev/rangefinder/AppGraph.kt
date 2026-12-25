@@ -22,7 +22,6 @@ import dev.rangefinder.link.real.RealCameraLink
 import dev.rangefinder.media.ImportPhase
 import dev.rangefinder.media.MediaGraph
 import dev.rangefinder.settings.AppSettings
-import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,6 +50,7 @@ class AppGraph(
     demoMode: Boolean? = null,
 ) {
     private val appContext: Context = context.applicationContext
+    private val switches = DevSwitches(appContext.filesDir)
 
     /** Lives as long as the process. For work that must outlast a screen, such as imports. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -79,9 +79,7 @@ class AppGraph(
 
     /** Blocks briefly: the start screen depends on which link there is. */
     private fun readDemoMode(): Boolean {
-        // Debug builds only: `adb shell run-as dev.rangefinder touch files/demo` forces the demo
-        // camera, so the app can be driven on an emulator that has no Bluetooth.
-        if (BuildConfig.DEBUG && File(appContext.filesDir, "demo").exists()) return true
+        if (switches.isOn("demo")) return true
         return runBlocking { settings.demoMode.first() }
     }
 
@@ -110,18 +108,21 @@ class AppGraph(
     private fun createFakeLink(): CameraLink = FakeCameraLink(
         connector = FakeCameraConnector(
             AndroidJpegEncoder,
+            // As many photos as the real card held when it was measured.
+            itemCount = if (switches.isOn("demo-full")) 1631 else 240,
             turnEvery = 20.seconds,
-            // Like files/demo: with files/demo-photos-tell only its photos show how the camera is held.
-            reportsTurns = !(BuildConfig.DEBUG && File(appContext.filesDir, "demo-photos-tell").exists()),
-            // Likewise files/demo-fast, to measure the viewfinder at a high frame rate.
-            liveView = (if (BuildConfig.DEBUG && File(appContext.filesDir, "demo-fast").exists()) FakeLiveView.Fast else FakeLiveView())
+            // Off, only its photos show how the camera is held.
+            reportsTurns = !switches.isOn("demo-photos-tell"),
+            // To measure the viewfinder at a high frame rate.
+            liveView = (if (switches.isOn("demo-fast")) FakeLiveView.Fast else FakeLiveView())
                 // About what an X100V needs until it offers the preview.
                 .copy(pauseAfterPhoto = 850.milliseconds),
-            // Like files/demo, too: with files/demo-info-tells each file's info says which way up it belongs.
-            infoTellsOrientation = BuildConfig.DEBUG && File(appContext.filesDir, "demo-info-tells").exists(),
+            // Each file's info says which way up it belongs.
+            infoTellsOrientation = switches.isOn("demo-info-tells"),
         ),
         scope = scope,
-        startPaired = false,
+        // To measure a start with a library that was there before.
+        startPaired = switches.isOn("demo-paired"),
     )
 
     private fun createRealLink(): CameraLink = RealCameraLink(

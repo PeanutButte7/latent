@@ -20,6 +20,28 @@ android {
         versionName = "0.1"
     }
 
+    buildTypes {
+        debug {
+            buildConfigField("boolean", "DEV_SWITCHES", "true")
+        }
+        release {
+            // Signed with the debug key: the app is personal and never published, and this way every
+            // build installs over any other without losing the pairing.
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            buildConfigField("boolean", "DEV_SWITCHES", "false")
+        }
+        // The release build, except that it can be driven without a camera and watched over USB.
+        create("benchmark") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            isProfileable = true
+            buildConfigField("boolean", "DEV_SWITCHES", "true")
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
