@@ -23,8 +23,8 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MediumFloatingActionButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumFloatingActionButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -342,7 +342,10 @@ fun HomeScreen(
     }
 }
 
-/** Times how long the photos take to appear, while [columns] are shown: with them, once the camera answers, and after changing columns. */
+/**
+ * Times how long the photos take to appear: when they are asked for, once the camera answers, and after
+ * changing columns. [columns] is null while they are not on screen.
+ */
 @Composable
 private fun rememberGridTimer(library: CameraLibrary, grid: MasonryState, columns: GridColumnsState?): GridTimer {
     val timer = remember(library) { GridTimer({ library.requestCount }, library.timing) }

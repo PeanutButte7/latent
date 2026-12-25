@@ -28,6 +28,7 @@ import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.dp
 import dev.rangefinder.ui.common.rememberReduceMotion
 import kotlinx.coroutines.delay
@@ -103,7 +104,7 @@ internal fun sheenAlpha(placeholder: Color, light: Color): Float {
 
 private fun Color.brightness() = 0.299f * red + 0.587f * green + 0.114f * blue
 
-/** Where the band's leading corner line meets the top edge of a [width] x [height] screen. All in pixels. */
+/** Where the band's rear edge meets the top of a [width] x [height] screen, which it crosses from the top left. In pixels. */
 internal fun sheenStart(progress: Float, width: Float, height: Float, band: Float): Float {
     val before = -band / COS
     val after = width + height * SIN / COS
@@ -113,6 +114,10 @@ internal fun sheenStart(progress: Float, width: Float, height: Float, band: Floa
 private data class SheenElement(val sheen: Sheen, val color: Color) : ModifierNodeElement<SheenNode>() {
     override fun create() = SheenNode(sheen, color)
     override fun update(node: SheenNode) = node.update(sheen, color)
+    override fun InspectorInfo.inspectableProperties() {
+        name = "sheen"
+        properties["color"] = color
+    }
 }
 
 private class SheenNode(private var sheen: Sheen, private var color: Color) :
