@@ -111,6 +111,14 @@ internal class MasonryScroll(private var restored: MasonryAnchor? = null) {
     private var bottomPadding = 0
     private var ratios = FloatArray(0)
 
+    /**
+     * The place at the top edge that the last change of layout kept, until the user scrolls. That photo
+     * may end up in another column, or the list too short to scroll that far; picking a new one from
+     * what is at the top then would drift by a row with every change. Not for a pinch: there it is what
+     * is under the fingers at the moment that stays.
+     */
+    private var held: MasonryAnchor? = null
+
     val maxScroll get() = ((plan?.height ?: 0) + bottomPadding - viewportHeight).coerceAtLeast(0)
 
     fun visible(margin: Int = 0): List<Int> =
@@ -120,6 +128,7 @@ internal class MasonryScroll(private var restored: MasonryAnchor? = null) {
     fun scrollBy(delta: Int): Int {
         val before = scroll
         scroll = (scroll + delta).coerceIn(0, maxScroll)
+        if (scroll != before) held = null
         return scroll - before
     }
 
@@ -145,7 +154,15 @@ internal class MasonryScroll(private var restored: MasonryAnchor? = null) {
             return
         }
         // At the very top it stays at the top, so that new photos show.
-        val anchor = if (old == null) restored else if (scroll == 0 && focusY == 0f) null else anchorAt(focusX, focusY, content)
+        val atTopEdge = focusX == 0f && focusY == 0f
+        val showsNew = scroll == 0 && this.content !== content
+        val anchor = when {
+            old == null -> restored
+            atTopEdge && !showsNew && held.isIn(content) -> held
+            atTopEdge && scroll == 0 -> null
+            else -> anchorAt(focusX, focusY, content)
+        }
+        held = anchor.takeIf { atTopEdge }
         restored = null
         this.content = content
         ratios = content.ratios(columns)
@@ -163,6 +180,8 @@ internal class MasonryScroll(private var restored: MasonryAnchor? = null) {
         }
         scroll = target.roundToInt().coerceIn(0, maxScroll)
     }
+
+    private fun MasonryAnchor?.isIn(content: MasonryContent) = this != null && content.indexOf(id) >= 0
 
     /** The photo at a point of the viewport and how far down it that point is, for finding it again. */
     fun anchorAt(x: Float = 0f, y: Float = 0f, among: MasonryContent? = null): MasonryAnchor? {
