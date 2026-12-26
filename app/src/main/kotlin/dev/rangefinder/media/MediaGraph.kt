@@ -4,7 +4,6 @@ import android.content.Context
 import coil3.ImageLoader
 import dev.rangefinder.diag.DiagnosticsLog
 import dev.rangefinder.link.CameraLink
-import dev.rangefinder.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -15,7 +14,6 @@ import java.io.File
 class MediaGraph(
     context: Context,
     link: CameraLink,
-    settings: AppSettings,
     diagnostics: DiagnosticsLog,
     appScope: CoroutineScope,
 ) {
@@ -39,17 +37,13 @@ class MediaGraph(
 
     private val ledger = ImportLedger(File(context.filesDir, "imports.txt"))
 
-    val imported = ImportedLibrary(
-        context.contentResolver, ledger, File(context.filesDir, "photo-facts.txt"), scope, log,
-    )
+    val imported = ImportedLibrary(context.contentResolver, ledger, scope)
 
     val imports = ImportManager(
         library = camera,
         scheduler = scheduler,
         store = MediaStoreImportStore(context.contentResolver),
         ledger = ledger,
-        imported = imported.index,
-        autoImport = settings.autoImport,
         scope = scope,
         log = log,
         timing = { diagnostics.log("timing", it) },
@@ -58,7 +52,7 @@ class MediaGraph(
 
     internal val importNotifier by lazy { ImportNotifier(context, imports, scope, log) }
 
-    /** Loads [CameraImage] and [ImportedThumbnail] as well as the usual models. */
+    /** Loads [CameraImage] as well as the usual models. */
     val imageLoader: ImageLoader by lazy { mediaImageLoader(context, camera) }
 
     init {

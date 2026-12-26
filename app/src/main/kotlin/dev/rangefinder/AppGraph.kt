@@ -136,7 +136,7 @@ class AppGraph(
     }
 
     /** Photos on the camera and on the phone, and importing from one to the other. */
-    val media = MediaGraph(appContext, link, settings, diagnostics, scope)
+    val media = MediaGraph(appContext, link, diagnostics, scope)
 
     val wifiKeeper = WifiKeeper(
         link = link,

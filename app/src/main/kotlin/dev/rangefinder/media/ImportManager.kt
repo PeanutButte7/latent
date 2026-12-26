@@ -11,15 +11,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -58,21 +55,11 @@ data class ImportProgress(val key: MediaKey, val fraction: Float)
  * sent, the phone finishes the one before and gets ready for the one after, since both take MediaStore
  * a while in which the camera would have nothing to do.
  */
-/** @param checked how many of the card's [total] files have been looked at. */
-class NewSoFar(
-    val files: List<CameraFile> = emptyList(),
-    val checked: Int = 0,
-    val total: Int = 0,
-    val complete: Boolean = false,
-)
-
 class ImportManager(
     private val library: CameraLibrary,
     private val scheduler: CameraRequestScheduler,
     private val store: ImportStore,
     private val ledger: ImportLedger,
-    imported: Flow<ImportedIndex?>,
-    autoImport: Flow<Boolean>,
     private val scope: CoroutineScope,
     private val log: (String) -> Unit = {},
     private val timing: (String) -> Unit = {},
@@ -94,26 +81,8 @@ class ImportManager(
         }
     }.stateIn(scope, SharingStarted.Eagerly, ImportPhase.Idle)
 
-    /** Files that were never on this phone, newest first. Empty until the whole card is known. */
-    val newFiles: StateFlow<List<CameraFile>> = combine(library.confirmedFiles, imported) { items, index ->
-        if (index == null) emptyList() else items.mapNotNull { it.file.value }.filter(index::isNew)
-    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
-
-    /** The same while the card is still being read: what was found so far, for somebody who does not want to wait. */
-    val newSoFar: StateFlow<NewSoFar> = combine(library.checkedFiles.conflate(), imported) { checked, index ->
-        NewSoFar(
-            files = if (index == null) emptyList() else checked.files.mapNotNull { it.file.value }.filter(index::isNew),
-            checked = checked.files.size,
-            total = checked.total,
-            complete = checked.complete && index != null,
-        )
-    }.stateIn(scope, SharingStarted.Eagerly, NewSoFar())
-
     @Volatile
     private var transfer: Job? = null
-
-    /** Everything queued since the app started. Auto-import offers each file only once. */
-    private val offered = MutableStateFlow<Set<MediaKey>>(emptySet())
 
     /** Files that are on their way, or will be next. Only used by the coroutine that runs the queue. */
     private val parts = HashMap<MediaKey, Deferred<Result<Part>>>()
@@ -149,39 +118,10 @@ class ImportManager(
                 job.join()
             }
         }
-        scope.launch {
-            combine(autoImport, newFiles) { on, files -> if (on) files else emptyList() }.collect { files ->
-                val fresh = files.filter { it.key !in offered.value }
-                if (fresh.isNotEmpty()) enqueue(fresh, automatic = true)
-            }
-        }
-        scope.launch {
-            // Access to the photos of other apps may come while hundreds of their originals wait here.
-            imported.collect { index ->
-                if (index != null) _queue.update { queue -> queue.skip { index.find(it)?.isOurs == false } }
-            }
-        }
-        scope.launch {
-            var described: String? = null
-            combine(library.checkedFiles, imported, ::Pair).conflate().collect { (checked, index) ->
-                if (index == null || checked.files.isEmpty()) return@collect
-                val files = checked.files.mapNotNull { it.file.value }
-                ledger.recordSeen(index.unrecorded(files))
-                if (checked.complete) index.describeMatches(files).takeIf { it != described }?.let {
-                    described = it
-                    log(it)
-                }
-                // The card is read file by file, and every record makes others look at all of them again.
-                delay(RECORD_EVERY)
-            }
-        }
         scope.launch { _queue.map { it.isActive }.distinctUntilChanged().collect(library::setImportsWaiting) }
     }
 
-    fun enqueue(files: List<CameraFile>, automatic: Boolean = false) {
-        offered.update { it + files.map(CameraFile::key) }
-        _queue.update { it.enqueue(files, automatic) }
-    }
+    fun enqueue(files: List<CameraFile>) = _queue.update { it.enqueue(files) }
 
     /** Stops the running transfer and forgets the rest. Finished files stay. */
     fun cancelAll() {
@@ -222,7 +162,6 @@ class ImportManager(
             _queue.update { it.interrupt(key) }
         } catch (e: CameraException.Unsupported) {
             log("The camera does not send ${entry.file.info.fileName}: $e")
-            ledger.recordRefused(key)
             _queue.update { it.refuse(key) }
         } catch (e: IOException) {
             failed(entry.file, e)
@@ -241,11 +180,9 @@ class ImportManager(
     private suspend fun download(item: CameraItem, session: GallerySession, file: CameraFile, part: Part): Boolean {
         val key = file.key
         while (true) {
-            val automatic = _queue.value[key]?.automatic ?: false
-            val priority = if (automatic) RequestPriority.AutoImport else RequestPriority.Import
             val had = part.bytes
             val end = try {
-                scheduler.request("original:${item.id}", priority, boundTo = session, abortable = true) {
+                scheduler.request("original:${item.id}", RequestPriority.Import, boundTo = session, abortable = true) {
                     transfer(it, item, key, part)
                 }
             } catch (e: CameraException) {
@@ -267,8 +204,7 @@ class ImportManager(
                 DownloadEnd.Stopped -> {
                     if (scheduler.session.value !== session) return false
                     // The screen often asks in steps. What the user wants imported does not wait forever.
-                    if (automatic) scheduler.awaitQuiet() else withTimeoutOrNull(PATIENCE) { scheduler.awaitQuiet() }
-                    if (automatic && _queue.value.next()?.automatic == false) return false
+                    withTimeoutOrNull(PATIENCE) { scheduler.awaitQuiet() }
                 }
             }
         }
@@ -318,7 +254,7 @@ class ImportManager(
         val next = (if (end == DownloadEnd.Complete) queue.next() else queue[key]) ?: return
         // Finding out about the next file takes requests that the hold would keep waiting.
         if (!library.isConfirmed(next.key, session)) return
-        scheduler.holdFor(if (next.automatic) RequestPriority.AutoImport else RequestPriority.Import, session)
+        scheduler.holdFor(RequestPriority.Import, session)
     }
 
     private suspend fun save(item: CameraItem, file: CameraFile, part: Part) {
@@ -417,10 +353,8 @@ class ImportManager(
         /** The EXIF block comes first and is at most this long. */
         const val BEGINNING_BYTES = 64 * 1024 + 4
 
-        /** How long an import the user asked for waits for the screen to be served. */
+        /** How long an import waits for the screen to be served. */
         val PATIENCE = 1.seconds
-
-        val RECORD_EVERY = 1.seconds
 
         val timeSource = TimeSource.Monotonic
         val Duration?.ms get() = if (this == null) "-" else "$inWholeMilliseconds ms"

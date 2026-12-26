@@ -57,7 +57,6 @@ import dev.rangefinder.media.CameraImage
 import dev.rangefinder.media.CameraItem
 import dev.rangefinder.media.FullImage
 import dev.rangefinder.media.ImportedItem
-import dev.rangefinder.media.ImportedThumbnail
 import dev.rangefinder.media.LibraryPhase
 import dev.rangefinder.media.PhotoShape
 import dev.rangefinder.media.PixelBox
@@ -76,30 +75,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 
-/** One entry of the list the viewer pages through. */
-internal sealed interface ViewerEntry {
-    val id: Long
-
-    data class OnCamera(val item: CameraItem) : ViewerEntry {
-        override val id get() = item.id
-    }
-
-    data class OnPhone(val item: ImportedItem) : ViewerEntry {
-        override val id get() = item.id
-    }
-}
-
-/** What is known about an entry right now. */
+/** What is known about a photo on the camera right now. */
 internal data class Photo(
-    val item: CameraItem?,
+    val item: CameraItem,
     val file: CameraFile?,
     /** Which way up the image from the camera belongs. Null while unknown. */
     val shape: PhotoShape?,
-    /** The full image on the phone, if there is one. */
+    /** The full image on the phone, if this app imported it. */
     val copy: ImportedItem?,
 ) {
-    val fileName get() = file?.info?.fileName ?: copy?.fileName
-    val kind get() = file?.info?.kind ?: copy?.kind
+    val fileName get() = file?.info?.fileName
+    val kind get() = file?.info?.kind
 
     /** As displayed. The camera describes a portrait photo lying on its side. */
     private val size: Pair<Int?, Int?>? = when {
@@ -117,22 +103,17 @@ internal data class Photo(
             val own = copy?.widthPx?.toFloat()?.div(copy.heightPx ?: 0)?.takeIf { it > 0 && it.isFinite() }
             return own ?: aspectRatio(file, shape)
         }
-
-    /** Another app's copy may be reduced, and says nothing about the file on the camera. */
-    val sizeBytes get() = file?.info?.sizeBytes ?: copy?.takeIf { file == null || it.isOurs }?.sizeBytes
-    val takenAtMillis get() = file?.info?.capturedAtMillis ?: copy?.takenAtMillis
+    val sizeBytes get() = file?.info?.sizeBytes ?: copy?.sizeBytes
+    val takenAtMillis get() = file?.info?.capturedAtMillis
 }
 
 @Composable
-internal fun rememberPhoto(entry: ViewerEntry): Photo = when (entry) {
-    is ViewerEntry.OnPhone -> remember(entry) { Photo(null, null, null, entry.item) }
-    is ViewerEntry.OnCamera -> {
-        val file by entry.item.file.collectAsState()
-        val shape by entry.item.shape.collectAsState()
-        val index by LocalAppGraph.current.media.imported.index.collectAsState()
-        val copy = remember(file, index) { file?.let { index?.find(it) } }
-        remember(entry, file, shape, copy) { Photo(entry.item, file, shape, copy) }
-    }
+internal fun rememberPhoto(item: CameraItem): Photo {
+    val file by item.file.collectAsState()
+    val shape by item.shape.collectAsState()
+    val index by LocalAppGraph.current.media.imported.index.collectAsState()
+    val copy = remember(file, index) { file?.let { index?.find(it) } }
+    return remember(item, file, shape, copy) { Photo(item, file, shape, copy) }
 }
 
 @Composable
@@ -157,7 +138,7 @@ internal fun ViewerPage(
 
     // Neighbours are loaded ahead at a low priority. Asking again moves this one to the front.
     LaunchedEffect(photo.item, photo.copy == null, isCurrent) {
-        val item = photo.item ?: return@LaunchedEffect
+        val item = photo.item
         val priority = if (isCurrent) RequestPriority.Viewer else RequestPriority.Nearby
         try {
             // Loading the preview reads the info as well if it has to, which costs the camera 140 ms.
@@ -266,7 +247,7 @@ private fun PhotoLayers(
     val fill = Modifier.fillMaxSize()
     val item = photo.item
     val file = photo.file
-    if (item != null && file != null && (photo.shape != null || file.info.kind == MediaKind.Movie)) {
+    if (file != null && (photo.shape != null || file.info.kind == MediaKind.Movie)) {
         // Not before it is known which way up it belongs.
         val thumbnail = remember(item, file.key, photo.shape) {
             ImageRequest.Builder(context)
@@ -276,7 +257,7 @@ private fun PhotoLayers(
         val scale = remember(file, photo.shape) { PhotoScale(displaySize(file.info, photo.shape)) }
         AsyncImage(thumbnail, null, loader, fill, contentScale = scale, onSuccess = { onImage() })
     }
-    if (item != null && file != null) {
+    if (file != null) {
         // RAW copies are the exception: the phone may not be able to open them.
         val replaced = photo.copy != null && photo.copy.kind != MediaKind.Raw
         if (file.info.kind != MediaKind.Movie && !replaced) {
@@ -292,10 +273,6 @@ private fun PhotoLayers(
         }
     }
     val copy = photo.copy ?: return
-    if (item == null) {
-        val thumbnail = remember(copy) { ImportedThumbnail(copy) }
-        AsyncImage(thumbnail, null, loader, fill, contentScale = ContentScale.Fit, onSuccess = { onImage() })
-    }
     if (copy.kind != MediaKind.Movie) {
         // Decoded to the size of the screen; zooming in adds detail on top.
         val full = remember(copy) { ImageRequest.Builder(context).data(copy.uri).crossfade(150).build() }

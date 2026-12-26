@@ -64,21 +64,15 @@ class HomeStatusTest {
     @Test
     fun `the card is about the most pressing thing`() {
         val file = CameraFile(mediaInfo("A.JPG"))
-        fun queue(status: ImportStatus) = ImportQueue(listOf(ImportEntry(file, automatic = false, status = status)))
-        fun topic(
-            status: ConnectionStatus? = connected, queue: ImportQueue = ImportQueue(), phase: ImportPhase = ImportPhase.Idle, new: Int = 0,
-        ) = cardTopic(status, queue, phase, new, isUpToDate = new == 0)
+        fun queue(status: ImportStatus) = ImportQueue(listOf(ImportEntry(file, status = status)))
         val blocked = status(LinkState.Blocked(BlockReason.BluetoothOff))
-        assertEquals(CardTopic.Help, topic(blocked, queue(ImportStatus.Queued), ImportPhase.Waiting, 3))
-        assertEquals(CardTopic.Importing, topic(connected, queue(ImportStatus.Running), ImportPhase.Running, 3))
-        assertEquals(CardTopic.ImportPaused, topic(connected, queue(ImportStatus.Queued), ImportPhase.Waiting, 3))
-        assertEquals(CardTopic.ImportProblems, topic(connected, queue(ImportStatus.Failed), new = 1))
-        assertEquals(CardTopic.NewPhotos, topic(connected, queue(ImportStatus.Done), new = 3))
-        assertEquals(CardTopic.UpToDate, topic(connected, queue(ImportStatus.Done)))
-        assertEquals(CardTopic.None, cardTopic(connected, ImportQueue(), ImportPhase.Idle, 0, isUpToDate = false))
-        assertEquals(CardTopic.Checking, cardTopic(connected, ImportQueue(), ImportPhase.Idle, 0, isUpToDate = false, isChecking = true))
-        assertEquals("what was found is offered at once", CardTopic.NewPhotos, cardTopic(connected, ImportQueue(), ImportPhase.Idle, 2, isUpToDate = false, isChecking = true))
-        assertEquals("nothing can be imported", CardTopic.None, topic(status(LinkState.Bluetooth(80)), queue(ImportStatus.Queued), ImportPhase.Waiting, 3))
-        assertEquals(CardTopic.None, topic(null, new = 3))
+        assertEquals(CardTopic.Help, cardTopic(blocked, queue(ImportStatus.Queued), ImportPhase.Waiting))
+        assertEquals(CardTopic.Importing, cardTopic(connected, queue(ImportStatus.Running), ImportPhase.Running))
+        assertEquals(CardTopic.ImportPaused, cardTopic(connected, queue(ImportStatus.Queued), ImportPhase.Waiting))
+        assertEquals(CardTopic.ImportProblems, cardTopic(connected, queue(ImportStatus.Failed), ImportPhase.Idle))
+        assertEquals(CardTopic.None, cardTopic(connected, queue(ImportStatus.Done), ImportPhase.Idle))
+        assertEquals(CardTopic.None, cardTopic(connected, ImportQueue(), ImportPhase.Idle))
+        assertEquals("nothing can be imported", CardTopic.None, cardTopic(status(LinkState.Bluetooth(80)), queue(ImportStatus.Queued), ImportPhase.Waiting))
+        assertEquals(CardTopic.None, cardTopic(null, ImportQueue(), ImportPhase.Idle))
     }
 }

@@ -40,13 +40,10 @@ enum class RequestPriority {
     Ahead,
 
     /**
-     * Info and thumbnails for the whole card, which "Import new" depends on. About 150 ms a file and
+     * Info and thumbnails for the whole card, which an import looks its file up in. About 150 ms a file and
      * thousands of files, so also wait for [CameraRequestScheduler.awaitQuiet] before each.
      */
     Index,
-
-    /** Originals nobody asked for. */
-    AutoImport,
 
     /**
      * Previews of photos nobody looked at yet, to learn which way up they belong. After imports,
@@ -269,7 +266,7 @@ class CameraRequestScheduler(
         var job: Job? = null
         var abandoned = false
 
-        fun priority() = waiters.minOfOrNull { it.priority } ?: RequestPriority.AutoImport
+        fun priority() = waiters.minOfOrNull { it.priority } ?: RequestPriority.entries.last()
 
         fun succeed(value: T) {
             requests.remove(key, this)

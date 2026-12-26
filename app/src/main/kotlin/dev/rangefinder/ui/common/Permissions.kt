@@ -154,11 +154,6 @@ internal fun refusalAfterRequest(before: Refusal?, canExplain: Boolean): Refusal
 private fun existsOnThisAndroid(permission: String): Boolean = when (permission) {
     Manifest.permission.NEARBY_WIFI_DEVICES,
     Manifest.permission.POST_NOTIFICATIONS,
-    Manifest.permission.READ_MEDIA_IMAGES,
-    Manifest.permission.READ_MEDIA_VIDEO,
     -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-    // Exists, but is never granted to an app for a recent Android.
-    Manifest.permission.READ_EXTERNAL_STORAGE -> Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
     else -> true
 }

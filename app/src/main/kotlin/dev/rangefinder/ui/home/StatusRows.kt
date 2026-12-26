@@ -40,7 +40,6 @@ import dev.rangefinder.media.fraction
 import dev.rangefinder.media.position
 import dev.rangefinder.media.resultLines
 import dev.rangefinder.ui.common.ConnectIndicator
-import dev.rangefinder.ui.common.PhotoAccessState
 
 /** The connection, always, and the imports below it while there is something to say about them. */
 @Composable
@@ -110,13 +109,6 @@ private fun ImportRow(imports: ImportManager) {
     }
 }
 
-/** Says that photos other apps brought here are missing, and offers the way to see them. Nothing if none are. */
-@Composable
-internal fun PhotoAccessRow(state: PhotoAccessState) {
-    val notice = state.notice ?: return
-    StatusRow(stringResource(notice.text), stringResource(notice.action), state::request, isNews = false)
-}
-
 @Composable
 private fun StatusRow(
     text: String,
@@ -124,7 +116,6 @@ private fun StatusRow(
     onAction: () -> Unit,
     secondAction: String? = null,
     onSecondAction: () -> Unit = {},
-    isNews: Boolean = true,
 ) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
@@ -134,7 +125,7 @@ private fun StatusRow(
             text,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f).semantics { if (isNews) liveRegion = LiveRegionMode.Polite },
+            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
         )
         if (secondAction != null) TextButton(onSecondAction) { Text(secondAction) }
         if (action != null) TextButton(onAction) { Text(action) }

@@ -132,11 +132,11 @@ internal fun connectionStatus(
                 R.string.library_status_reading, R.string.library_page_wait, busy = true, state = HomeState.Connected,
             )
         LibraryPhase.Live -> ConnectionStatus(
-            if (indexed) R.string.library_status_connected else R.string.library_status_checking,
+            if (indexed) R.string.library_status_connected else R.string.library_status_connected_reading,
             R.string.library_page_wait,
             action = StatusAction.Disconnect,
             state = HomeState.Connected,
-            detail = if (indexed) null else R.string.home_checking,
+            detail = if (indexed) null else R.string.library_status_reading,
         )
     }
     // Out of range is the reason for losing it, and what helps is the same.

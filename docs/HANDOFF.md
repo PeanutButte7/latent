@@ -74,8 +74,8 @@ Debug builds mirror the diagnostics trace to logcat under tag `RF`
 
 ## Redesign of 2026-12-26: dark, and one Home page
 
-The app is always dark, and Home is one scrolling page (status, model, buttons, a card, two rows)
-instead of three destinations in a navigation bar. The photos open full screen from the rows. `docs/DESIGN.md`
+The app is always dark, and Home is one scrolling page (status, model, buttons, a card, a row)
+instead of three destinations in a navigation bar. The photos open full screen from the row. `docs/DESIGN.md`
 has the rules. Compiled, unit tested and linted; the model was looked at in Filament's desktop viewer only.
 Not done:
 
@@ -120,29 +120,32 @@ To see the states without a camera: the `demo-geotag-fails` switch, see `DevSwit
 
 - Home in each state, for calm changes: the `demo-away` switch, Cancel, Connect, Disconnect.
 - Remote while connecting: only the message, its button and the shutter, then the controls fade in without moving.
-- TalkBack on Home: status, buttons, model, card, rows, with one announcement per change.
+- TalkBack on Home: status, buttons, model, card, row, with one announcement per change.
 
-## Photos that other apps brought to the phone, 2026-12-26
+## Removed on purpose, 2026-12-26: photos already on the phone, and new photos
 
-"On this phone" and "new" now cover the camera's photos from any app, Fujifilm's included. `docs/DESIGN.md` says what
-counts, `PhotoMatching.kt` how a file on the camera is recognised. Unit tested, compiled and linted. **Never run**, neither on an
-emulator nor on a phone. Nobody has checked what Fujifilm's app calls its files, where it puts them, or whether its reduced
-copies keep the EXIF date. Nothing depends on the folder; matching needs the camera's file name and the date.
+Gone are the "On this phone" row and list, recognising photos that other apps had brought (with the photo permissions it
+needed), the card and the counts for new photos, and importing new photos automatically. The owner's words: "lets actually
+also remove the feature that shows what photos are already imported on the phone and the prompt to import new photos, i dont
+find that its reliable anyway and its not needed for the core functionality and we wont need extra playstore feature
+approval". It is in the git history at `ceb1df8` if it is wanted again.
 
-Android has no DATE_TAKEN for a photo without a time zone or location that was copied more than a day after it was
-taken. Those are opened once for their EXIF date, which is kept in `files/photo-facts.txt`. Matches are kept in `files/imports.txt`,
-in lines that begin with `S`.
+What stays, and how it works now:
 
-On the phone, press "Allow access" below "On this phone" on Home and choose all photos. Then, under the tag `media`:
+- The app asks for no storage or media permission. From Android 12, its `minSdk`, it may write to MediaStore and read back what it
+  saved itself without any.
+- "Imported" in the grid and the viewer needs two things: a line in `files/imports.txt`, and the photo with that id still in
+  `DCIM/Rangefinder` (`ImportedIndex`). Files are matched by name and capture time, because the camera only tells a file's size
+  after sending it. After the app is reinstalled the record is gone, and its old photos count as not imported.
+- Left over from older builds and ignored: `S` and `R` lines in `files/imports.txt`, `files/photo-facts.txt`, and the setting
+  `auto_import`.
+- While the card is read for the first time, which takes minutes, Home and `On camera` say "Reading the memory card". That
+  reading stays: an import looks its file up in it.
 
-| Look for | It says |
-|---|---|
-| `Indexed … phone photos named like a camera's in … ms` | The time for the query, how many had to be opened, how many are outside our album and in which folders. None outside: the other app renames its files, and nothing can match |
-| `Of … camera files … are on this phone, … of them outside our album` | Comes once the whole card is read. This is the number the owner missed |
-| `… more share only their name with a photo here, for example …, … s apart` | Should be near 0. If many are apart by the same odd number of seconds, the rule for times is wrong; "without a time" means the copies have lost their date |
-
-Also check: the new count on Home before and after giving access; choosing only selected photos, then "Allow all"; refusing twice, after
-which the button opens the settings; a photo from the other app in the viewer (zoom, share, Open in Photos, Info).
+Unit tested, compiled and linted, **not seen on an emulator or a phone**. To look at: Home connected and not, now that less is
+below the model; importing one photo and a selection, and their mark afterwards, also after a restart; Share and Open in Photos on
+Android 12 and on a current one, without any photo permission. The baseline profile still names some of the removed code, which does no harm;
+record it again with the next one.
 
 ## The camera while pairing, 2026-12-26
 

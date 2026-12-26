@@ -26,7 +26,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -44,31 +43,24 @@ import dev.rangefinder.media.LibraryPhase
 import dev.rangefinder.media.needsPreview
 import dev.rangefinder.ui.common.displayName
 import dev.rangefinder.ui.common.rememberImportStarter
-import dev.rangefinder.ui.common.rememberPhotoAccess
-import dev.rangefinder.ui.common.sharePhotos
-import dev.rangefinder.ui.nav.ViewerSource
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /**
- * The photos on the camera, or those on the phone, with all of the screen.
+ * The photos on the camera, with all of the screen.
  *
  * @param home whose [HomeViewModel] this shares: an attempt to connect that was started here goes on after Back.
  */
 @Composable
 fun LibraryScreen(
-    source: ViewerSource,
     home: ViewModelStoreOwner,
     onBack: () -> Unit,
-    onBrowseCamera: () -> Unit,
-    onOpenViewer: (source: ViewerSource, startHandle: Long) -> Unit,
+    onOpenViewer: (startHandle: Long) -> Unit,
 ) {
     val graph = LocalAppGraph.current
-    val context = LocalContext.current
     val media = graph.media
     val model = viewModel(home) { HomeViewModel(graph) }
     LifecycleResumeEffect(media) {
@@ -78,7 +70,6 @@ fun LibraryScreen(
     }
 
     val library by media.camera.state.collectAsStateWithLifecycle()
-    val importedItems by media.imported.items.collectAsStateWithLifecycle()
     val importedIndex = media.imported.index.collectAsState()
     val status by model.status.collectAsStateWithLifecycle()
     val paired by graph.link.paired.collectAsStateWithLifecycle()
@@ -91,19 +82,16 @@ fun LibraryScreen(
     }
     val grid = rememberMasonryState()
     val gridTimer = rememberGridTimer(media.camera, grid, columns)
-    if (source == ViewerSource.Camera && columns != null) LoadAhead(media.camera, grid, columns)
+    if (columns != null) LoadAhead(media.camera, grid, columns)
     if (gridTimer.hasPictures) LaunchedEffect(graph) { graph.logStart("a picture in every cell") }
     val selection = remember { GridSelection() }
     val onStatusAction = rememberStatusActions(model)
     val startImport = rememberImportStarter()
-    val photoAccess = rememberPhotoAccess()
     // Without the camera no picture is on its way, and a cell may wait for hours.
-    val sheen = rememberSheen(
-        source == ViewerSource.Imported || library.phase == LibraryPhase.Opening || library.phase == LibraryPhase.Live,
-    )
+    val sheen = rememberSheen(library.phase == LibraryPhase.Opening || library.phase == LibraryPhase.Live)
     // Null until known, which takes a moment. The photos of a camera that is not connected could only be looked
     // at halfway: some would never load and none could be imported.
-    val canShow = source == ViewerSource.Imported || status?.canUseCamera == true
+    val canShow = status?.canUseCamera == true
     if (!canShow) SideEffect { selection.clear() }
     BackHandler(enabled = selection.isActive) { selection.clear() }
 
@@ -113,37 +101,21 @@ fun LibraryScreen(
                 SelectionBar(
                     count = selection.ids.size,
                     onClear = selection::clear,
-                    onSelectAll = {
-                        selection.selectAll(
-                            if (source == ViewerSource.Camera) library.items.map { it.id }
-                            else importedItems.orEmpty().map { it.id },
-                        )
-                    },
+                    onSelectAll = { selection.selectAll(library.items.map { it.id }) },
                 ) {
-                    if (source == ViewerSource.Camera) {
-                        fun isOnPhone(item: CameraItem) =
-                            item.file.value?.let { importedIndex.value?.find(it) } != null
-                        val selected = library.items.filter { it.id in selection.ids }
-                        if (!selected.all(::isOnPhone)) TextButton(
-                            onClick = {
-                                // Files whose info has not arrived yet have no name to save them under.
-                                startImport(selected.filterNot(::isOnPhone).mapNotNull { it.file.value })
-                                selection.clear()
-                            },
-                        ) { Text(stringResource(R.string.library_import)) }
-                    } else {
-                        IconButton(
-                            onClick = {
-                                context.sharePhotos(importedItems.orEmpty().filter { it.id in selection.ids })
-                                selection.clear()
-                            },
-                        ) {
-                            Icon(painterResource(R.drawable.ic_library_share), stringResource(R.string.library_share))
-                        }
-                    }
+                    fun isImported(item: CameraItem) =
+                        item.file.value?.let { importedIndex.value?.find(it) } != null
+                    val selected = library.items.filter { it.id in selection.ids }
+                    if (!selected.all(::isImported)) TextButton(
+                        onClick = {
+                            // Files whose info has not arrived yet have no name to save them under.
+                            startImport(selected.filterNot(::isImported).mapNotNull { it.file.value })
+                            selection.clear()
+                        },
+                    ) { Text(stringResource(R.string.library_import)) }
                 }
             } else {
-                LibraryBar(source, columns.takeIf { canShow }, onBack)
+                LibraryBar(columns.takeIf { canShow }, onBack)
             }
         },
     ) { insets ->
@@ -157,92 +129,53 @@ fun LibraryScreen(
                 end = insets.calculateEndPadding(direction),
             ),
         ) {
-            when (source) {
-                ViewerSource.Camera -> {
-                    val current = status
-                    val isEmpty = library.items.isEmpty() && !library.indexed && library.restored
-                    val needsCamera = !canShow || isEmpty
-                    if (current != null) {
-                        StatusRows(
-                            current, paired?.displayName.orEmpty(),
-                            showAction = !needsCamera || current.pageAction == null, onStatusAction,
-                            media.imports.takeIf { canShow },
-                        )
-                    }
-                    when {
-                        // The list keeps its place meanwhile, and is back where it was with the connection.
-                        !canShow -> if (current != null) MessagePage(
-                            R.drawable.ic_library_card,
-                            stringResource(current.title),
-                            current.hint?.let { stringResource(it) },
-                            bottom,
-                            current.pageAction?.let { stringResource(it.label) },
-                        ) { current.pageAction?.let(onStatusAction) }
-                        library.items.isNotEmpty() -> if (columns != null) {
-                            PhotoGrid(
-                                items = library.items,
-                                id = { it.id },
-                                aspectRatio = ::cameraAspectRatio,
-                                layoutChanges = media.camera.layoutChanges,
-                                grid = grid,
-                                columns = columns,
-                                selection = selection,
-                                bottomPadding = bottom,
-                                onOpen = { onOpenViewer(ViewerSource.Camera, it.id) },
-                            ) { item, square ->
-                                CameraCell(item, media.camera, importedIndex, media.imageLoader, square, gridTimer, sheen)
-                            }
-                        }
-                        library.indexed -> MessagePage(
-                            R.drawable.ic_library_photos,
-                            stringResource(R.string.library_camera_empty),
-                            stringResource(R.string.library_camera_empty_hint),
-                            bottom,
-                        )
-                        isEmpty && current != null -> MessagePage(
-                            R.drawable.ic_library_card,
-                            stringResource(current.title),
-                            current.hint?.let { stringResource(it) },
-                            bottom,
-                            current.pageAction?.let { stringResource(it.label) },
-                        ) { current.pageAction?.let(onStatusAction) }
+            val current = status
+            val isEmpty = library.items.isEmpty() && !library.indexed && library.restored
+            val needsCamera = !canShow || isEmpty
+            if (current != null) {
+                StatusRows(
+                    current, paired?.displayName.orEmpty(),
+                    showAction = !needsCamera || current.pageAction == null, onStatusAction,
+                    media.imports.takeIf { canShow },
+                )
+            }
+            when {
+                // The list keeps its place meanwhile, and is back where it was with the connection.
+                !canShow -> if (current != null) MessagePage(
+                    R.drawable.ic_library_card,
+                    stringResource(current.title),
+                    current.hint?.let { stringResource(it) },
+                    bottom,
+                    current.pageAction?.let { stringResource(it.label) },
+                ) { current.pageAction?.let(onStatusAction) }
+                library.items.isNotEmpty() -> if (columns != null) {
+                    PhotoGrid(
+                        items = library.items,
+                        id = { it.id },
+                        aspectRatio = ::cameraAspectRatio,
+                        layoutChanges = media.camera.layoutChanges,
+                        grid = grid,
+                        columns = columns,
+                        selection = selection,
+                        bottomPadding = bottom,
+                        onOpen = { onOpenViewer(it.id) },
+                    ) { item, square ->
+                        CameraCell(item, media.camera, importedIndex, media.imageLoader, square, gridTimer, sheen)
                     }
                 }
-                ViewerSource.Imported -> {
-                    val items = importedItems
-                    val notice = photoAccess.notice
-                    if (!items.isNullOrEmpty()) PhotoAccessRow(photoAccess)
-                    when {
-                        items == null || columns == null -> Unit // Read from disk within moments.
-                        items.isEmpty() && notice != null -> MessagePage(
-                            R.drawable.ic_library_photos,
-                            stringResource(R.string.library_imported_empty_ours),
-                            stringResource(notice.text),
-                            bottom,
-                            stringResource(notice.action),
-                            photoAccess::request,
-                        )
-                        items.isEmpty() -> MessagePage(
-                            R.drawable.ic_library_photos,
-                            stringResource(R.string.library_imported_empty),
-                            stringResource(R.string.library_imported_empty_hint),
-                            bottom,
-                            if (status?.canUseCamera == true) stringResource(R.string.library_action_browse_camera)
-                            else status?.pageAction?.let { stringResource(it.label) },
-                        ) { if (status?.canUseCamera == true) onBrowseCamera() else status?.pageAction?.let(onStatusAction) }
-                        else -> PhotoGrid(
-                            items = items,
-                            id = { it.id },
-                            aspectRatio = ::importedAspectRatio,
-                            layoutChanges = remember { flowOf(Unit) },
-                            grid = grid,
-                            columns = columns,
-                            selection = selection,
-                            bottomPadding = bottom,
-                            onOpen = { onOpenViewer(ViewerSource.Imported, it.id) },
-                        ) { item, square -> ImportedCell(item, media.imageLoader, square, sheen) }
-                    }
-                }
+                library.indexed -> MessagePage(
+                    R.drawable.ic_library_photos,
+                    stringResource(R.string.library_camera_empty),
+                    stringResource(R.string.library_camera_empty_hint),
+                    bottom,
+                )
+                isEmpty && current != null -> MessagePage(
+                    R.drawable.ic_library_card,
+                    stringResource(current.title),
+                    current.hint?.let { stringResource(it) },
+                    bottom,
+                    current.pageAction?.let { stringResource(it.label) },
+                ) { current.pageAction?.let(onStatusAction) }
             }
         }
     }
@@ -250,11 +183,9 @@ fun LibraryScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LibraryBar(source: ViewerSource, columns: GridColumnsState?, onBack: () -> Unit) {
+private fun LibraryBar(columns: GridColumnsState?, onBack: () -> Unit) {
     TopAppBar(
-        title = {
-            Text(stringResource(if (source == ViewerSource.Camera) R.string.library_on_camera else R.string.library_imported))
-        },
+        title = { Text(stringResource(R.string.library_on_camera)) },
         navigationIcon = {
             IconButton(onBack) { Icon(painterResource(R.drawable.ic_library_back), stringResource(R.string.library_back)) }
         },

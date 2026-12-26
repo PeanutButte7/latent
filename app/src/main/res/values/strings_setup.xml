@@ -127,12 +127,10 @@
     <string name="settings_background_confirm">Continue</string>
     <string name="settings_background_dismiss">Not now</string>
 
-    <!-- Settings: import and remote -->
-    <string name="settings_import">Connection and import</string>
+    <!-- Settings: connection and remote -->
+    <string name="settings_connection">Connection</string>
     <string name="settings_auto_connect">Connect over Wi-Fi when the app opens</string>
     <string name="settings_auto_connect_text">Starts the camera\'s Wi-Fi as soon as the camera is nearby, and releases it after a minute in the background</string>
-    <string name="settings_auto_import">Import new photos automatically</string>
-    <string name="settings_auto_import_text">Copies photos you have not imported yet when the camera connects over Wi-Fi</string>
     <string name="settings_volume_shutter">Volume keys as shutter</string>
     <string name="settings_volume_shutter_text">Press a volume key on the Remote screen to take a photo</string>
     <string name="settings_grid_overlay">Grid overlay</string>

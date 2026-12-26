@@ -58,17 +58,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.R
-import dev.rangefinder.media.LibraryPhase
-import dev.rangefinder.ui.common.PhotoAccess
 import dev.rangefinder.ui.common.displayName
 import dev.rangefinder.ui.common.groupedListColors
-import dev.rangefinder.ui.common.rememberImportStarter
-import dev.rangefinder.ui.common.rememberPhotoAccess
 import dev.rangefinder.ui.home.hero.CameraHero
 import dev.rangefinder.ui.home.hero.HeroPart
 import dev.rangefinder.ui.home.hero.rememberHeroMemory
 import dev.rangefinder.ui.home.hero.rememberMayStartHero
-import dev.rangefinder.ui.nav.ViewerSource
 
 /**
  * The camera: how it is, what it looks like, and what can be done with it. One page, on which everything
@@ -77,8 +72,8 @@ import dev.rangefinder.ui.nav.ViewerSource
 @Composable
 fun HomeScreen(
     onOpenRemote: () -> Unit,
-    onOpenLibrary: (ViewerSource) -> Unit,
-    onOpenViewer: (source: ViewerSource, startHandle: Long) -> Unit,
+    onOpenLibrary: () -> Unit,
+    onOpenViewer: (startHandle: Long) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val graph = LocalAppGraph.current
@@ -86,21 +81,15 @@ fun HomeScreen(
     val model = viewModel { HomeViewModel(graph) }
     LifecycleResumeEffect(media) {
         media.camera.onScreenResumed()
-        media.imported.refresh()
         onPauseOrDispose { media.camera.onScreenPaused() }
     }
 
     val library by media.camera.state.collectAsStateWithLifecycle()
-    val imported by media.imported.items.collectAsStateWithLifecycle()
     val status by model.status.collectAsStateWithLifecycle()
-    val importable by model.importable.collectAsStateWithLifecycle()
-    val soFar by media.imports.newSoFar.collectAsStateWithLifecycle()
     val paired by graph.link.paired.collectAsStateWithLifecycle()
     val shotsRemaining by graph.shotsRemaining.collectAsStateWithLifecycle()
     val cameraName = paired?.displayName.orEmpty()
     val onStatusAction = rememberStatusActions(model)
-    val startImport = rememberImportStarter()
-    val photoAccess = rememberPhotoAccess()
     val memory = rememberHeroMemory(graph)
     val mayStartHero = rememberMayStartHero(graph)
     // For benchmarks, and for Android to learn what a start needs.
@@ -144,7 +133,7 @@ fun HomeScreen(
                                 !canUseCamera || part == HeroPart.Body ->
                                     if (bodyAction != null) onStatusAction(bodyAction) else if (canUseCamera) onOpenRemote()
                                 part == HeroPart.RearScreen ->
-                                    if (newest != null) onOpenViewer(ViewerSource.Camera, newest.id) else onOpenLibrary(ViewerSource.Camera)
+                                    if (newest != null) onOpenViewer(newest.id) else onOpenLibrary()
                                 else -> onOpenRemote()
                             }
                         },
@@ -159,53 +148,15 @@ fun HomeScreen(
             }
 
             Section { QuickActions(current, onOpenRemote, onStatusAction) }
-            Section(traversal = 2f) {
-                HomeCard(
-                    status = current,
-                    imports = media.imports,
-                    newPhotos = importable.size,
-                    isUpToDate = library.phase == LibraryPhase.Live && soFar.complete && library.items.isNotEmpty() && soFar.files.isEmpty(),
-                    checking = soFar.takeIf { library.phase == LibraryPhase.Live && !it.complete },
-                    seesAllPhotos = photoAccess.access == PhotoAccess.All,
-                    onAction = onStatusAction,
-                    onImport = { startImport(importable) },
-                )
-            }
+            Section(traversal = 2f) { HomeCard(current, media.imports, onStatusAction) }
             Section(traversal = 2f) {
                 val motion = MaterialTheme.motionScheme
-                Column(Modifier.padding(top = 16.dp)) {
-                    AnimatedVisibility(
-                        canUseCamera,
-                        enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
-                        exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
-                    ) {
-                        val onCamera = library.items.size
-                        Box(Modifier.padding(bottom = ListItemDefaults.SegmentedGap)) {
-                            LibraryRow(
-                                index = 0,
-                                count = 2,
-                                icon = R.drawable.ic_library_card,
-                                title = stringResource(R.string.library_on_camera),
-                                supporting = when {
-                                    onCamera == 0 && !library.indexed -> stringResource(R.string.library_status_reading)
-                                    soFar.files.isEmpty() -> photoCount(onCamera)
-                                    else -> stringResource(R.string.home_photos_with_new, photoCount(onCamera), soFar.files.size)
-                                },
-                            ) { onOpenLibrary(ViewerSource.Camera) }
-                        }
-                    }
-                    LibraryRow(
-                        index = if (canUseCamera) 1 else 0,
-                        count = if (canUseCamera) 2 else 1,
-                        icon = R.drawable.ic_library_photos,
-                        title = stringResource(R.string.library_imported),
-                        // Blank for the moment it takes to read, rather than a row that grows.
-                        supporting = imported?.let {
-                            if (it.isEmpty()) stringResource(R.string.home_on_phone_none)
-                            else stringResource(R.string.home_on_phone, photoCount(it.size))
-                        } ?: " ",
-                    ) { onOpenLibrary(ViewerSource.Imported) }
-                    PhotoAccessRow(photoAccess)
+                AnimatedVisibility(
+                    canUseCamera,
+                    enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                    exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                ) {
+                    CameraPhotosRow(count = library.items.size, isRead = library.indexed, Modifier.padding(top = 16.dp), onOpenLibrary)
                 }
             }
         }
@@ -220,10 +171,6 @@ private fun Section(traversal: Float = 0f, content: @Composable ColumnScope.() -
             .widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 16.dp),
         content = content,
     )
-
-@Composable
-private fun photoCount(count: Int) =
-    if (count == 0) stringResource(R.string.home_no_photos) else pluralStringResource(R.plurals.home_photos, count, count)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -251,17 +198,27 @@ private fun homeBarHeight(): Dp =
 @Composable
 internal fun homeHeroTop(): Dp = homeBarHeight() + homeStatusHeight()
 
+/** The way to the photos on the camera. [isRead] once the whole card is: until then no photos may just mean none yet. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun LibraryRow(index: Int, count: Int, icon: Int, title: String, supporting: String, onClick: () -> Unit) {
+private fun CameraPhotosRow(count: Int, isRead: Boolean, modifier: Modifier, onClick: () -> Unit) {
     SegmentedListItem(
         onClick = onClick,
-        shapes = ListItemDefaults.segmentedShapes(index, count),
+        shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+        modifier = modifier,
         colors = groupedListColors(),
-        leadingContent = { Icon(painterResource(icon), contentDescription = null) },
-        supportingContent = { Text(supporting) },
+        leadingContent = { Icon(painterResource(R.drawable.ic_library_card), contentDescription = null) },
+        supportingContent = {
+            Text(
+                when {
+                    count > 0 -> pluralStringResource(R.plurals.home_photos, count, count)
+                    isRead -> stringResource(R.string.home_no_photos)
+                    else -> stringResource(R.string.library_status_reading)
+                },
+            )
+        },
         trailingContent = { Icon(painterResource(R.drawable.ic_library_chevron), contentDescription = null) },
-    ) { Text(title) }
+    ) { Text(stringResource(R.string.library_on_camera)) }
 }
 
 /** The space for the model on a page in a [window] of this height. None if it is so low that the rest would be out of sight. */

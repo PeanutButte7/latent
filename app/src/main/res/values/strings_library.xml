@@ -2,7 +2,6 @@
 <resources>
     <!-- Home -->
     <string name="library_on_camera">On camera</string>
-    <string name="library_imported">On this phone</string>
     <string name="library_back">Back</string>
     <string name="library_open_remote">Open remote</string>
     <string name="library_open_settings">Settings</string>
@@ -21,7 +20,7 @@
     <string name="library_status_permission">Rangefinder needs permission to find nearby devices</string>
     <string name="library_status_location_off">Location is off</string>
     <string name="library_status_connected">Connected to %1$s</string>
-    <string name="library_status_checking">Connected to %1$s, checking for new photos</string>
+    <string name="library_status_connected_reading">Connected to %1$s, reading the memory card</string>
     <string name="library_status_reading">Reading the memory card</string>
     <string name="library_status_open_failed">The camera did not open its photos</string>
     <string name="library_status_remote_in_use">Remote is using the camera</string>
@@ -84,19 +83,6 @@
     <string name="library_connect_hint">Connect over Wi-Fi to see the photos on the camera</string>
     <string name="library_camera_empty">No photos on the memory card</string>
     <string name="library_camera_empty_hint">New photos appear here as you take them</string>
-    <string name="library_imported_empty">Nothing on this phone yet</string>
-    <string name="library_imported_empty_hint">Photos from the camera appear here, whichever app brought them</string>
-    <!-- The same while photos from other apps cannot be seen. One of the sentences below follows -->
-    <string name="library_imported_empty_ours">Nothing imported with Rangefinder yet</string>
-
-    <!-- Access to photos that other apps saved -->
-    <string name="library_access_none">Camera photos that other apps brought to this phone are not counted</string>
-    <string name="library_access_selected">Only the photos you selected are counted. To find all camera photos, allow access to all</string>
-    <string name="library_access_allow">Allow access</string>
-    <string name="library_access_allow_all">Allow all</string>
-    <string name="library_access_settings">Open settings</string>
-
-    <string name="library_action_browse_camera">Show photos on camera</string>
 
     <!-- Selection -->
     <plurals name="library_selected">
@@ -111,7 +97,7 @@
 
     <!-- Cells -->
     <string name="library_cell_loading">Photo, loading</string>
-    <string name="library_badge_imported">On this phone</string>
+    <string name="library_badge_imported">Imported</string>
     <string name="library_badge_raw">RAW</string>
     <string name="library_badge_movie">Movie</string>
 
@@ -163,7 +149,6 @@
     <string name="viewer_info_dimensions">Dimensions</string>
     <string name="viewer_info_dimensions_value">%1$d × %2$d</string>
     <string name="viewer_info_size">Size</string>
-    <string name="viewer_info_folder">Folder on this phone</string>
     <string name="viewer_info_exposure">Exposure</string>
 
     <!-- Home -->
@@ -173,27 +158,11 @@
     <string name="home_state_nearby">Nearby</string>
     <string name="home_state_not_connected">Not connected</string>
     <string name="home_state_away">Off or out of range</string>
-    <string name="home_checking">Checking for new photos</string>
     <plurals name="home_shots_remaining">
         <item quantity="one">%1$d shot left on the card</item>
         <item quantity="other">%1$d shots left on the card</item>
     </plurals>
     <string name="home_remote">Remote</string>
-    <plurals name="home_new_photos">
-        <item quantity="one">%1$d new photo</item>
-        <item quantity="other">%1$d new photos</item>
-    </plurals>
-    <string name="home_new_photos_hint">Not on this phone yet</string>
-    <string name="home_new_photos_so_far">Not on this phone yet. Still checking the card</string>
-    <!-- The same two while photos that other apps saved cannot be seen -->
-    <string name="home_new_photos_hint_ours">Not imported with Rangefinder yet</string>
-    <string name="home_new_photos_so_far_ours">Not imported with Rangefinder yet. Still checking the card</string>
-    <!-- For example "320 of 1631 photos checked" -->
-    <string name="home_checked">%1$d of %2$d photos checked</string>
-    <!-- Under "On this phone". For example "86 photos from the camera" -->
-    <string name="home_on_phone">%1$s from the camera</string>
-    <string name="home_on_phone_none">Photos you import from the camera are kept here</string>
-    <string name="home_up_to_date">All photos are on this phone</string>
     <string name="home_stop">Stop</string>
     <string name="home_import_problems">Some photos were not imported</string>
     <string name="home_no_photos">No photos</string>
@@ -201,6 +170,4 @@
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>
     </plurals>
-    <!-- For example "240 photos, 12 new" -->
-    <string name="home_photos_with_new">%1$s, %2$d new</string>
 </resources>

@@ -45,7 +45,7 @@ Dev switches, such as the demo camera: see `DevSwitches.kt`.
     elsewhere `(applicationContext as RangefinderApp).graph`.
   - `link/`: `CameraLink` contract, `link/fake` for demo mode, `link/real` for the real camera.
     `WifiKeeper` connects Wi-Fi when the app opens and lets go of it in the background.
-  - `media/`: photos on the camera and on the phone, request scheduling, caches, importing.
+  - `media/`: photos on the camera, request scheduling, caches, importing, and which photos this app imported.
   - `settings/AppSettings.kt`: DataStore preferences.
   - `ui/nav`: routes and nav graph. `ui/<screen>`: one package per screen.
   - `ui/home/hero`: the 3D model of the camera, drawn with Filament. Its files come from `tools/camera-model`.

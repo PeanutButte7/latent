@@ -1,23 +1,15 @@
 package dev.rangefinder.media
 
 import android.content.Context
-import android.os.CancellationSignal
-import android.util.Size
 import coil3.ImageLoader
-import coil3.asImage
 import coil3.decode.DataSource
 import coil3.decode.ImageSource
 import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
-import coil3.fetch.ImageFetchResult
 import coil3.fetch.SourceFetchResult
 import coil3.key.Keyer
 import coil3.memory.MemoryCache
 import coil3.request.Options
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.withContext
 import okio.Buffer
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -39,21 +31,12 @@ class CameraImage(
     override fun hashCode() = 31 * key.hashCode() + rendition.hashCode()
 }
 
-/** Coil model for a small image of an imported photo or movie, from the system's own cache. */
-data class ImportedThumbnail(val item: ImportedItem)
-
 internal fun mediaImageLoader(context: Context, camera: CameraLibrary): ImageLoader =
     ImageLoader.Builder(context)
         .components {
             add(Keyer<CameraImage> { data, _ -> "camera:${data.rendition}:${data.key.value}:${data.orientation}" })
             add(
                 Fetcher.Factory<CameraImage> { data, options, _ -> CameraImageFetcher(data, options, camera) },
-            )
-            add(
-                Keyer<ImportedThumbnail> { data, _ -> "imported:${data.item.id}:${data.item.sizeBytes}" },
-            )
-            add(
-                Fetcher.Factory<ImportedThumbnail> { data, options, _ -> ImportedThumbnailFetcher(data.item, options) },
             )
         }
         .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.25).build() }
@@ -73,27 +56,6 @@ private class CameraImageFetcher(
             mimeType = "image/jpeg",
             dataSource = DataSource.DISK,
         )
-    }
-}
-
-private class ImportedThumbnailFetcher(
-    private val item: ImportedItem,
-    private val options: Options,
-) : Fetcher {
-    override suspend fun fetch(): FetchResult = withContext(Dispatchers.IO) {
-        val signal = CancellationSignal()
-        val onCancel = currentCoroutineContext()[Job]?.invokeOnCompletion { signal.cancel() }
-        try {
-            val bitmap = options.context.contentResolver.loadThumbnail(item.uri, Size(EDGE, EDGE), signal)
-            ImageFetchResult(bitmap.asImage(), isSampled = true, dataSource = DataSource.DISK)
-        } finally {
-            onCancel?.dispose()
-        }
-    }
-
-    private companion object {
-        /** The largest size the system keeps ready-made. */
-        const val EDGE = 512
     }
 }
 

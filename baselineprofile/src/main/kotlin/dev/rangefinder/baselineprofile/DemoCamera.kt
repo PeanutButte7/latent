@@ -58,8 +58,9 @@ internal fun MacrobenchmarkScope.await(selector: BySelector, within: Long = SOON
 /** Waits until all files are read, which is when the app stores the list for its next start. */
 internal fun MacrobenchmarkScope.visitLibrary() {
     start()
-    // Only once the whole card is known can the app tell which of its photos are new.
-    await(By.text(Pattern.compile(".*, \\d+ new")), CONNECTED_WITHIN + READ_WITHIN)
+    awaitConnected()
+    // Below the status from the moment it says "Connected".
+    check(device.wait(Until.gone(By.text("Reading the memory card")), READ_WITHIN)) { "The card is still being read" }
     settle()
 }
 

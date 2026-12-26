@@ -1,6 +1,5 @@
 package dev.rangefinder.ui.nav
 
-import androidx.annotation.Keep
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -9,24 +8,16 @@ data object Pairing
 @Serializable
 data object Home
 
-/** The photos of [source], with all of the screen. */
+/** The photos on the camera, with all of the screen. */
 @Serializable
-data class Library(val source: ViewerSource)
+data object Library
 
 @Serializable
 data object Remote
 
-/**
- * @param startHandle which item to open first: `MediaHandle.value` for [ViewerSource.Camera],
- * the MediaStore id for [ViewerSource.Imported].
- */
+/** @param startHandle `MediaHandle.value` of the photo on the camera to open first. */
 @Serializable
-data class Viewer(val source: ViewerSource, val startHandle: Long)
+data class Viewer(val startHandle: Long)
 
 @Serializable
 data object Settings
-
-/** The two lists of photos: those on the camera, and those imported to the phone. */
-@Keep
-@Serializable
-enum class ViewerSource { Camera, Imported }

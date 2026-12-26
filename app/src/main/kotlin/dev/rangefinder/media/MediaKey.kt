@@ -14,7 +14,8 @@ import java.time.temporal.ChronoUnit
  */
 @JvmInline
 value class MediaKey(val value: String) {
-    internal val fileName get() = value.substringBefore('|')
+    /** The same as [CameraFile.nameAndTime]. */
+    internal val nameAndTime get() = value.substringBeforeLast('|')
 }
 
 /** What the camera said about a file, with the key derived from it. */

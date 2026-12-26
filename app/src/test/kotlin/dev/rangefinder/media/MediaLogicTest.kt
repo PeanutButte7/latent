@@ -7,7 +7,6 @@ import dev.rangefinder.ui.common.PhotoScale
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -59,24 +58,44 @@ class MediaLogicTest {
         assertEquals(emptyList<Any>(), snapshots.load("camera"))
     }
 
+    private fun item(id: Long, name: String) = ImportedItem(id, name, "image/jpeg", MediaKind.Jpeg, 500, null, null)
+
     @Test
-    fun `finds imports by ledger, or by name and size without one`() {
-        fun item(id: Long, name: String, size: Long) =
-            ImportedItem(id, name, "image/jpeg", MediaKind.Jpeg, size, null, null, null)
+    fun `finds what the ledger knows, as long as it is on the phone`() {
         val file = CameraFile(mediaInfo("DSCF0001.JPG", size = 500))
-        val renamed = item(7, "DSCF0001 (1).JPG", 500)
-        assertEquals(renamed, ImportedIndex(listOf(renamed), ImportHistory()).find(file))
-        assertNull(ImportedIndex(listOf(item(7, "DSCF0001.JPG", 400)), ImportHistory()).find(file))
+        val imported = mapOf(file.key to 7L)
+        val renamed = item(7, "DSCF0001 (1).JPG")
+        assertEquals(renamed, ImportedIndex(listOf(renamed), imported).find(file))
+        assertNull("deleted from the phone", ImportedIndex(emptyList(), imported).find(file))
+        assertNull("not in the ledger", ImportedIndex(listOf(renamed), emptyMap()).find(file))
+        assertNull("the id is another photo's by now", ImportedIndex(listOf(item(7, "DSCF9999.JPG")), imported).find(file))
+    }
 
-        val edited = item(7, "DSCF0001.JPG", 400)
-        val history = ImportHistory(imported = mapOf(file.key to 7L))
-        assertEquals(edited, ImportedIndex(listOf(edited), history).find(file))
-        // The id was given to another file after the media database was rebuilt.
-        assertNull(ImportedIndex(listOf(item(7, "DSCF9999.JPG", 400)), history).find(file))
+    @Test
+    fun `finds an import whose size the camera has only told since, or not yet`() {
+        val before = CameraFile(mediaInfo(size = null))
+        val after = CameraFile(mediaInfo(size = 500))
+        val copy = item(7, "DSCF4127.JPG")
+        assertEquals(copy, ImportedIndex(listOf(copy), mapOf(before.key to 7L)).find(after))
+        assertEquals(copy, ImportedIndex(listOf(copy), mapOf(after.key to 7L)).find(before))
+        val later = CameraFile(mediaInfo(size = null, taken = 1_750_000_001_000))
+        assertNull("another photo of the same name", ImportedIndex(listOf(copy), mapOf(before.key to 7L)).find(later))
+        val timeless = CameraFile(mediaInfo(size = 400, taken = null))
+        val other = CameraFile(mediaInfo(size = 500, taken = null))
+        assertNull("the name alone", ImportedIndex(listOf(copy), mapOf(timeless.key to 7L)).find(other))
+    }
 
-        assertFalse(ImportedIndex(emptyList(), history).isNew(file))
-        assertTrue(ImportedIndex(emptyList(), ImportHistory()).isNew(file))
-        assertFalse(ImportedIndex(emptyList(), ImportHistory(refused = setOf(file.key))).isNew(file))
+    @Test
+    fun `reads a ledger with lines of earlier versions, and broken ones`() = runTest {
+        val file = folder.newFile()
+        val key = mediaKey(mediaInfo())
+        file.writeText("R\tA.RAF|-|-\nS\tB.JPG|-|-\t1000\n\nI\nI\tC.JPG|-|-\nI\tD.JPG|-|-\tx\nI\t${key.value}\t7\n")
+        val ledger = ImportLedger(file)
+        ledger.load()
+        assertEquals(mapOf(key to 7L), ledger.imported.value)
+        val another = mediaKey(mediaInfo("E.JPG"))
+        ledger.recordImported(another, 8)
+        assertEquals(mapOf(key to 7L, another to 8L), ImportLedger(file).also { it.load() }.imported.value)
     }
 
     @Test

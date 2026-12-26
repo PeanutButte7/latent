@@ -17,7 +17,6 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,9 +38,6 @@ import kotlin.time.TimeSource
  * One file on the card. The object stays the same while its [file] info arrives, so the list
  * does not change, and the grid does not recompose, each time one more file is described.
  */
-/** @param total how many files the card holds. @param complete whether all of them have been checked. */
-class CheckedFiles(val files: List<CameraItem> = emptyList(), val total: Int = 0, val complete: Boolean = false)
-
 class CameraItem internal constructor(val handle: MediaHandle, known: CameraFile? = null) {
     /** Stable within the list, and what the viewer route carries. */
     val id: Long get() = handle.value.toLong()
@@ -146,23 +142,6 @@ class CameraLibrary(
 
     /** Counts confirmed files, for observers that derive something from all of them. */
     private val confirmations = MutableStateFlow(0)
-
-    /** Every file confirmed in the current session; empty until the whole card is indexed. */
-    val confirmedFiles: Flow<List<CameraItem>> =
-        combine(_state, confirmations, scheduler.session) { state, _, session ->
-            if (!state.indexed || session == null) emptyList()
-            else state.items.filter { it.confirmedIn === session }
-        }
-
-    /**
-     * The files confirmed so far in the current session, newest first. Reading a full card takes minutes, and
-     * the newest files, which are the ones not imported yet, are read first: there is no need to wait.
-     */
-    val checkedFiles: Flow<CheckedFiles> =
-        combine(_state, confirmations, scheduler.session) { state, _, session ->
-            if (session == null) CheckedFiles()
-            else CheckedFiles(state.items.filter { it.confirmedIn === session }, state.items.size, state.indexed)
-        }
 
     private val _layoutChanges = MutableStateFlow(0)
 
@@ -533,7 +512,7 @@ class CameraLibrary(
                     shapes.findColor(file)?.let(item::learnColor)
                 }
             }
-            // Proven in an earlier session, so new photos need no preview for it either. Shapes are only
+            // Proven in an earlier session, so photos taken since need no preview for it either. Shapes are only
             // taken from the file info after that, so they cannot have confirmed themselves.
             if (infoOrientation == InfoOrientation.Unproven && known.any { it.confirmsInfo() }) {
                 infoOrientation = InfoOrientation.Proven

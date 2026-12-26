@@ -86,7 +86,6 @@ import dev.rangefinder.media.ImportManager
 import dev.rangefinder.media.ImportPhase
 import dev.rangefinder.settings.LiveViewTurn
 import dev.rangefinder.ui.common.rememberReduceMotion
-import dev.rangefinder.ui.nav.ViewerSource
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.launch
 
@@ -94,7 +93,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun RemoteScreen(
     onBack: () -> Unit,
-    onOpenViewer: (source: ViewerSource, startHandle: Long) -> Unit,
+    onOpenViewer: (startHandle: Long) -> Unit,
 ) {
     val graph = LocalAppGraph.current
     val model = viewModel { RemoteViewModel(graph) }
@@ -152,7 +151,7 @@ fun RemoteScreen(
         onOpenLastShot = { shot ->
             shot.handle?.let {
                 controller.onOpeningViewer()
-                onOpenViewer(ViewerSource.Camera, it.value.toLong())
+                onOpenViewer(it.value.toLong())
             }
         },
     )

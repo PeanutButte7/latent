@@ -56,24 +56,23 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.R
+import dev.rangefinder.media.CameraItem
 import dev.rangefinder.media.ImportFailure
 import dev.rangefinder.media.ImportStatus
 import dev.rangefinder.media.LibraryPhase
 import dev.rangefinder.ui.common.openInPhotos
 import dev.rangefinder.ui.common.rememberImportStarter
-import dev.rangefinder.ui.common.sharePhotos
+import dev.rangefinder.ui.common.sharePhoto
 import dev.rangefinder.ui.home.ConnectionStatus
 import dev.rangefinder.ui.home.HomeViewModel
 import dev.rangefinder.ui.home.StatusAction
 import dev.rangefinder.ui.home.rememberStatusActions
-import dev.rangefinder.ui.nav.ViewerSource
 import kotlinx.coroutines.flow.collectLatest
 
 /** One photo at a time, over black. See `Viewer` in ui/nav for what [startHandle] holds. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ViewerScreen(
-    source: ViewerSource,
     startHandle: Long,
     /** Whose [HomeViewModel] this shares, for its way to the camera. */
     home: ViewModelStoreOwner,
@@ -90,11 +89,12 @@ fun ViewerScreen(
         onPauseOrDispose { media.camera.onScreenPaused() }
     }
 
-    val entries = viewerEntries(source)
-    val phase = media.camera.state.collectAsStateWithLifecycle().value.phase
+    val library by media.camera.state.collectAsStateWithLifecycle()
+    val items = library.items
+    val phase = library.phase
     // Stays true afterwards, so that deleting the first photo does not close the rest.
     var opened by rememberSaveable { mutableStateOf(false) }
-    if (!opened && entries?.any { it.id == startHandle } == true) opened = true
+    if (!opened && items.any { it.id == startHandle }) opened = true
 
     val scope = rememberCoroutineScope()
     val dismiss = remember { DismissState(scope) }
@@ -111,17 +111,17 @@ fun ViewerScreen(
             },
     ) {
         when {
-            opened && entries != null -> {
-                if (entries.isEmpty()) LaunchedEffect(Unit) { onBack() }
-                else ViewerPager(entries, startHandle, dismiss, source, connection, onBack)
+            opened -> {
+                if (items.isEmpty()) LaunchedEffect(Unit) { onBack() }
+                else ViewerPager(items, startHandle, dismiss, connection, onBack)
             }
             // A photo just taken in Remote shows up once the gallery has been read again.
-            entries == null || (source == ViewerSource.Camera && phase == LibraryPhase.Opening) -> {
+            phase == LibraryPhase.Opening -> {
                 LoadingIndicator(Modifier.align(Alignment.Center))
                 BackBar(null, onBack)
             }
             else -> {
-                val needsCamera = source == ViewerSource.Camera && phase != LibraryPhase.Live
+                val needsCamera = phase != LibraryPhase.Live
                 Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         stringResource(if (needsCamera) R.string.library_connect_hint else R.string.viewer_not_found),
@@ -136,51 +136,34 @@ fun ViewerScreen(
     }
 }
 
-/** Null while loading. */
-@Composable
-private fun viewerEntries(source: ViewerSource): List<ViewerEntry>? {
-    val media = LocalAppGraph.current.media
-    return when (source) {
-        ViewerSource.Camera -> {
-            val state by media.camera.state.collectAsStateWithLifecycle()
-            remember(state.items) { state.items.map(ViewerEntry::OnCamera) }
-        }
-        ViewerSource.Imported -> {
-            val items by media.imported.items.collectAsStateWithLifecycle()
-            remember(items) { items?.map(ViewerEntry::OnPhone) }
-        }
-    }
-}
-
 @Composable
 private fun ViewerPager(
-    entries: List<ViewerEntry>,
+    items: List<CameraItem>,
     startHandle: Long,
     dismiss: DismissState,
-    source: ViewerSource,
     connection: ViewerConnection,
     onBack: () -> Unit,
 ) {
     val pager = rememberPagerState(
-        initialPage = remember { entries.indexOfFirst { it.id == startHandle }.coerceAtLeast(0) },
-    ) { entries.size }
+        initialPage = remember { items.indexOfFirst { it.id == startHandle }.coerceAtLeast(0) },
+    ) { items.size }
     var barsWanted by rememberSaveable { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     var showInfo by rememberSaveable { mutableStateOf(false) }
-    val forward = rememberDirection(entries, pager)
+    val forward = rememberDirection(items, pager)
 
     HorizontalPager(
         pager,
         Modifier.fillMaxSize(),
-        key = { entries[it].id },
+        key = { items[it].id },
         beyondViewportPageCount = 1,
         pageSpacing = 16.dp,
         // The photo in view stays when the camera goes. The ones next to it may never have been fetched.
-        userScrollEnabled = !zoomed && (source == ViewerSource.Imported || connection.isThere),
+        userScrollEnabled = !zoomed && connection.isThere,
     ) { page ->
-        entries.getOrNull(page)?.let { entry ->
+        items.getOrNull(page)?.let { item ->
             ViewerPage(
-                photo = rememberPhoto(entry),
+                photo = rememberPhoto(item),
                 isCurrent = page == pager.settledPage,
                 isNext = if (forward) page > pager.settledPage else page < pager.settledPage,
                 dismiss = dismiss,
@@ -191,7 +174,7 @@ private fun ViewerPager(
         }
     }
 
-    val current = entries.getOrNull(pager.currentPage) ?: return
+    val current = items.getOrNull(pager.currentPage) ?: return
     val photo = rememberPhoto(current)
     val motion = MaterialTheme.motionScheme
     AnimatedVisibility(
@@ -213,9 +196,9 @@ private fun ViewerPager(
  * the camera, one page further than the pager itself prepares.
  */
 @Composable
-private fun rememberDirection(entries: List<ViewerEntry>, pager: PagerState): Boolean {
+private fun rememberDirection(items: List<CameraItem>, pager: PagerState): Boolean {
     val media = LocalAppGraph.current.media
-    val current by rememberUpdatedState(entries)
+    val current by rememberUpdatedState(items)
     var forward by remember { mutableStateOf(true) }
     LaunchedEffect(pager, media) {
         var last = pager.settledPage
@@ -223,10 +206,9 @@ private fun rememberDirection(entries: List<ViewerEntry>, pager: PagerState): Bo
             if (page != last) forward = page > last
             last = page
             for (distance in 1..PAGES_AHEAD) {
-                val next = current.getOrNull(if (forward) page + distance else page - distance)
-                if (next !is ViewerEntry.OnCamera) continue
-                val onPhone = next.item.file.value?.let { media.imported.index.value?.find(it) } != null
-                if (!onPhone) media.camera.loadNext(next.item)
+                val next = current.getOrNull(if (forward) page + distance else page - distance) ?: continue
+                val isImported = next.file.value?.let { media.imported.index.value?.find(it) } != null
+                if (!isImported) media.camera.loadNext(next)
             }
         }
     }
@@ -270,7 +252,7 @@ private fun ActionBar(photo: Photo, connection: ViewerConnection, onInfo: () -> 
             }
             if (photo.copy != null) {
                 Action(R.drawable.ic_library_share, stringResource(R.string.library_share)) {
-                    context.sharePhotos(listOf(photo.copy))
+                    context.sharePhoto(photo.copy)
                 }
             }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {

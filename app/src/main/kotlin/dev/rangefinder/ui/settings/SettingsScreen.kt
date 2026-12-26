@@ -116,7 +116,7 @@ fun SettingsScreen(
             values?.let {
                 CameraSection(graph, it)
                 GeotaggingSection(graph, it, enabled = it.geotagging)
-                ImportSection(graph, it)
+                ConnectionSection(graph)
                 RemoteSection(graph, it)
                 TroubleshootingSection(graph, it, snackbar)
                 AboutSection()
@@ -127,7 +127,6 @@ fun SettingsScreen(
 
 private data class SettingsValues(
     val geotagging: Boolean,
-    val autoImport: Boolean,
     val gridOverlay: Boolean,
     val volumeKeyShutter: Boolean,
     val demoMode: Boolean,
@@ -137,7 +136,7 @@ private data class SettingsValues(
 )
 
 private fun AppSettings.values(): Flow<SettingsValues> =
-    combine(geotagging, autoImport, gridOverlay, volumeKeyShutter, demoMode, ::SettingsValues)
+    combine(geotagging, gridOverlay, volumeKeyShutter, demoMode, ::SettingsValues)
         .combine(cameraLook) { values, look -> values.copy(look = look) }
         .combine(geotagNotification) { values, shown -> values.copy(geotagNotification = shown) }
         .combine(geotagWarning) { values, on -> values.copy(geotagWarning = on) }
@@ -353,20 +352,14 @@ private fun geotagStateText(state: GeotagState): String {
 }
 
 @Composable
-private fun ImportSection(graph: AppGraph, values: SettingsValues) {
+private fun ConnectionSection(graph: AppGraph) {
     val autoConnect by graph.settings.autoConnectWifi.collectAsStateWithLifecycle(initialValue = true)
-    SettingsGroup(stringResource(R.string.settings_import), buildList {
+    SettingsGroup(stringResource(R.string.settings_connection), buildList {
         switch(
             title = stringResource(R.string.settings_auto_connect),
             supporting = stringResource(R.string.settings_auto_connect_text),
             checked = autoConnect,
             onCheckedChange = { graph.scope.launch { graph.settings.setAutoConnectWifi(it) } },
-        )
-        switch(
-            title = stringResource(R.string.settings_auto_import),
-            supporting = stringResource(R.string.settings_auto_import_text),
-            checked = values.autoImport,
-            onCheckedChange = { graph.scope.launch { graph.settings.setAutoImport(it) } },
         )
     })
 }

@@ -49,7 +49,7 @@ import kotlinx.coroutines.flow.combine
 
 private val GAP = 2.dp
 
-/** What both libraries' grids share: columns, pinching, selecting. [cell] draws one photo, cropped to a square or whole. */
+/** The grid itself: columns, pinching, selecting. [cell] draws one photo, cropped to a square or whole. */
 @Composable
 internal fun <T : Any> PhotoGrid(
     items: List<T>,

@@ -47,9 +47,6 @@ import dev.rangefinder.media.CameraImage
 import dev.rangefinder.media.CameraItem
 import dev.rangefinder.media.CameraLibrary
 import dev.rangefinder.media.ImportedIndex
-import dev.rangefinder.media.ImportedItem
-import dev.rangefinder.media.ImportedThumbnail
-import dev.rangefinder.media.LIKELY_ASPECT_RATIO
 import dev.rangefinder.media.Rendition
 import dev.rangefinder.media.RequestPriority
 import dev.rangefinder.media.aspectRatio
@@ -63,12 +60,6 @@ import kotlinx.coroutines.flow.collectLatest
 private fun cellRatio(aspectRatio: Float) = aspectRatio.coerceIn(0.5f, 3f)
 
 internal fun cameraAspectRatio(item: CameraItem) = cellRatio(aspectRatio(item.file.value, item.shape.value))
-
-internal fun importedAspectRatio(item: ImportedItem): Float {
-    val width = item.widthPx ?: 0
-    val height = item.heightPx ?: 0
-    return if (width > 0 && height > 0) cellRatio(width.toFloat() / height) else LIKELY_ASPECT_RATIO
-}
 
 /** With [square] the photo is cropped to fill the cell, otherwise the cell has its shape. */
 @Composable
@@ -226,35 +217,14 @@ private fun CameraPhoto(
 }
 
 @Composable
-internal fun ImportedCell(item: ImportedItem, imageLoader: ImageLoader, square: Boolean, sheen: Sheen) {
-    val context = LocalContext.current
-    var isSettled by remember(item) { mutableStateOf(false) }
-    val isWaiting = rememberIsWaiting(item, isSettled)
-    CellFrame(item.fileName, item.kind, isImported = false, sheen = sheen.takeIf { isWaiting }) {
-        val thumbnail = remember(item) {
-            ImageRequest.Builder(context)
-                .data(ImportedThumbnail(item))
-                .crossfade(FADE_MS)
-                .build()
-        }
-        val scale = PhotoScale(item.widthPx?.let { width -> item.heightPx?.let { width to it } }, square)
-        AsyncImage(
-            thumbnail, null, imageLoader, Modifier.fillMaxSize(), contentScale = scale,
-            onSuccess = { isSettled = true },
-            onError = { isSettled = true },
-        )
-    }
-}
-
-@Composable
 private fun CellFrame(
     fileName: String?,
     kind: MediaKind?,
     isImported: Boolean,
-    modifier: Modifier = Modifier,
-    placeholder: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    modifier: Modifier,
+    placeholder: Color,
     /** Passes over the placeholder while the cell waits; null if it does not. */
-    sheen: Sheen? = null,
+    sheen: Sheen?,
     photo: @Composable BoxScope.() -> Unit,
 ) {
     val description = listOfNotNull(

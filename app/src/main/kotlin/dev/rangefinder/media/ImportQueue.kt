@@ -26,8 +26,6 @@ enum class ImportFailure {
 
 data class ImportEntry(
     val file: CameraFile,
-    /** Started by auto-import rather than by the user. */
-    val automatic: Boolean,
     val status: ImportStatus = ImportStatus.Queued,
     val failure: ImportFailure? = null,
     val attempts: Int = 0,
@@ -51,25 +49,17 @@ data class ImportQueue(val entries: List<ImportEntry> = emptyList()) {
 
     operator fun get(key: MediaKey): ImportEntry? = entries.find { it.key == key }
 
-    /** What to do next: things the user asked for before automatic ones, otherwise in order. */
-    fun next(): ImportEntry? {
-        val queued = entries.filter { it.status == ImportStatus.Queued }
-        return queued.find { !it.automatic } ?: queued.firstOrNull()
-    }
+    /** What to do next. */
+    fun next(): ImportEntry? = entries.find { it.status == ImportStatus.Queued }
 
     /** Adds [files]. Starts a new batch if nothing is active; never imports a file twice at once. */
-    fun enqueue(files: List<CameraFile>, automatic: Boolean): ImportQueue {
+    fun enqueue(files: List<CameraFile>): ImportQueue {
         val batch = if (isActive) entries else emptyList()
         val requested = files.associateBy { it.key }
-        val kept = batch.mapNotNull { entry ->
-            when {
-                entry.key !in requested -> entry
-                entry.status.isActive -> entry.copy(automatic = entry.automatic && automatic)
-                else -> null // Asked for again: goes to the back as a fresh entry.
-            }
-        }
+        // What is over and asked for again goes to the back as a fresh entry.
+        val kept = batch.filter { it.key !in requested || it.status.isActive }
         val present = kept.mapTo(HashSet()) { it.key }
-        return ImportQueue(kept + requested.values.filter { it.key !in present }.map { ImportEntry(it, automatic) })
+        return ImportQueue(kept + requested.values.filter { it.key !in present }.map(::ImportEntry))
     }
 
     fun start(key: MediaKey) = update(key, ImportStatus.Queued) { it.copy(status = ImportStatus.Running) }
@@ -99,16 +89,8 @@ data class ImportQueue(val entries: List<ImportEntry> = emptyList()) {
         entries.map { if (it.status.isActive) it.copy(status = ImportStatus.Cancelled) else it },
     )
 
-    /** Leaves out what turns out to be on the phone already. */
-    fun skip(isHere: (CameraFile) -> Boolean): ImportQueue {
-        val skipped = entries.map {
-            if (it.status == ImportStatus.Queued && isHere(it.file)) it.copy(status = ImportStatus.Cancelled) else it
-        }
-        return if (skipped == entries) this else ImportQueue(skipped)
-    }
-
     fun retryFailed() = ImportQueue(
-        entries.map { if (it.status == ImportStatus.Failed) ImportEntry(it.file, automatic = false) else it },
+        entries.map { if (it.status == ImportStatus.Failed) ImportEntry(it.file) else it },
     )
 
     /** Drops the results once the user has seen them. */

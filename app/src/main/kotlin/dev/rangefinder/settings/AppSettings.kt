@@ -58,9 +58,6 @@ class AppSettings(context: Context) {
     val geotagWarning: Flow<Boolean> = read(GEOTAG_WARNING, false)
     suspend fun setGeotagWarning(enabled: Boolean) = write(GEOTAG_WARNING, enabled)
 
-    val autoImport: Flow<Boolean> = read(AUTO_IMPORT, false)
-    suspend fun setAutoImport(enabled: Boolean) = write(AUTO_IMPORT, enabled)
-
     val gridOverlay: Flow<Boolean> = read(GRID_OVERLAY, false)
     suspend fun setGridOverlay(enabled: Boolean) = write(GRID_OVERLAY, enabled)
 
@@ -119,7 +116,6 @@ class AppSettings(context: Context) {
         val GEOTAGGING = booleanPreferencesKey("geotagging")
         val GEOTAG_NOTIFICATION = booleanPreferencesKey("geotag_notification")
         val GEOTAG_WARNING = booleanPreferencesKey("geotag_warning")
-        val AUTO_IMPORT = booleanPreferencesKey("auto_import")
         val GRID_OVERLAY = booleanPreferencesKey("grid_overlay")
         val VOLUME_KEY_SHUTTER = booleanPreferencesKey("volume_key_shutter")
         val LENS_HOOD = stringPreferencesKey("lens_hood")

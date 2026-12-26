@@ -27,11 +27,12 @@ component already does by default, the Material default wins.
 ## Structure
 
 - **Home** is one page and where the app opens. Everything else is one tap from it, and back returns to it.
-  There is no navigation bar: besides the camera there are only two lists of photos, and neither is
-  a place of its own next to the camera.
-- **On camera** and **On this phone** are the two lists, each with all of the screen: a top app bar with a back
-  arrow, the name and the grid density. They slide in a short way over Home while it fades (Material's
-  shared axis), and back out the same way.
+  There is no navigation bar: besides the camera there is only the list of its photos, and that is
+  no place of its own next to the camera.
+- **On camera** is that list, with all of the screen: a top app bar with a back arrow, the name and the grid
+  density. It slides in a short way over Home while that fades (Material's shared axis), and back out the same way.
+- **What was imported** is in the phone's own gallery, in the album "Rangefinder". The app has no list of it, and
+  asks for no access to photos: it only knows the files it saved itself.
 - **Remote** is full screen, edge to edge, screen kept on.
 - **Viewer** is full screen over the library.
 - **Pairing** is a short guided flow shown when no camera is paired, with the camera itself on every page; see "Pairing".
@@ -70,12 +71,10 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
   looking. "Try again" looks for the camera at once, and says so while it does. Remote is not offered with
   Bluetooth alone, though its shutter would work: opening it starts Wi-Fi anyway.
 - **A card about one thing**, the most pressing: what the user has to do for the camera to connect; the
-  import under way, with Stop; what could not be imported; or new photos, with Import. If all photos are
-  imported a quiet line says so. With nothing to say there is no card. Without a connection it only ever says
-  what the user has to do, and the button above does it.
-- **On camera** and **On this phone**, as Material list items, with how many photos there are and how many of
-  them are new. "On camera" is there only while connected. While the app may not see photos that other apps saved, a
-  quiet line below says that they are not counted, with one button; see "On this phone" below.
+  import under way, with Stop; or what could not be imported. With nothing to say there is no card, which is the
+  usual case. Without a connection it only ever says what the user has to do, and the button above does it.
+- **On camera**, as a Material list item with how many photos there are. It is there only while connected; without a
+  connection the page ends with the button, or with the card.
 - What comes and goes with the connection fades and makes its room with Material's own motion. All of it is below
   the model, which therefore never moves on the page.
 - The state is announced once per change, with its detail. After it TalkBack goes to the buttons, then to the model
@@ -108,9 +107,11 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
   fetched only to find out which way up the photo belongs, or if there is no thumbnail. Both are
   cached on disk, so a second visit is instant.
 - Badges on a cell: imported (check), RAW, movie. Nothing else.
+- "Imported" goes by the app's own record, and by the photo still being in its album. What was deleted from the phone can
+  be imported again. Photos that other apps brought to the phone are not recognised, and nothing is ever called new or counted as such.
 - Long-press starts selection; dragging after a long-press extends it. In selection mode the top
   bar shows the count and an Import action.
-- Importing everything new is one tap, on the card on Home. The grids only import what is selected.
+- Only what the user chooses is imported: the open photo, or a selection in the grid, without those already imported.
 - Import progress is a Material progress indicator on Home and over the photos on the camera, and an ongoing notification;
   the grid stays usable during import. What is on screen comes first, and an import carries on where it
   stopped, so its progress never goes back.
@@ -124,24 +125,6 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
   the list is then where it was.
 - The camera is called by its model, "X100V", not by its Bluetooth name. Only the list of cameras to
   pair shows what they advertise.
-
-### On this phone
-
-- It means the camera's photos on this phone, whichever app brought them: our own album, every file that was once
-  recognised as one on the camera, and, so that it works before the camera was ever connected, every file with the
-  names an X100V gives by default (`DSCF` or `_DSF` and four digits). The count on Home is of what the list shows.
-- A photo that is here is never new, however it came: no "new" count, no automatic import, no Import in the viewer or
-  for a selection of nothing else, and the same badge. That holds for a reduced copy, too.
-- It is the same photo if the name is the same and the time of capture is, give or take whole time zones. If a time is
-  missing, the exact size has to be the same instead. Never by the name alone: numbers repeat. `PhotoMatching.kt` has the
-  rule and its reasons.
-- As with our own, a photo that was here and was deleted does not come back as new. It can still be imported by hand.
-- Seeing other apps' photos needs access to all photos. The app never asks by itself and works without. Until then
-  Home and the list say what is missing, with one button that asks, or opens Android's settings once Android does not
-  ask any more; and new photos are called "Not imported with Rangefinder yet". Access to selected photos is not
-  enough and has a sentence of its own.
-- Another app's photo can be viewed and shared like ours. The app deletes no photos, neither its own nor others'. Info
-  has the folder, and for a photo on the camera also the dimensions and size of the copy here, which may be smaller.
 
 ### The camera on Home
 

@@ -12,11 +12,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -29,7 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -41,55 +38,37 @@ import dev.rangefinder.media.ImportManager
 import dev.rangefinder.media.ImportPhase
 import dev.rangefinder.media.ImportQueue
 import dev.rangefinder.media.ImportStatus
-import dev.rangefinder.media.NewSoFar
 import dev.rangefinder.media.fraction
 import dev.rangefinder.media.position
 import dev.rangefinder.media.resultLines
 import dev.rangefinder.ui.theme.connected
 
 /** What the card on Home is about. Only one thing at a time, the most pressing. */
-internal enum class CardTopic { None, Help, Importing, ImportPaused, ImportProblems, NewPhotos, Checking, UpToDate }
+internal enum class CardTopic { None, Help, Importing, ImportPaused, ImportProblems }
 
-internal fun cardTopic(
-    status: ConnectionStatus?, queue: ImportQueue, phase: ImportPhase, newPhotos: Int, isUpToDate: Boolean,
-    isChecking: Boolean = false,
-): CardTopic = when {
+internal fun cardTopic(status: ConnectionStatus?, queue: ImportQueue, phase: ImportPhase): CardTopic = when {
     status?.needsUser == true -> CardTopic.Help
-    // Nothing about photos on the camera, nor an import, can be acted on without it.
+    // Nothing about an import can be acted on without the camera.
     status?.canUseCamera != true -> CardTopic.None
     queue.isActive && phase == ImportPhase.Running -> CardTopic.Importing
     queue.isActive -> CardTopic.ImportPaused
     queue.count(ImportStatus.Failed) + queue.count(ImportStatus.Refused) > 0 -> CardTopic.ImportProblems
-    newPhotos > 0 -> CardTopic.NewPhotos
-    // A full card takes minutes to read. Saying so beats a page that looks as if nothing were new.
-    isChecking -> CardTopic.Checking
-    isUpToDate -> CardTopic.UpToDate
     else -> CardTopic.None
 }
 
 /**
- * The one thing that matters now: what the user has to do for the camera to connect, the import under way, or the
- * photos that wait for one. Not there at all if there is nothing to say.
+ * The one thing that matters now: what the user has to do for the camera to connect, the import under way, or what
+ * could not be imported. Not there at all if there is nothing to say.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun HomeCard(
-    status: ConnectionStatus?,
-    imports: ImportManager,
-    newPhotos: Int,
-    isUpToDate: Boolean,
-    checking: NewSoFar?,
-    /** Whether photos other apps brought here are known, too. */
-    seesAllPhotos: Boolean,
-    onAction: (StatusAction) -> Unit,
-    onImport: () -> Unit,
-) {
+internal fun HomeCard(status: ConnectionStatus?, imports: ImportManager, onAction: (StatusAction) -> Unit) {
     val queue by imports.queue.collectAsState()
     val phase by imports.phase.collectAsState()
     val progress = imports.progress.collectAsState()
     val motion = MaterialTheme.motionScheme
     AnimatedContent(
-        cardTopic(status, queue, phase, newPhotos, isUpToDate, checking != null),
+        cardTopic(status, queue, phase),
         Modifier.fillMaxWidth(),
         transitionSpec = {
             fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) using
@@ -98,8 +77,8 @@ internal fun HomeCard(
         label = "card",
     ) { topic ->
         // What it said last stays while it leaves, instead of counting down to zero.
-        val last = remember { Last(status, queue, newPhotos) }
-        if (topic == cardTopic(status, queue, phase, newPhotos, isUpToDate, checking != null)) last.set(status, queue, newPhotos)
+        val last = remember { Last(status, queue) }
+        if (topic == cardTopic(status, queue, phase)) last.set(status, queue)
         when (topic) {
             CardTopic.None -> Box(Modifier.fillMaxWidth())
             CardTopic.Help -> last.status?.let { shown ->
@@ -134,40 +113,14 @@ internal fun HomeCard(
                     }
                 }
             }
-            CardTopic.NewPhotos -> Card(
-                pluralStringResource(R.plurals.home_new_photos, last.newPhotos, last.newPhotos),
-                stringResource(
-                    when {
-                        seesAllPhotos && checking == null -> R.string.home_new_photos_hint
-                        seesAllPhotos -> R.string.home_new_photos_so_far
-                        checking == null -> R.string.home_new_photos_hint_ours
-                        else -> R.string.home_new_photos_so_far_ours
-                    },
-                ),
-                action = { Button(onImport) { Text(stringResource(R.string.library_import)) } },
-            )
-            CardTopic.Checking -> Card(
-                stringResource(R.string.home_checking),
-                checking?.takeIf { it.total > 0 }?.let { stringResource(R.string.home_checked, it.checked, it.total) },
-                isNews = false,
-            )
-            CardTopic.UpToDate -> Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp),
-                Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
-            ) {
-                val color = MaterialTheme.colorScheme.onSurfaceVariant
-                Icon(painterResource(R.drawable.ic_library_imported), contentDescription = null, Modifier.size(20.dp), color)
-                Text(stringResource(R.string.home_up_to_date), color = color, style = MaterialTheme.typography.bodyMedium)
-            }
         }
     }
 }
 
-private class Last(var status: ConnectionStatus?, var queue: ImportQueue, var newPhotos: Int) {
-    fun set(status: ConnectionStatus?, queue: ImportQueue, newPhotos: Int) {
+private class Last(var status: ConnectionStatus?, var queue: ImportQueue) {
+    fun set(status: ConnectionStatus?, queue: ImportQueue) {
         this.status = status
         this.queue = queue
-        this.newPhotos = newPhotos
     }
 }
 

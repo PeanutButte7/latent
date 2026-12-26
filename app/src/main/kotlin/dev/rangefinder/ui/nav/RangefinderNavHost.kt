@@ -60,10 +60,8 @@ fun RangefinderNavHost(
         ) {
             HomeScreen(
                 onOpenRemote = dropUnlessResumed { navController.navigate(Remote) },
-                onOpenLibrary = { source -> navController.navigate(Library(source)) { launchSingleTop = true } },
-                onOpenViewer = { source, startHandle ->
-                    navController.navigate(Viewer(source, startHandle)) { launchSingleTop = true }
-                },
+                onOpenLibrary = { navController.navigate(Library) { launchSingleTop = true } },
+                onOpenViewer = { navController.navigate(Viewer(it)) { launchSingleTop = true } },
                 onOpenSettings = dropUnlessResumed { navController.navigate(Settings) },
             )
         }
@@ -74,30 +72,20 @@ fun RangefinderNavHost(
         ) { entry ->
             val home = remember(entry) { navController.getBackStackEntry<Home>() }
             LibraryScreen(
-                source = entry.toRoute<Library>().source,
                 home = home,
                 onBack = dropUnlessResumed { navController.popBackStack() },
-                onBrowseCamera = dropUnlessResumed {
-                    navController.navigate(Library(ViewerSource.Camera)) { popUpTo<Home>() }
-                },
-                onOpenViewer = { source, startHandle ->
-                    navController.navigate(Viewer(source, startHandle)) { launchSingleTop = true }
-                },
+                onOpenViewer = { navController.navigate(Viewer(it)) { launchSingleTop = true } },
             )
         }
         composable<Remote> {
             RemoteScreen(
                 onBack = dropUnlessResumed { navController.popBackStack() },
-                onOpenViewer = { source, startHandle ->
-                    navController.navigate(Viewer(source, startHandle)) { launchSingleTop = true }
-                },
+                onOpenViewer = { navController.navigate(Viewer(it)) { launchSingleTop = true } },
             )
         }
         composable<Viewer> { entry ->
-            val route = entry.toRoute<Viewer>()
             ViewerScreen(
-                source = route.source,
-                startHandle = route.startHandle,
+                startHandle = entry.toRoute<Viewer>().startHandle,
                 home = remember(entry) { navController.getBackStackEntry<Home>() },
                 onBack = dropUnlessResumed { navController.popBackStack() },
             )

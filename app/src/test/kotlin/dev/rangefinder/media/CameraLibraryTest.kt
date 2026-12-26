@@ -173,7 +173,7 @@ class CameraLibraryTest {
         second.library.state.first { it.indexed }
         assertTrue("took ${currentTime - live} ms", currentTime - live < 300)
         assertEquals(shapes, second.jpegs().associate { it.id to it.shape.value })
-        assertEquals(40, second.library.confirmedFiles.first { it.isNotEmpty() }.size)
+        assertEquals(40, second.files().count { second.library.isConfirmed(it.key, second.scheduler.session.value!!) })
     }
 
     @Test

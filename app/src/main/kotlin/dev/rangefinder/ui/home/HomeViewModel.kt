@@ -7,7 +7,6 @@ import dev.rangefinder.camera.CameraException
 import dev.rangefinder.link.LinkError
 import dev.rangefinder.link.LinkException
 import dev.rangefinder.link.LinkState
-import dev.rangefinder.media.CameraFile
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -37,13 +36,6 @@ internal class HomeViewModel(private val graph: AppGraph) : ViewModel() {
     ) { link, library, error, denied, trying ->
         connectionStatus(link, library.phase, library.indexed, error, denied, trying)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    /** New photos that are not already on their way to the phone. */
-    val importable: StateFlow<List<CameraFile>> = combine(media.imports.newSoFar, media.imports.queue) { soFar, queue ->
-        val new = soFar.files
-        val queued = queue.entries.filter { it.status.isActive }.mapTo(HashSet()) { it.key }
-        new.filter { it.key !in queued }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Null until read from disk, so the grid does not start out with the wrong size. */
     private val _savedColumns = MutableStateFlow<Int?>(null)
