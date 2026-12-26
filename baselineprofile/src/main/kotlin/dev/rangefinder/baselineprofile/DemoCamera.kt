@@ -27,6 +27,8 @@ class DemoCamera : ExternalResource() {
     /** Takes effect the next time the app's process starts. */
     fun switch(demo: Boolean, paired: Boolean) {
         shell("setprop debug.rangefinder.demo ${if (demo) 1 else 0}")
+        // Paired by its name, below.
+        shell("setprop debug.rangefinder.demo-model 0")
         shell("setprop debug.rangefinder.demo-paired ${if (paired) 1 else 0}")
     }
 
@@ -88,7 +90,7 @@ internal fun MacrobenchmarkScope.awaitPhotos() {
 }
 
 internal fun MacrobenchmarkScope.awaitPairing() {
-    await(By.text("Connect your X100V"))
+    await(By.text("Connect your camera"))
     settle()
 }
 

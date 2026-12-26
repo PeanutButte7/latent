@@ -19,6 +19,9 @@ internal sealed interface HeroStand {
     /** Whether the leaves in the lens are open. */
     val isOpen: Boolean
 
+    /** Whether a large camera stands there larger than a small one, instead of each filling its space alike. */
+    val isLifeSize: Boolean get() = false
+
     companion object {
         val all: List<HeroStand> get() = HeroStage.entries + SetupStage.entries
     }
@@ -89,6 +92,9 @@ internal enum class SetupStage(
         this(home.yaw, home.pitch, home.size, home.light, lamp, pulses, home.isOpen)
 
     val drifts get() = this == Intro
+
+    /** There they come one after the other. */
+    override val isLifeSize get() = this == Intro
 }
 
 internal fun heroStage(link: LinkState): HeroStage = when (link) {

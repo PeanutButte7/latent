@@ -1,6 +1,6 @@
 # Rangefinder
 
-Personal Android companion app for the Fujifilm X100V. One user, never published.
+Android companion app for Fujifilm cameras. Tested on the X100V only; say so wherever other cameras are mentioned.
 
 **Read `docs/DESIGN.md` before touching UI.**
 
@@ -48,7 +48,9 @@ Dev switches, such as the demo camera: see `DevSwitches.kt`.
   - `media/`: photos on the camera, request scheduling, caches, importing, and which photos this app imported.
   - `settings/AppSettings.kt`: DataStore preferences.
   - `ui/nav`: routes and nav graph. `ui/<screen>`: one package per screen.
-  - `ui/home/hero`: the 3D model of the camera, drawn with Filament. Its files come from `tools/camera-model`.
+  - `ui/home/hero`: the 3D model of the camera, drawn with Filament. Its files come from `tools/camera-model`,
+    one `assets/hero/<id>.glb` per camera. `RosterCamera` in `ui/common/CameraRoster.kt` lists the cameras and maps the paired one to a
+    model; one without a file is stood in for.
   - `ui/common`: helpers shared by more than one screen. `ui/theme`: the theme.
 - `:baselineprofile`: drives the installed app on an emulator to record the profile and to benchmark.
 

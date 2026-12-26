@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import dev.rangefinder.settings.CameraLook
 import dev.rangefinder.settings.LensHood
+import dev.rangefinder.ui.common.RosterCamera
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -14,7 +15,7 @@ import kotlin.math.round
 import kotlin.math.sign
 import kotlin.math.sin
 
-/** Parts of the model that do something. [node] is their name in camera.glb; see tools/camera-model. */
+/** Parts of the model that do something. [node] is their name in the camera's file; see tools/camera-model. */
 internal enum class HeroPart(val node: String?) {
     Lens("lens"),
     ShutterButton("shutter_button"),
@@ -49,19 +50,25 @@ internal data class Bounds(val center: Vec3, val half: Vec3) {
  *
  * @param hood where the lens hood of the [look] is; null if there is none on it. It is not one of the
  *   [parts], but counts as the lens.
+ * @param camera whose model it is.
+ * @param foot what the shadow is made for: the camera without a hood.
  */
 internal data class HeroModel(
     val bounds: Bounds,
     val parts: Map<HeroPart, Bounds>,
     val look: CameraLook = CameraLook(),
     val hood: Bounds? = null,
+    val camera: RosterCamera = RosterCamera.X100V,
+    val foot: Bounds = bounds,
 ) {
     /** The app shows every model at the same width, whatever units its file is in. */
     val scale get() = MODEL_WIDTH / (2 * bounds.half.x)
 }
 
-/** What camera.glb holds: the camera itself, and what can be put on it. */
+/** What the file of a camera holds: the camera itself, and what can be put on it. */
 internal class HeroKit(val bare: HeroModel, private val hoods: Map<LensHood, Bounds>) {
+    val camera get() = bare.camera
+
     /** The camera as in [look]. What the file does not have is left out. */
     fun model(look: CameraLook): HeroModel {
         val hood = hoods[look.hood] ?: return bare
@@ -69,7 +76,7 @@ internal class HeroKit(val bare: HeroModel, private val hoods: Map<LensHood, Bou
     }
 }
 
-/** The name of its node in camera.glb. */
+/** The name of its node in the camera's file. */
 internal val LensHood.node: String?
     get() = when (this) {
         LensHood.None -> null
@@ -99,12 +106,14 @@ internal class HeroFraming(val width: Float, val height: Float, val region: Rect
     /** Points around the end of the shadow on the ground, where nothing is left of it. */
     private val shadowEdge: List<Vec3> = (0 until EDGE_POINTS).map { point ->
         val angle = 2 * PI * point / EDGE_POINTS
-        // Rectangles with round corners, like the picture of the shadow.
-        val corner = CORNER + SHADOW_REACH
+        // Rectangles with round corners, like the picture of the shadow. That was made for an X100V and is stretched to the
+        // footprint, so a camera that is deeper for its width has more of it in front and behind.
+        val deeper = model.foot.half.z / model.foot.half.x / SHADOW_DEPTH
         val x = cos(angle).toFloat()
         val z = sin(angle).toFloat()
-        fun end(half: Float, way: Float) = way * corner + (half - CORNER) * (if (abs(way) < 1e-3f) 0f else sign(way))
-        Vec3(end(size.x / 2, x), -size.y / 2, end(size.z / 2, z))
+        fun end(half: Float, way: Float, stretch: Float) =
+            way * (CORNER + SHADOW_REACH) * stretch + (half - CORNER * stretch) * (if (abs(way) < 1e-3f) 0f else sign(way))
+        Vec3(end(size.x / 2, x, 1f), -size.y / 2, end(size.z / 2, z, deeper))
     }
 
     /** How large one unit of the world is on screen, at the distance of the model's middle. */
@@ -118,6 +127,16 @@ internal class HeroFraming(val width: Float, val height: Float, val region: Rect
         val shadow = min(width / 2 / beside, (height - region.center.y) / below) / SHADOW_ROOM
         minOf(region.height / (tall * MARGIN), region.width / wide, shadow)
     }
+
+    /** On screen, how large something is that is one unit of the model's file, as the model fits its space. */
+    private val scaleOnScreen get() = pixelsPerUnit * model.scale
+
+    /**
+     * How large this model has to be, of what fits its space, to be to an X100V that just fits the same space as the two
+     * cameras are in life. Goes by their files, which are all in metres.
+     */
+    fun lifeSize(): Float =
+        if (model.camera == RosterCamera.X100V) 1f else HeroFraming(width, height, region, X100V).scaleOnScreen / scaleOnScreen
 
     /**
      * How much of the shadow to show. All of it in any pose in which the model has the size it stands at. With
@@ -150,7 +169,10 @@ internal class HeroFraming(val width: Float, val height: Float, val region: Rect
 
     /** How many degrees the model turns for a finger's way of one pixel, for its surface to stay with the finger. */
     fun degreesPerPixel(zoom: Float): Float =
-        Math.toDegrees(1.0 / (pixelsPerUnit * zoom * SURFACE_RADIUS)).toFloat()
+        Math.toDegrees(1.0 / (pixelsPerUnit * zoom * surfaceRadius)).toFloat()
+
+    /** Between the front of the lens and the ends of the body. */
+    private val surfaceRadius = (model.foot.half.x + model.foot.half.z) / 2 * model.scale
 
     companion object {
         /** Seen from this far above the model just fits. From higher up it stands smaller anyway: see [HeroStage]. */
@@ -167,14 +189,17 @@ internal class HeroFraming(val width: Float, val height: Float, val region: Rect
         /** How far past the model's footprint its shadow reaches: SHADOW_REACH in tools/camera-model/build_camera.py. */
         private const val SHADOW_REACH = 0.166f
         private const val CORNER = 0.12f
+
+        /** Of the footprint the picture of the shadow was made for: how deep it is for its width. */
+        private const val SHADOW_DEPTH = 0.4f
         private const val EDGE_POINTS = 24
         private const val SHADOW_FADE = 0.12f
 
         /** The angles and points in between those that are tried. */
         private const val SHADOW_ROOM = 1.02f
 
-        /** Between the front of the lens and the ends of the body. */
-        private const val SURFACE_RADIUS = 0.45f
+        /** The size of an X100V, in metres, for others to be compared with. */
+        private val X100V = HeroModel(Bounds(Vec3(0f, 0.0356f, 0.0072f), Vec3(0.0673f, 0.0358f, 0.0269f)), emptyMap())
     }
 }
 

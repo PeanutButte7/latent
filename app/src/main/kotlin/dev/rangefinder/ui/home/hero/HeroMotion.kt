@@ -100,16 +100,16 @@ internal class MovingValue(initial: Float) {
         velocity = 0f
     }
 
-    /** Takes over the speed it has, unless told another. */
-    fun animateTo(scope: CoroutineScope, target: Float, spec: AnimationSpec<Float>, initialVelocity: Float = velocity) {
+    /** Takes over the speed it has, unless told another. The job ends when it is there, or something else moves it. */
+    fun animateTo(scope: CoroutineScope, target: Float, spec: AnimationSpec<Float>, initialVelocity: Float = velocity): Job {
         job?.cancel()
-        job = scope.launch {
+        return scope.launch {
             animate(value, target, initialVelocity, spec) { now, speed ->
                 value = now
                 velocity = speed
             }
             velocity = 0f
-        }
+        }.also { job = it }
     }
 
     /** Runs out by itself, or at the ends of [range]. */
@@ -153,6 +153,13 @@ internal class HeroMotion(
     /** How far it has drifted to the side by itself. */
     private val sway = MovingValue(0f)
     private var isDrifting = false
+
+    /** Where it is in passing: 0 on stage, on the way to 1 as it leaves, and from -1 as the next one comes. */
+    private val passing = MovingValue(0f)
+
+    /** Of the [HeroStand.isLifeSize] stands: see [HeroFraming.lifeSize]. */
+    private var lifeSize = 1f
+    private val restSize get() = if (stage.isLifeSize) (stage.size * lifeSize).coerceAtMost(1f) else stage.size
     private val lightLevel = MovingValue(stage.light)
     private val press = MovingValue(0f)
     private val shutter = MovingValue(0f)
@@ -176,7 +183,22 @@ internal class HeroMotion(
     /** For [HeroLight.at]. */
     val light get() = lightLevel.value
 
-    val pose get() = HeroPose(yaw.value + shake.value + sway.value, pitch.value, zoom.value * size.value)
+    val pose: HeroPose
+        get() {
+            val away = if (reduceMotion) 0f else passing.value
+            return HeroPose(
+                yaw.value + shake.value + sway.value - away * PASSING_TURN,
+                pitch.value,
+                zoom.value * size.value * (1 - abs(away) * PASSING_AWAY),
+            )
+        }
+
+    /** How much of it is to be seen in passing, 0 to 1. */
+    val presence get() = (1 - (abs(passing.value) - PASSING_CLEAR) / (PASSING_GONE - PASSING_CLEAR)).coerceIn(0f, 1f)
+
+    /** Goes up whenever a finger does something with it. */
+    var touches = 0
+        private set
 
     /** Read this in a `snapshotFlow`: it emits once for each frame in which something moved. */
     val frame
@@ -201,7 +223,7 @@ internal class HeroMotion(
     /** Whether it has arrived where it stands by itself, and nobody holds it otherwise. */
     val isSettled
         get() = abs(pose.yaw - nearestTurn(pose.yaw, restYaw)) < 0.5f && abs(pose.pitch - restPitch) < 0.5f &&
-            abs(pose.zoom - stage.size) < 0.005f && abs(light - stage.light) < 0.02f &&
+            abs(pose.zoom - restSize) < 0.005f && abs(light - stage.light) < 0.02f &&
             abs(opening.value - (if (stage.isOpen) 1f else 0f)) < 0.02f && glint.value < 0.02f
 
     /** The link or the step has changed. The model travels to its new rest pose, whatever anybody did with it. */
@@ -213,7 +235,7 @@ internal class HeroMotion(
         restPitch = new.pitch
         lightLevel.animateTo(scope, new.light, specs.light)
         goToRest(specs.travel)
-        move(size, new.size, specs.travel)
+        move(size, restSize, specs.travel)
         if (new.isOpen != wasOpen) open(new.isOpen)
     }
 
@@ -285,10 +307,44 @@ internal class HeroMotion(
         }
     }
 
+    // --- One camera after another ---
+
+    /** Turns away until nothing of it is to be seen. */
+    suspend fun leave() = passing.animateTo(scope, 1f, if (reduceMotion) specs.light else specs.turn).join()
+
+    /** The model is another one now. That comes round from the other side and stands as it does by itself, whatever was done with the last. */
+    fun changeOver() {
+        passing.set(-1f)
+        if (held) {
+            held = false
+            yaw.set(restYaw)
+            pitch.set(restPitch)
+            zoom.set(1f)
+        }
+        if (isDrifting) {
+            sway.set(0f)
+            sway.animateTo(scope, DRIFT, DRIFTING, initialVelocity = 0f)
+        }
+    }
+
+    /** Turns to where it stands, from wherever it is in passing. */
+    fun arrive() {
+        if (passing.value != 0f || passing.isMoving) passing.animateTo(scope, 0f, if (reduceMotion) specs.light else specs.travel)
+    }
+
+    /** What [HeroFraming.lifeSize] says of the model that is there now. */
+    fun standAt(lifeSize: Float) {
+        if (lifeSize == this.lifeSize) return
+        this.lifeSize = lifeSize
+        if (!stage.isLifeSize) return
+        if (size.isMoving) move(size, restSize, specs.travel) else size.set(restSize)
+    }
+
     // --- Under a finger ---
 
     /** Only what somebody threw: on its own way to a new pose it does not stop for a tap. */
     fun catchSpin() {
+        touches++
         if (!held) return
         yaw.stop()
         pitch.stop()
@@ -296,6 +352,7 @@ internal class HeroMotion(
     }
 
     fun spinBy(yawDegrees: Float, pitchDegrees: Float) {
+        touches++
         held = true
         // Where it has drifted to is where the finger found it.
         yaw.set(yaw.value + sway.value + yawDegrees)
@@ -318,6 +375,7 @@ internal class HeroMotion(
     }
 
     fun zoomBy(factor: Float) {
+        touches++
         held = true
         zoom.set(rubberBandZoom(zoom.value, factor, ZOOM_RANGE.start, ZOOM_RANGE.endInclusive))
     }
@@ -417,6 +475,16 @@ internal class HeroMotion(
         /** In degrees, and there and back in 16 seconds. */
         private const val DRIFT = 12f
         private val DRIFTING = infiniteRepeatable<Float>(tween(8000, easing = EaseInOutSine), RepeatMode.Reverse)
+
+        /** In degrees: from three-quarters to edge-on, and as far round on the other side. */
+        private const val PASSING_TURN = 64f
+
+        /** How much smaller it is at the ends of that. */
+        private const val PASSING_AWAY = 0.1f
+
+        /** How far along it begins to fade, and is gone. */
+        private const val PASSING_CLEAR = 0.35f
+        private const val PASSING_GONE = 0.95f
 
         /** Two turns of the head to either side, 6 degrees at most. */
         private val SHAKE = spring<Float>(0.22f, 700f)

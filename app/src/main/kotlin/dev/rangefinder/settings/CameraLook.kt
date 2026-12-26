@@ -9,7 +9,7 @@ package dev.rangefinder.settings
  */
 data class CameraLook(val hood: LensHood = LensHood.None)
 
-/** Stored by name: do not rename. */
+/** They fit the cameras that say so in `RosterCamera`. Stored by name: do not rename. */
 enum class LensHood {
     None,
 

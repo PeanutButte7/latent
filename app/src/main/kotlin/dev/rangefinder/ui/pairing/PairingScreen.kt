@@ -18,6 +18,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.rangefinder.LocalAppGraph
+import dev.rangefinder.link.PairedCamera
+import dev.rangefinder.ui.common.RosterMatch
+import dev.rangefinder.ui.common.rosterMatch
 import dev.rangefinder.ui.nav.rememberSharedAxis
 import kotlinx.serialization.Serializable
 
@@ -58,6 +61,14 @@ fun PairingScreen(
             }
         }
     }
+}
+
+/** The camera that is paired, or that the user wants to pair. A failed attempt does not change which one it is. */
+internal fun pickedCamera(state: PairingState, paired: PairedCamera?): RosterMatch? = when (state) {
+    is PairingState.Searching -> null
+    is PairingState.Pairing -> rosterMatch(state.camera.name)
+    is PairingState.Failed -> state.camera?.let { rosterMatch(it.name) }
+    is PairingState.Paired -> paired?.rosterMatch() ?: rosterMatch(state.cameraName)
 }
 
 @Composable
@@ -113,6 +124,9 @@ private fun Steps(onPaired: () -> Unit) {
             Step(entry) {
                 if (access.isReady) {
                     val state by viewModel.state.collectAsStateWithLifecycle()
+                    val paired by graph.link.paired.collectAsStateWithLifecycle()
+                    val hero = LocalSetupHero.current
+                    pickedCamera(state, paired)?.let { LaunchedEffect(hero, it) { hero?.pick(it) } }
                     FindStep(
                         state = state,
                         onPair = viewModel::pair,

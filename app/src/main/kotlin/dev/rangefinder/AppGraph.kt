@@ -24,18 +24,23 @@ import dev.rangefinder.link.WifiKeeper
 import dev.rangefinder.link.fake.AndroidJpegEncoder
 import dev.rangefinder.link.fake.DemoPhotos
 import java.io.File
+import java.io.IOException
 import dev.rangefinder.link.fake.FakeCameraLink
 import dev.rangefinder.link.real.AndroidReleaseAlarm
 import dev.rangefinder.link.real.RealCameraLink
 import dev.rangefinder.media.ImportPhase
 import dev.rangefinder.media.MediaGraph
 import dev.rangefinder.settings.AppSettings
+import dev.rangefinder.ui.common.HERO_ASSETS
+import dev.rangefinder.ui.common.RosterCamera
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -67,6 +72,20 @@ class AppGraph(
 
     /** Without the 3D model on Home, to measure what it costs. */
     val showsHero = !switches.isOn("no-hero")
+
+    /**
+     * The cameras there is a 3D model of, in the order of the roster: whichever files are in the app. Null for the few
+     * milliseconds it takes to look, which begins with the process and is over before the first screen.
+     */
+    val heroCameras: StateFlow<List<RosterCamera>?> = flow {
+        emit(
+            try {
+                RosterCamera.among(appContext.assets.list(HERO_ASSETS).orEmpty().asList())
+            } catch (_: IOException) {
+                emptyList()
+            },
+        )
+    }.flowOn(Dispatchers.IO).stateIn(scope, SharingStarted.Eagerly, null)
 
     /** Link and protocol trace for troubleshooting; shared from Settings. */
     val diagnostics = DiagnosticsLog()
@@ -178,6 +197,7 @@ class AppGraph(
         scope = scope,
         // To measure a start with a library that was there before.
         startPaired = switches.isOn("demo-paired"),
+        cameraName = switches.text("demo-model")?.takeIf { it != "0" } ?: "X100V",
         // To look at Home without a connection.
         isAway = switches.isOn("demo-away"),
         geotagFails = geotagFailure(),

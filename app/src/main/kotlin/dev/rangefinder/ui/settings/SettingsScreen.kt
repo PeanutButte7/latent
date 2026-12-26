@@ -65,6 +65,7 @@ import dev.rangefinder.ui.common.displayName
 import dev.rangefinder.ui.common.openAppSettings
 import dev.rangefinder.ui.common.openSystemPage
 import dev.rangefinder.ui.common.rememberPermissionState
+import dev.rangefinder.ui.common.rosterMatch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -150,19 +151,22 @@ private fun CameraSection(graph: AppGraph, values: SettingsValues) {
     var choosingHood by rememberSaveable { mutableStateOf(false) }
     // Gone for a moment while the nav graph leads back to pairing.
     val camera = paired ?: return
+    val takesHoods = remember(camera) { camera.rosterMatch().takesHoods }
 
     SettingsGroup(stringResource(R.string.settings_camera), buildList {
         val fix = (state as? LinkState.Blocked)?.let { blocked -> { context.openFixFor(blocked.reason) } }
         item(camera.displayName, linkStateText(state), onClick = fix)
-        item(
-            title = stringResource(R.string.settings_hood),
-            supporting = stringResource(values.look.hood.label),
-            onClick = { choosingHood = true },
-        )
+        if (takesHoods) {
+            item(
+                title = stringResource(R.string.settings_hood),
+                supporting = stringResource(values.look.hood.label),
+                onClick = { choosingHood = true },
+            )
+        }
         item(stringResource(R.string.settings_forget), onClick = { confirmForget = true })
     })
 
-    if (choosingHood) {
+    if (choosingHood && takesHoods) {
         ChoiceDialog(
             title = stringResource(R.string.settings_hood),
             text = stringResource(R.string.settings_hood_text),

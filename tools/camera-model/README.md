@@ -2,7 +2,7 @@
 
 `app/src/main/assets/hero/` holds what the hero shows, all of it made by the scripts here:
 
-- `camera.glb`: the model, by `build_camera.py`
+- `x100v.glb`: the model of the X100V, by `build_camera.py`. Others are named after their `id` in `RosterCamera`
 - `shadow.glb`: the soft shadow on the ground, by the same script. It ends 18 mm past the camera (`SHADOW_REACH`), which
   `HeroFraming` in the app has to know for the shadow to stay inside its view
 - `glow.glb`: the light around a lamp that is on, by the same script
@@ -29,8 +29,14 @@ cp /tmp/ibl/studio/studio_ibl.ktx app/src/main/assets/hero/
 
 ## Using another model
 
-Replace `camera.glb`. The app scales it to fit and stretches the shadow to its footprint. The lens has
-to face +Z and the top +Y, as is usual in glTF. A node the model does not have is left alone. These are used:
+Put it at `app/src/main/assets/hero/<id>.glb`, with the `id` its camera has in `RosterCamera`
+(`ui/common/CameraRoster.kt`): `x100v`, `x100vi`, `xt5`, `xt4`, `xt3`, `xt30`, `xs10`, `xe4`, `gfx100s`, `gfx50s2`. That is all: the
+app looks which files are there when it starts. For any other camera, add an entry there as well.
+
+It has to be one self-contained binary glTF, with its pictures as PNG or JPEG inside. In metres, as in life: the app scales each model to
+fit, but the intro compares their sizes. The lens has to face +Z and the top +Y, as is usual in glTF. The origin of the file
+does not matter, as the app goes by the box around everything but the hoods; no node may stick out of the camera unseen. Its lowest
+point is where the ground is. The shadow is stretched to the footprint, so a lens that is much longer than the X100V's stretches it as well. A node the model does not have is left alone. These are used:
 
 | Node | What the app does with it |
 | --- | --- |
@@ -44,4 +50,5 @@ to face +Z and the top +Y, as is usual in glTF. A node the model does not have i
 | `dial_ev` | turned likewise: 0 at rest, a step of 18 degrees for each third |
 | `lamp`, `lamp_front` | their material `lamp` lights up through its emissive colour, with `glow.glb` in front of it |
 
-The origin of a node is what it turns around. The marks are in `DialMarks.kt` and `build_camera.py`.
+The origin of a node is what it turns around. A dial with other marks than those of the X100V needs another name, or it would point
+to the wrong ones. The hoods are only shown on a camera with `takesHoods` in the roster. The marks are in `DialMarks.kt` and `build_camera.py`.

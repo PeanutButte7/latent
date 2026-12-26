@@ -8,6 +8,7 @@ import dev.rangefinder.camera.SettingId
 import dev.rangefinder.camera.SettingOption
 import dev.rangefinder.settings.CameraLook
 import dev.rangefinder.settings.LensHood
+import dev.rangefinder.ui.common.RosterCamera
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -19,7 +20,7 @@ import kotlin.math.sign
 import kotlin.math.sin
 
 class HeroTest {
-    /** Roughly what camera.glb holds, in metres. */
+    /** Roughly what x100v.glb holds, in metres. */
     private val model = HeroModel(
         Bounds(Vec3(0f, 0.036f, 0.007f), Vec3(0.068f, 0.036f, 0.027f)),
         mapOf(
@@ -116,6 +117,52 @@ class HeroTest {
                 assertEquals("all of it, $where", 1f, framing.shadowOpacity(pose), 0f)
             }
         }
+    }
+
+    /** A small one with a flat lens, an SLR with a zoom, and a GFX with a long lens. */
+    private val others = listOf(
+        other(RosterCamera.XE4, 0.121f, 0.073f, 0.050f), other(RosterCamera.XT5, 0.130f, 0.091f, 0.125f),
+        other(RosterCamera.GFX100S, 0.150f, 0.104f, 0.180f),
+    )
+
+    private fun other(camera: RosterCamera, width: Float, height: Float, depth: Float) =
+        HeroModel(Bounds(Vec3(0f, height / 2, depth / 4), Vec3(width / 2, height / 2, depth / 2)), emptyMap(), camera = camera)
+
+    @Test
+    fun `cameras of any shape stay in their view, with the whole of their shadow`() {
+        for (model in others) {
+            val framing = HeroFraming(WIDTH, HEIGHT, region, model)
+            // The picture of the shadow reaches 18 mm past a footprint of 135 by 54 mm, and is stretched to this one.
+            val across = model.bounds.half.x / 0.0673f
+            val along = model.bounds.half.z / 0.0269f
+            for (stand in HeroStand.all) for (yaw in 0..355 step 5) for (pitch in listOf(1f, stand.pitch, 24f, 62f)) {
+                val pose = HeroPose(yaw.toFloat(), pitch, stand.size)
+                assertEquals("${model.camera} at $pose", 1f, framing.shadowOpacity(pose), 0f)
+                for (step in 0 until 72) {
+                    val angle = Math.toRadians(step * 5.0)
+                    val (x, z) = cos(angle).toFloat() to sin(angle).toFloat()
+                    val end = Vec3(
+                        x * 0.031f * across + sign(x) * (model.bounds.half.x - 0.013f * across), -model.bounds.half.y,
+                        z * 0.031f * along + sign(z) * (model.bounds.half.z - 0.013f * along),
+                    )
+                    val point = framing.project(turned(end * model.scale, pose.yaw), pose)
+                    assertTrue("${model.camera}: shadow at $point, $pose", point.x in 0f..WIDTH && point.y <= HEIGHT)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `in the intro cameras are as large to each other as in life, as far as there is room`() {
+        assertEquals(1f, framing.lifeSize(), 0f)
+        val widths = others.associate { model ->
+            val framing = HeroFraming(WIDTH, HEIGHT, region, model)
+            model.camera to framing.lifeSize() * framing.pixelsPerUnit * model.scale
+        }
+        val x100v = framing.pixelsPerUnit * model.scale
+        for ((camera, scale) in widths) assertEquals("$camera", 1f, scale / x100v, 0.03f)
+        val large = HeroFraming(WIDTH, HEIGHT, region, others.last()).lifeSize()
+        assertTrue("$large", large > 1.1f)
     }
 
     @Test

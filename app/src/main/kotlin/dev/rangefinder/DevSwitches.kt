@@ -14,7 +14,9 @@ import java.io.File
  * as many photos as the real card has, and `demo-away` leaves it switched off. `demo-geotag-fails` makes
  * geotagging stop 20 s after it began: `1` or `fix` for no location, or one of `off`, `permission`,
  * `background`, `service` and `refused`. `no-hero` takes the 3D
- * model off Home and off the steps of pairing. See [AppGraph] for the others.
+ * model off Home and off the steps of pairing. `demo-model` is the Bluetooth name of the demo camera, such as `X-T5` or
+ * `4C4FX100VI-4C4F`, to see which model of the roster Home shows for it, and which stands in if it has none:
+ * `adb shell setprop debug.rangefinder.demo-model "'X-T30 II'"`; 0 is the X100V again. See [AppGraph] for the others.
  */
 internal class DevSwitches(private val directory: File) {
     fun isOn(name: String): Boolean =

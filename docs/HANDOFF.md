@@ -164,6 +164,25 @@ shadow in every pose and in between, following the page), compiled and linted, a
 - `debug.rangefinder.no-hero`: the pages as they were before.
 - `EveryScreen` taps the same texts as before. The baseline profile does not know the new code yet.
 
+## One model per camera, 2026-12-26
+
+The app loads `hero/<id>.glb` through a roster (`RosterCamera`), of which only the X100V has a file. The paired camera chooses the
+model, with a stand-in from its family, and the intro shows all there are, in turn (`HeroChanges`). `docs/DESIGN.md` has the rules,
+`tools/camera-model/README.md` what a file needs. Unit tested, compiled and linted. **Never run**, and the loading of a second model
+beside the frames (`HeroRenderer.prepare`, Filament's `asyncBeginLoad`) is not covered by any test. To look at:
+
+- With the one file: intro, pairing and Home exactly as before, but for the words of the intro.
+- With a copy of `x100v.glb` as `xt5.glb` (**not to be committed**): the intro changes about every six seconds, with the name below. The log says
+  `hero: xt5 loaded ahead in … ms, … longest piece … ms`, which is for how long the drift may stand still, and `hero: next model on
+  stage after … ms`, during which nothing is to be seen. Leave it for ten laps and compare `dumpsys meminfo`: it must not grow.
+- "Get started" in the middle of a change, and turning the phone. A finger on the camera holds the change up.
+- `debug.rangefinder.demo-model` gives the demo camera another name: `X-T5`, `X-T30 II`, `GFX100S`. The hood is gone from Settings then.
+- "Open library" for a camera that is not the X100V: Home has to take over with the same model.
+- `tools/camera-model/build_camera.py` still writes `camera.glb`. It has to write `x100v.glb`, or the app will not see what it makes.
+
+Each model adds 2 to 3 MB to the APK. That wants a decision at about ten cameras: smaller pictures, compressed shapes, or
+models that are fetched when needed.
+
 ## Tooling
 
 - A debug-only switch forces the demo camera on an emulator:

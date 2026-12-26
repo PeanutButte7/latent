@@ -40,19 +40,22 @@ import kotlin.time.Duration.Companion.seconds
  * Demo-mode link. Remembers nothing between launches; [startPaired] decides how it begins.
  * Wi-Fi takes as long as it was measured to take with an X100V and a Pixel 7 Pro.
  *
- * To try the unhappy paths of pairing, two more cameras turn up after the X100V: [NOT_READY] is
+ * To try the unhappy paths of pairing, two more cameras turn up after the one that works: [NOT_READY] is
  * not in pairing mode, and [FAULTY] fails once with each of [PAIRING_ERRORS] before it pairs.
  */
 class FakeCameraLink(
     private val connector: CameraConnector,
     private val scope: CoroutineScope,
     startPaired: Boolean,
+    /** What the camera that works calls itself over Bluetooth. */
+    cameraName: String = "X100V",
     /** Once paired, the camera is switched off and never found. */
     private val isAway: Boolean = false,
     /** What goes wrong with geotagging after it has worked for a while. */
     private val geotagFails: GeotagWait? = null,
 ) : CameraLink {
-    private val _paired = MutableStateFlow(if (startPaired) X100V else null)
+    private val demo = PairedCamera(address = "02:00:00:01:00:56", name = cameraName, model = null)
+    private val _paired = MutableStateFlow(if (startPaired) demo else null)
     override val paired: StateFlow<PairedCamera?> = _paired.asStateFlow()
 
     private val _state = MutableStateFlow(if (startPaired) LinkState.Searching else LinkState.Unpaired)
@@ -75,10 +78,10 @@ class FakeCameraLink(
     override fun discover(): Flow<List<DiscoveredCamera>> = flow {
         emit(emptyList())
         delay(1500.milliseconds)
-        val x100v = DiscoveredCamera(X100V.address, X100V.name, rssi = -52, inPairingMode = true)
-        emit(listOf(x100v))
+        val works = DiscoveredCamera(demo.address, demo.name, rssi = -52, inPairingMode = true)
+        emit(listOf(works))
         delay(1500.milliseconds)
-        emit(listOf(x100v, NOT_READY, FAULTY))
+        emit(listOf(works, NOT_READY, FAULTY))
         awaitCancellation()
     }
 
@@ -86,7 +89,7 @@ class FakeCameraLink(
         if (!camera.inPairingMode) failPairing(LinkError.CameraNotInPairingMode)
         delay(2.seconds)
         if (camera.address == FAULTY.address) remainingErrors.removeFirstOrNull()?.let(::failPairing)
-        _paired.value = PairedCamera(camera.address, camera.name, model = X100V.model)
+        _paired.value = PairedCamera(camera.address, camera.name, model = null)
         startSearching()
     }
 
@@ -218,7 +221,6 @@ class FakeCameraLink(
         this is LinkState.Bluetooth || this is LinkState.WifiStarting || this is LinkState.Wifi
 
     companion object {
-        private val X100V = PairedCamera(address = "02:00:00:01:00:56", name = "X100V", model = "X100V")
         /** 1.4 s until the camera is asked, and 5.7 s until its access point is up. */
         private val ASKING = 7100.milliseconds
         private val JOINING = 7400.milliseconds

@@ -1,7 +1,7 @@
 # Rangefinder: design and motion rules
 
-Rangefinder is a personal Android companion app for the Fujifilm X100V. It replaces the official
-app for one user. Every screen follows these rules. If a rule here conflicts with what a Material 3
+Rangefinder is an Android companion app for Fujifilm cameras. It is made for, and tested on, the X100V only;
+others that speak the same protocol may work, and the app says so honestly. It replaces the official app. Every screen follows these rules. If a rule here conflicts with what a Material 3
 component already does by default, the Material default wins.
 
 ## Principles
@@ -123,8 +123,8 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
 - When the connection goes while `On camera` is open, that message takes the place of the photos, of the density
   button and of a selection. It does not go back to Home: the connection often returns by itself, and
   the list is then where it was.
-- The camera is called by its model, "X100V", not by its Bluetooth name. Only the list of cameras to
-  pair shows what they advertise.
+- The camera is called by its model, such as "X100V", not by its Bluetooth name. Only the list of cameras to
+  pair shows what they advertise. No text assumes a model, except where it is about the X100V.
 
 ### The camera on Home
 
@@ -142,8 +142,11 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
 - It stands on the page itself. No edge of its view ever shows: its light leaves a soft rim on the dark body, and its
   shadow has faded to nothing before the view ends, in every pose. That limits its size (`HeroFraming`). Brought
   so close by the fingers that the shadow would reach the lower end, the shadow fades as a whole.
-- It looks like the user's own camera: Settings has a choice of lens hoods, the short round one or the
-  square one with slots, and none to begin with. What else may be chosen later belongs in the same place
+- It is the user's own camera, if there is a model of it: `RosterCamera` lists them, and `hero/<id>.glb` is the model. Without
+  a model of its own a camera is shown as the one that looks most like it: the nearest of its family, or else the X100V.
+  It still has its own name. On Home every camera fills the same space, whatever its size in life.
+- It looks like the user's own camera also in detail: Settings has a choice of lens hoods, the short round one or the
+  square one with slots, and none to begin with. It is only there for an X100V or X100VI, which they fit. What else may be chosen later belongs in the same place
   (`CameraLook`). A hood is part of the lens: a tap on it opens Remote.
 - It shows only what the app knows, and what it does not know stays neutral. The rear screen has the
   newest photo that is already on the phone, the dials and the ISO window have what Remote saw last,
@@ -172,13 +175,22 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
 
 | Step | The camera | Lamp |
 |---|---|---|
-| Intro | A little far away, three-quarters from the front; drifts 12 degrees to the side and back in 16 s | off |
+| Intro | One camera after the other, a little far away, three-quarters from the front; drifts 12 degrees to the side and back in 16 s | off |
 | Permission missing, Bluetooth off, search or pairing failed | As out of reach on Home: far off, from behind, dim | off |
 | Put the camera in pairing mode | Close, its back almost straight on: the screen and the buttons next to it | off |
 | Searching | As connecting on Home | pulsing green |
 | A camera to pair is found, pairing | Closer, almost face to face | pulsing green |
 | Paired | Exactly as connected on Home, the lens open, and where on the screen Home has it | steady green |
 
+- If there are models of more than one camera, all of them come by in the intro, in the order of the roster and for ever, about six
+  seconds each. A change is one movement, as on a turntable: the camera turns on until it is edge-on, a little further away and
+  fading, and the next comes round from the other side in the same direction. It is out of sight when one becomes the other. The
+  camera's name stands small below it and fades with it. TalkBack does not read it.
+- In the intro cameras are as large to each other as in life, until one fills its space. From then on each fills it as on Home.
+- Somebody who turns a camera keeps it, until it was left alone for a few seconds. With "remove animations" on, or with one
+  model only, the X100V simply stands there, without a name.
+- When the user goes on, the camera of that moment stays. As soon as one is picked to be paired, it turns away for the model of that one.
+- The intro says in one sentence that the app is tested on the X100V only. The menu names in the steps are the X100V's.
 - Home takes over from the last step without a jump: it shows the picture of the model that pairing left until its own
   model is drawn, and only then does the camera go to where the link has it.
 - It can be turned and pinched as on Home, but a tap does nothing. Its rear screen stays dark. It says nothing that the

@@ -7,6 +7,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +49,9 @@ import dev.rangefinder.link.LinkState
 import dev.rangefinder.media.ImportPhase
 import dev.rangefinder.media.LibraryPhase
 import dev.rangefinder.settings.CameraLook
+import dev.rangefinder.ui.common.RosterCamera
 import dev.rangefinder.ui.common.rememberReduceMotion
+import dev.rangefinder.ui.common.rosterMatch
 import dev.rangefinder.ui.remote.decodeSettings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -93,7 +96,7 @@ internal object HeroHandover {
 }
 
 /** A picture of the model, and what it only fits. */
-internal class HeroSnapshot(val bitmap: ImageBitmap, val size: IntSize, val stage: HeroStage, val look: CameraLook)
+internal class HeroSnapshot(val bitmap: ImageBitmap, val size: IntSize, val stage: HeroStage, val look: CameraLook, val camera: RosterCamera)
 
 @Composable
 internal fun rememberHeroMemory(graph: AppGraph): HeroMemory {
@@ -164,10 +167,21 @@ internal fun CameraHero(
         }
     }
 
+    // The last one it knew: none is paired for a moment while forgetting it leads away from here.
+    var match by remember(graph) { mutableStateOf(graph.link.paired.value?.rosterMatch()) }
+    LaunchedEffect(graph) { graph.link.paired.filterNotNull().collect { match = it.rosterMatch() } }
+    val models by graph.heroCameras.collectAsStateWithLifecycle()
+    val camera = match?.camera?.orNearest(models.orEmpty())
+    SideEffect { view.match = match }
+    val changes = remember(motion, view) { HeroChanges(motion, view) }
+    if (view.isShown && camera != null) LaunchedEffect(changes, camera) { changes.to(camera) }
+
     // The engine needs up to a second for its first frame, every time Home comes back. Until then the
     // model is seen as it was left.
-    val standIn = remember(view.size, view.look) {
-        memory.picture?.takeIf { it.size == view.size && it.stage == stage && (view.look == null || it.look == view.look) }?.bitmap
+    val standIn = remember(view.size, view.wornLook, camera) {
+        memory.picture?.takeIf {
+            it.size == view.size && it.stage == stage && it.camera == camera && (view.wornLook == null || it.look == view.wornLook)
+        }?.bitmap
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { view.picture(stage)?.let { memory.picture = it } }
 
@@ -203,7 +217,7 @@ internal fun CameraHero(
     val reach = with(LocalDensity.current) { 24.dp.toPx() }
 
     HeroView(
-        view, motion, mayStart, standIn.takeUnless { HeroRenderer.isUnavailable }, isInSight,
+        view, motion, camera, mayStart, standIn.takeUnless { HeroRenderer.isUnavailable }, isInSight,
         modifier
             .pointerInput(motion, view) {
                 awaitEachGesture {

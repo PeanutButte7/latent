@@ -147,7 +147,7 @@ def main():
     a.add_argument("--state", choices=LIGHT)
     a.add_argument("--background", default="505256")  # the viewer's tone curve makes it the page's 0f1012
     a.add_argument("--size", default="1000x760")
-    a.add_argument("--model", default=os.path.join(ASSETS, "camera.glb"))
+    a.add_argument("--model", default=os.path.join(ASSETS, "x100v.glb"))
     a.add_argument("--screen")
     a.add_argument("--iso")
     a.add_argument("--lamp", choices=[*LAMPS, "off"])

@@ -5,9 +5,10 @@
     <string name="setup_open_app_settings">Open app settings</string>
 
     <!-- Pairing: welcome -->
-    <string name="setup_welcome_title">Connect your X100V</string>
+    <string name="setup_welcome_title">Connect your camera</string>
     <string name="setup_welcome_body">Rangefinder shows the photos on your camera, imports them to this phone, works as a remote control with live view, and adds your location to new photos.</string>
     <string name="setup_welcome_next">Pairing takes about a minute. Have the camera next to you, switched on.</string>
+    <string name="setup_welcome_tested">Tested on the X100V only. Other Fujifilm cameras with Bluetooth may work.</string>
     <string name="setup_welcome_start">Get started</string>
 
     <!-- Pairing: access -->

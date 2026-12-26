@@ -37,11 +37,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.settings.CameraLook
+import dev.rangefinder.settings.LensHood
+import dev.rangefinder.ui.common.RosterCamera
+import dev.rangefinder.ui.common.RosterMatch
 import kotlinx.coroutines.flow.filterNotNull
 
 /** The view of the model and what draws into it, for whoever puts it on a page: Home, and the steps of pairing. */
 @Stable
-internal class HeroViewState {
+internal class HeroViewState : HeroCast {
     var renderer by mutableStateOf<HeroRenderer?>(null)
     var surface by mutableStateOf<TextureView?>(null)
     var kit by mutableStateOf<HeroKit?>(null)
@@ -57,7 +60,18 @@ internal class HeroViewState {
     /** The model has been drawn. */
     var isShown by mutableStateOf(false)
 
-    val model by derivedStateOf { look?.let { kit?.model(it) } }
+    /** 0 until then. */
+    val appearance = Animatable(0f)
+
+    /** The camera the model stands for, if there is one. What fits that is what counts, not what fits the one shown. */
+    var match by mutableStateOf<RosterMatch?>(null)
+
+    /** The [look], without what does not fit the camera. */
+    val wornLook by derivedStateOf {
+        look?.let { if (match?.takesHoods ?: kit?.camera?.takesHoods ?: true) it else it.copy(hood = LensHood.None) }
+    }
+
+    val model by derivedStateOf { wornLook?.let { kit?.model(it) } }
 
     val framing by derivedStateOf {
         model?.takeIf { size.width > 0 }?.let {
@@ -68,13 +82,26 @@ internal class HeroViewState {
         }
     }
 
+    val lifeSize by derivedStateOf { framing?.lifeSize() }
+
+    override val shown get() = kit?.camera
+
+    override suspend fun prepare(camera: RosterCamera) = renderer?.prepare(camera) == true
+
+    override suspend fun bringOn() = renderer?.bringOn() == true
+
+    override fun dropPrepared() {
+        renderer?.dropPrepared()
+    }
+
     fun degreesPerPixel(motion: HeroMotion): Float = framing?.degreesPerPixel(motion.pose.zoom) ?: 0f
 
     /** What the view shows, if the model is there, which stands as [stage] has it. */
     fun picture(stage: HeroStage): HeroSnapshot? {
         val view = surface
-        if (view == null || !isShown || size.width <= 0 || size.height <= 0) return null
-        return view.getBitmap(size.width, size.height)?.let { HeroSnapshot(it.asImageBitmap(), size, stage, look ?: CameraLook()) }
+        val camera = shown
+        if (view == null || camera == null || !isShown || size.width <= 0 || size.height <= 0) return null
+        return view.getBitmap(size.width, size.height)?.let { HeroSnapshot(it.asImageBitmap(), size, stage, wornLook ?: CameraLook(), camera) }
     }
 }
 
@@ -94,6 +121,7 @@ internal fun rememberHeroViewState(top: Int, bottom: Int): HeroViewState {
 /**
  * The model on the page behind it. It fades in when it is there, which takes up to a second.
  *
+ * @param camera whose model to begin with. Null while it is not known, or if there is none. After that [HeroChanges] brings on others.
  * @param mayStart false while there is something more urgent to load than a 3D engine.
  * @param standIn a picture to show until then.
  * @param isInSight false while the page is scrolled so far that nothing of it shows.
@@ -103,13 +131,14 @@ internal fun rememberHeroViewState(top: Int, bottom: Int): HeroViewState {
 internal fun HeroView(
     view: HeroViewState,
     motion: HeroMotion,
+    camera: RosterCamera?,
     mayStart: Boolean,
     standIn: ImageBitmap?,
     isInSight: () -> Boolean,
     modifier: Modifier = Modifier,
 ) {
     val graph = LocalAppGraph.current
-    val appearance = remember { Animatable(0f) }
+    val appearance = view.appearance
     val fade = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
     if (view.isShown) LaunchedEffect(appearance) { appearance.animateTo(1f, fade) }
 
@@ -117,17 +146,18 @@ internal fun HeroView(
     if (current != null) LaunchedEffect(current, view.framing) { view.framing?.let(current::frame) }
 
     // The layer is inside of what takes the touches: it moves along with the finger, which would then seem to stand still.
-    Box(modifier.onSizeChanged { view.size = it }.graphicsLayer { alpha = if (standIn != null) 1f else appearance.value }) {
+    Box(modifier.onSizeChanged { view.size = it }.graphicsLayer { alpha = (if (standIn != null) 1f else appearance.value) * motion.presence }) {
         if (standIn != null && !view.isShown) {
             val warmth = HeroLight.at(motion.light).warmth
             Image(standIn, null, Modifier.fillMaxSize(), colorFilter = ColorFilter.colorMatrix(warmthMatrix(warmth)))
         }
-        if (current != null || ((mayStart || standIn != null) && HeroRenderer.running == 0)) {
+        if (current != null || (camera != null && (mayStart || standIn != null) && HeroRenderer.running == 0)) {
             val assets = LocalContext.current.assets
             AndroidView(
                 factory = { context ->
                     val new = HeroRenderer(
                         assets,
+                        checkNotNull(camera),
                         onModel = { view.kit = it },
                         onFirstFrame = { view.isShown = true },
                         timing = { graph.diagnostics.log("timing", it) },

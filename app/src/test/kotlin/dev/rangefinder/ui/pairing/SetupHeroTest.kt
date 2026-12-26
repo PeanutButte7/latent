@@ -6,6 +6,8 @@ import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.ui.unit.dp
 import dev.rangefinder.link.DiscoveredCamera
 import dev.rangefinder.link.LinkError
+import dev.rangefinder.link.PairedCamera
+import dev.rangefinder.ui.common.RosterCamera
 import dev.rangefinder.ui.home.hero.HeroLamp
 import dev.rangefinder.ui.home.hero.HeroMotion
 import dev.rangefinder.ui.home.hero.HeroSpecs
@@ -17,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -91,6 +94,27 @@ class SetupHeroTest {
         assertEquals("caught on the way", midway, hero.top)
         frames(200)
         assertEquals(300, hero.top)
+    }
+
+    @Test
+    fun `the camera that was picked stays until the first page is back`() = run {
+        val hero = hero()
+        val place = SetupPlace(100, ScrollState(0))
+        hero.show(SetupStage.Intro, place)
+        assertTrue(hero.isIntro)
+        hero.show(SetupStage.Found, place)
+        val xt5 = DiscoveredCamera("3", "1A2BX-T5-1A2B", rssi = -52, inPairingMode = true)
+        assertNull(pickedCamera(PairingState.Searching(listOf(xt5)), null))
+        val picked = checkNotNull(pickedCamera(PairingState.Pairing(xt5), null))
+        assertEquals(RosterCamera.XT5, picked.camera)
+        assertEquals(picked, pickedCamera(PairingState.Failed(xt5, LinkError.Timeout), null))
+        assertNull("the search failed", pickedCamera(PairingState.Failed(null, LinkError.Timeout), null))
+        assertEquals("knows more", RosterCamera.XT4, pickedCamera(PairingState.Paired("Mine"), PairedCamera("3", "Mine", "X-T4"))?.camera)
+        hero.pick(picked)
+        hero.show(SetupStage.Prepare, place)
+        assertEquals(picked, hero.picked)
+        hero.show(SetupStage.Intro, place)
+        assertNull(hero.picked)
     }
 
     @Test

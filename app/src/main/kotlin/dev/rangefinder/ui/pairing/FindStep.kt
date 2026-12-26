@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import dev.rangefinder.R
 import dev.rangefinder.link.DiscoveredCamera
 import dev.rangefinder.link.LinkError
+import dev.rangefinder.ui.common.cameraDisplayName
 import dev.rangefinder.ui.common.groupedListColors
 import dev.rangefinder.ui.theme.RangefinderTheme
 
@@ -42,7 +43,7 @@ internal fun FindStep(
     when (state) {
         is PairingState.Searching -> SearchingPage(state, onPair, onBack)
         is PairingState.Pairing -> SetupPage(
-            title = stringResource(R.string.setup_pairing_title, state.camera.name),
+            title = stringResource(R.string.setup_pairing_title, cameraDisplayName(state.camera.name)),
             stage = setupStage(state),
             onBack = onBack,
             actions = { SecondaryAction(R.string.setup_pairing_cancel, onSearchAgain) },
@@ -52,7 +53,7 @@ internal fun FindStep(
         }
         is PairingState.Failed -> FailedPage(state, onPair, onSearchAgain, onBack)
         is PairingState.Paired -> SetupPage(
-            title = stringResource(R.string.setup_paired_title, state.cameraName),
+            title = stringResource(R.string.setup_paired_title, cameraDisplayName(state.cameraName)),
             stage = setupStage(state),
             actions = { PrimaryAction(R.string.setup_paired_continue, onPaired) },
         ) {

@@ -90,6 +90,7 @@ internal fun WelcomeStep(onStart: () -> Unit) {
     ) {
         BodyText(stringResource(R.string.setup_welcome_body))
         BodyText(stringResource(R.string.setup_welcome_next))
+        BodyText(stringResource(R.string.setup_welcome_tested))
     }
 }
 
@@ -241,6 +242,7 @@ private fun HeroPage(
         }
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(scroll)) {
             Spacer(Modifier.fillMaxWidth().height(lower + hero.room).turnsHero(hero.motion, hero.view))
+            if (stage == SetupStage.Intro && rememberIntroCast().isNotEmpty()) ShownCameraName(hero, Modifier.padding(horizontal = 16.dp))
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
                 content()
