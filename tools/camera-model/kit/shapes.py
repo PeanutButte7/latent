@@ -110,12 +110,65 @@ def lathe(name, profile, mat, at=(0, 0, 0), way="up", segments=64, cap_start=Fal
     return place(loft(name, rings, mat, cap_start, cap_end, skip=skip), at, way)
 
 
-def knurled(name, r, low, high, at, way="up", segments=64):
+def knurled(name, r, low, high, at, way="up", segments=64, pitch=KNURL):
     """A band with a grip milled both ways. The pyramids are in the material's normal map."""
-    around = round(2 * math.pi * r / KNURL)
+    around = round(2 * math.pi * r / pitch)
     rings = [[(r * math.cos(a), r * math.sin(a), z) for a in np.linspace(0, 2 * math.pi, segments, endpoint=False)] for z in (low, high)]
-    uv = lambda k, i: (around * i / segments, (high - low) / KNURL * k)
+    uv = lambda k, i: (around * i / segments, (high - low) / pitch * k)
     return place(loft(name, rings, "knurl", False, False, uv=uv), at, way)
+
+
+def ribbed(name, r, low, high, at, way="up", segments=64, pitch=0.75, mat="ribs"):
+    """A band with ribs along its axis, [pitch] mm from one to the next. They are in the material's normal map."""
+    around = round(2 * math.pi * r / pitch)
+    rings = [[(r * math.cos(a), r * math.sin(a), z) for a in np.linspace(0, 2 * math.pi, segments, endpoint=False)] for z in (low, high)]
+    return place(loft(name, rings, mat, False, False, uv=lambda k, i: (around * i / segments, k)), at, way)
+
+
+def toothed(name, r, low, high, at, way="up", pitch=1.5, deep=0.6, mat="silver"):
+    """A wheel with real teeth [pitch] mm apart and [deep] mm deep, for one that is seen against the light. Open in the middle."""
+    count = round(2 * math.pi * r / pitch)
+    step = 2 * math.pi / count
+    points = [((r - deep if k < 2 else r) * math.cos(i * step + step * share), (r - deep if k < 2 else r) * math.sin(i * step + step * share))
+              for i in range(count) for k, share in enumerate((0.0, 0.32, 0.46, 0.86))]
+    rings = [[(x * k, y * k, z) for x, y in points] for k, z in ((1 - 2.5 * deep / r, low), (1, low), (1, high), (1 - 2.5 * deep / r, high))]
+    return place(loft(name, rings, mat, False, False), at, way)
+
+
+def prism(name, outline, low, high, mat, axis="up"):
+    """[outline], points (x, d), (x, z) or (d, z), drawn out from [low] to [high] along the axis that is left: "up", "front" or "side"."""
+    put = {"up": lambda a, b, t: (a, -b, t), "front": lambda a, b, t: (a, -t, b), "side": lambda a, b, t: (t, -a, b)}[axis]
+    rings = [[Vector(put(a, b, t)) for a, b in outline] for t in (low, high)]
+    obj = loft(name, rings, mat)
+    b = bmesh.new()
+    b.from_mesh(obj.data)
+    bmesh.ops.recalc_face_normals(b, faces=b.faces)
+    b.to_mesh(obj.data)
+    b.free()
+    return obj
+
+
+def common(obj, other):
+    """What [obj] and [other] have in common."""
+    mod = obj.modifiers.new("common", "BOOLEAN")
+    mod.object, mod.operation, mod.solver = other, "INTERSECT", "EXACT"
+    apply_modifiers(obj)
+    bpy.data.objects.remove(other)
+    return obj
+
+
+def soften(obj, width, segments=2, angle=20.0):
+    """Rounds the edges of [obj] that are sharper than [angle]."""
+    mod = obj.modifiers.new("bevel", "BEVEL")
+    mod.width, mod.segments, mod.limit_method, mod.angle_limit = width, segments, "ANGLE", math.radians(angle)
+    apply_modifiers(obj)
+    finish(obj)
+    return obj
+
+
+def flat(name, points, mat, at, way):
+    """A polygon of any shape, points (x, y) counter-clockwise."""
+    return place(mesh(name, [(x, y, 0) for x, y in points], [tuple(range(len(points)))], mat), at, way)
 
 
 def text(body, size, at, way="up", mat="black", turn=0.0, bold=0.015, align="CENTER", stretch=1.0,

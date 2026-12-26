@@ -7,8 +7,8 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 from .materials import M
-from .shapes import (LEATHER, TURN, bend, curve, facing, finish, knurled, lathe, loft, merge, mesh, node, place,
-                     rounded_rect, slab, text, weld)
+from .shapes import (LEATHER, TURN, bend, curve, facing, finish, knurled, lathe, loft, merge, mesh, node, place, ribbed,
+                     rounded_rect, slab, text, toothed, weld)
 
 # The leaves that close the lens. The app turns each around its pivot by IRIS_TURN in HeroRenderer.kt: at rest they
 # meet in the middle, and turned they are hidden behind the bezel all the way. That works for any size as long as
@@ -25,10 +25,12 @@ class Surface:
     def __init__(self, s):
         self.s = s
         between = lambda table, x: float(np.interp(-x, [-a for a, _ in table], [b for _, b in table])) if table else 0.0
-        front = curve(s.front_right, self.CORNER) + [(x, between(s.front, x)) for x in s.stations] + curve(s.front_left, self.CORNER)
-        back = curve(s.back_right, self.CORNER) + [(x, s.back_depth) for x in s.stations] + curve(s.back_left, self.CORNER)
+        front = curve(s.front_right, self.CORNER) + [(x, between(s.front, x)) for x in s.stations] + curve(s.front_left, s.corner_left)
+        back = curve(s.back_right, self.CORNER) + [(x, s.back_depth) for x in s.stations] + curve(s.back_left, s.corner_left)
         self.half = len(front)
         self.points = front + back[::-1]  # once round, clockwise from above
+        low = curve(s.grip[0], s.corner_left) if s.grip else []
+        self.low = {self.half - len(low) + i: p for i, p in enumerate(low)}  # what the points of the grip become further down
         self.x = [p[0] for p in self.points]
         self.bulge = [between(s.bulge, x) if i >= self.half else 0.0 for i, (x, _) in enumerate(self.points)]
         # The further back, the more a point takes part in the lean of the back: all of it at the flat back.
@@ -40,15 +42,24 @@ class Surface:
         t = self.s.deck
         return float(np.interp(-x, [-a for a, _ in t], [b for _, b in t]))
 
+    def outline(self, i, z):
+        """(x, d) of point [i] at height [z], before the back leans."""
+        i %= len(self.points)
+        if i not in self.low:
+            return self.points[i]
+        table = self.s.grip[1]
+        share = float(np.interp(-z, [-a for a, _ in table], [b for _, b in table]))
+        return tuple(a + (b - a) * share for a, b in zip(self.points[i], self.low[i]))
+
     def at(self, i, z, inset=0.0):
         """Point [i] at height [z], in the coordinates of shapes.py."""
         s, n = self.s, len(self.points)
         i %= n
-        x, d = self.points[i]
+        x, d = self.outline(i, z)
         above = max(0.0, z - s.lean_from)
         d += self.lean[i] * s.lean * above - self.bulge[i] * max(0.0, 1 - above / 14)
         if inset:
-            (ax, ad), (bx, bd) = self.points[i - 1], self.points[(i + 1) % n]
+            (ax, ad), (bx, bd) = self.outline(i - 1, z), self.outline(i + 1, z)
             size = math.hypot(bx - ax, bd - ad)
             x, d = x - (bd - ad) / size * inset, d + (bx - ax) / size * inset
         return (x, -d, z)
@@ -72,7 +83,7 @@ class Surface:
 
     def side(self, x, d, z):
         """The same on the curved outline, at the point of it closest to (x, d)."""
-        near = min(range(len(self.points)), key=lambda i: math.dist(self.points[i], (x, d)))
+        near = min(range(len(self.points)), key=lambda i: math.dist(self.outline(i, z), (x, d)))
         a, b = Vector(self.at(near - 1, z)), Vector(self.at(near + 1, z))
         along = b - a
         way = Matrix.Rotation(math.atan2(along.x, -along.y), 4, "Z") @ TURN["right"] @ Matrix.Rotation(math.pi / 2, 4, "Z")
@@ -93,6 +104,8 @@ def body_shell(s):
     bottom = loft("bottom", [ring(i, z) for i, z in s.foot] + [ring(0, s.seam_low - 0.05), ring(0.25, s.seam_low)], "silver", True, True)
 
     levels = [(0.3, lambda i: s.seam_low - 0.1), (0.12, lambda i: s.seam_low + 0.1), (0.12, lambda i: f.seam(i) - 0.15), (0.35, f.seam)]
+    if s.grip:
+        levels[2:2] = [(0.12, z) for z, _ in reversed(s.grip[1]) if s.seam_low + 1 < z < s.seam - 0.5]
     rings = [ring(*level) for level in levels]
     along = [0.0]
     for a, b in zip(rings[1], rings[1][1:] + rings[1][:1]):
@@ -129,7 +142,7 @@ def button(at, way, b):
     lines = b.label.split("\n") if b.label else []
     for k, line in enumerate(lines):
         up = ((len(lines) - 1) / 2 - k) * b.label_size * 1.45
-        flat = text(line, b.label_size, (0, 0, 0), mat="ink_white", stretch=0.82)
+        flat = text(line, b.label_size, (0, 0, 0), mat=b.ink, stretch=b.stretch)
         flat.data.transform(Matrix.Translation((0, up, b.height + 0.03)))
         out.append(place(flat, at, way))
     return out
@@ -165,13 +178,14 @@ def dial_marks(c, at, z):
     angle = lambda steps: math.radians(c.index + way * steps * 360 / c.steps)
     for steps, body, mat in c.marks:
         a = angle(steps)
-        flat = text(body, c.text_size, (0, 0, 0), mat=mat, align="LEFT", stretch=c.text_stretch)
+        flat = text(body, c.text_size, (0, 0, 0), mat=mat, align="RIGHT" if c.outward else "LEFT", stretch=c.text_stretch)
         flat.data.transform(Matrix.Translation((at[0] + c.text_radius * math.cos(a), at[1] + c.text_radius * math.sin(a), z))
-                            @ Matrix.Rotation(a + math.pi, 4, "Z"))
+                            @ Matrix.Rotation(a + (0 if c.outward else math.pi), 4, "Z"))
         out.append(flat)
     for steps in c.ticks:
         a = angle(steps)
-        tick = mesh("tick", [(-0.3, -0.22, 0), (0.3, -0.22, 0), (0.3, 0.22, 0), (-0.3, 0.22, 0)], [(0, 1, 2, 3)], "black")
+        x, y = c.tick_size[0] / 2, c.tick_size[1] / 2
+        tick = mesh("tick", [(-x, -y, 0), (x, -y, 0), (x, y, 0), (-x, y, 0)], [(0, 1, 2, 3)], "black")
         tick.data.transform(Matrix.Translation((at[0] + c.tick_radius * math.cos(a), at[1] + c.tick_radius * math.sin(a), z)) @ Matrix.Rotation(a, 4, "Z"))
         out.append(tick)
     return out
@@ -182,10 +196,14 @@ def dial(c):
     at = (c.x, -c.d, c.z)
     (neck, up), (r, low, high), (face, top) = c.neck, c.grip, c.face
     out = [lathe("neck", [(neck, -0.5), (neck, up), (r - 0.35, low - 0.25), (r, low)], "silver_bright", at, segments=72),
-           knurled("grip", r, low, high, at, segments=72),
+           knurled("grip", r, low, high, at, segments=72, pitch=c.pitch),
            lathe("top", [(r, high), (face, top - 0.06), (face - 0.12, top), (0.05, top)], "silver", at, segments=72)]
     if c.line_radius:
         out.append(lathe("line", [(c.line_radius + 0.07, top + 0.015), (c.line_radius - 0.07, top + 0.015)], "black", at, segments=72))
+    if c.lock:
+        r, up = c.lock
+        out += [lathe("lock_gap", [(r + 0.55, top + 0.015), (r - 0.1, top + 0.015)], "hollow", at, segments=40),
+                lathe("lock", [(r, top - 0.1), (r, top + up - 0.3), (r - 0.3, top + up), (0.05, top + up)], "silver", at, segments=40)]
     return out + dial_marks(c, at, c.z + top + 0.02)
 
 
@@ -210,8 +228,11 @@ def iso_window(c, middle, spread, inner, outer, root):
     return [dark], lambda dial_node: node("iso_window", [pane], middle_point, dial_node)
 
 
-def command_dial(at, way, r, thick, slot, rim="silver_bright"):
-    """A dial that looks out of a slot, already cut. [slot]: width and height. The dial's axis is the slot's height."""
+def command_dial(at, way, r, thick, slot, rim="silver_bright", pitch=None):
+    """A dial that looks out of a slot, already cut. [slot]: width and height. The dial's axis is the slot's height.
+    With a [pitch] it has teeth that far apart instead of a grip milled both ways."""
+    if pitch:
+        return [toothed("dial", r, -thick / 2, thick / 2, Vector(at), facing(way) @ Matrix.Rotation(math.radians(-90), 4, "X"), pitch, 0.45 * pitch)]
     axis = facing(way) @ Matrix.Rotation(math.radians(-90), 4, "X")
     where = Vector(at)
     return [knurled("dial", r, -thick / 2, thick / 2, where, axis, 48),
@@ -233,6 +254,8 @@ def ring_stack(at, parts, segments=112):
     for p in parts:
         if p[0] == "knurl":
             out.append(knurled("grip", p[1], p[2], p[3], at, "front", segments))
+        elif p[0] == "ribs":
+            out.append(ribbed("grip", p[1], p[2], p[3], at, "front", segments, p[4], p[5]))
         else:
             out.append(lathe("ring", p[1], p[0], at, "front", segments))
     return out
@@ -321,8 +344,8 @@ def lens_node(c, root, extra, hoods):
     empty.location = at
     empty.parent = root
     barrel = ring_stack(at, l.outside) + ring_stack(at, l.inside, 80) + extra(at)
-    for body, r, d, size, middle, inwards, length in l.lettering:
-        barrel.append(arc_text(body, r, d, size, middle, inwards, length, at))
+    for body, r, d, size, middle, inwards, length, *ink in l.lettering:
+        barrel.append(arc_text(body, r, d, size, middle, inwards, length, at, *ink))
     glass, ring = elements(*l.glass, at)
     node("lens_barrel", [*barrel, ring], at, empty)
     node("lens_glass", [glass], at, empty)
@@ -336,11 +359,12 @@ def lens_node(c, root, extra, hoods):
 
 # --- The screen ----------------------------------------------------------------------------------
 
-def screen_node(root, x, z, w, h, d, thick, glass, picture):
+def screen_node(root, x, z, w, h, d, thick, glass, picture, edge=(0.25, 0.25), corner=1.0):
     """The monitor as one node. Its picture is 3:2 and mapped from edge to edge, for the app to put a photo on it.
-    [glass]: x, z, width and height of the pane, and [picture] the same of what lights up on it."""
+    [glass]: x, z, width and height of the pane, and [picture] the same of what lights up on it. [edge]: how wide and how
+    high the slope round it is."""
     at = (x, -d - thick, z)
-    parts = [slab("monitor", w, h, 1.0, [(0, 0), (0, thick - 0.25), (0.25, thick)], "black", at, "back")]
+    parts = [slab("monitor", w, h, corner, [(0, 0), (0, thick - edge[1]), (edge[0], thick)], "black", at, "back")]
     gx, gz, gw, gh = glass
     parts.append(slab("glass", gw, gh, 0.9, [(0, thick - 0.1), (0, thick + 0.04), (0.08, thick + 0.08)], "window", (gx, at[1], gz), "back"))
     px, pz, pw, ph = picture

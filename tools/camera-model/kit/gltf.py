@@ -60,7 +60,8 @@ def write_glb(path, tree, chunks):
         f.write(struct.pack("<II", len(chunks), 0x004E4942) + chunks)
 
 
-def export(path):
+def export(path, c=None):
+    """[c]: the camera, if it brings its own shadow."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     bpy.ops.export_scene.gltf(
         filepath=path, export_format="GLB", export_apply=False, export_tangents=False, export_yup=True,
@@ -68,6 +69,8 @@ def export(path):
         export_materials="EXPORT", export_extras=False,
     )
     slim(path)
+    if c:
+        own_shadow(path, c)
     triangles = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)
     print(f"{os.path.basename(path)}: {triangles} triangles, {os.path.getsize(path) / 1024:.0f} KB")
 
@@ -79,7 +82,51 @@ def contact_shadow(path, c, size=128):
     SHADOW_REACH past the footprint it has faded to nothing, all the way round and well inside the picture:
     neither the picture's edge nor, with the room the app keeps, that of the view cuts it off.
     """
-    # The picture covers the footprint and as much again around it as SPREAD says.
+    half = SPREAD / 2  # one unit wide and deep before the app stretches it
+    points = [(-half, 0, half), (half, 0, half), (half, 0, -half), (-half, 0, -half)]
+    write_picture(path, "ground_shadow", points, (0, 1, 0), shadow_picture(c, size))
+
+
+def own_shadow(path, c, size=128):
+    """Puts a shadow made for this camera into its file, as the node "ground_shadow" in the units of the model. For one with a
+    long lens: the shared picture stretched to its footprint would have the body reach far below the lens."""
+    data = open(path, "rb").read()
+    length = struct.unpack_from("<I", data, 12)[0]
+    tree, chunks = json.loads(data[20:20 + length]), data[20 + length + 8:]
+    long, ahead, behind = c.footprint
+    ground = min((o.matrix_world @ v.co).z for o in bpy.data.objects if o.type == "MESH" for v in o.data.vertices)
+    middle, x, z = ((ahead + behind) / 2 + c.depth / 2) / 1000, long * SPREAD / 2000, (ahead - behind) * SPREAD / 2000
+    points = [(-x, ground, middle + z), (x, ground, middle + z), (x, ground, middle - z), (-x, ground, middle - z)]
+    alone = path + ".shadow"
+    write_picture(alone, "ground_shadow", points, (0, 1, 0), shadow_picture(c, size, strip=9))
+    data = open(alone, "rb").read()
+    os.remove(alone)
+    length = struct.unpack_from("<I", data, 12)[0]
+    other, more = json.loads(data[20:20 + length]), data[20 + length + 8:]
+    counts = {k: len(tree.setdefault(k, [])) for k in ("bufferViews", "accessors", "images", "samplers", "textures", "materials", "meshes", "nodes")}
+    for v in other["bufferViews"]:
+        v["byteOffset"] += len(chunks)
+    for a in (*other["accessors"], *other["images"]):
+        a["bufferView"] += counts["bufferViews"]
+    for t in other["textures"]:
+        t.update(source=t["source"] + counts["images"], sampler=t["sampler"] + counts["samplers"])
+    for m in other["materials"]:
+        m["pbrMetallicRoughness"]["baseColorTexture"]["index"] += counts["textures"]
+    for p in other["meshes"][0]["primitives"]:
+        p.update(attributes={k: v + counts["accessors"] for k, v in p["attributes"].items()}, indices=p["indices"] + counts["accessors"],
+                 material=p["material"] + counts["materials"])
+    other["nodes"][0]["mesh"] += counts["meshes"]
+    for k in counts:
+        tree[k] += other[k]
+    next(n for n in tree["nodes"] if n.get("name") == "camera")["children"].append(counts["nodes"])
+    tree["extensionsUsed"] = sorted({*tree.get("extensionsUsed", []), *other["extensionsUsed"]})
+    tree["buffers"][0]["byteLength"] = len(chunks) + len(more)
+    write_glb(path, tree, chunks + more)
+
+
+def shadow_picture(c, size, strip=0):
+    """The picture covers the footprint and as much again around it as SPREAD says. [strip]: half the width of the line along which
+    a lens that all but touches the ground darkens it, and then the grip counts as well."""
     from PIL import Image, ImageDraw, ImageFilter
     scale = 6
     long, ahead, behind = c.footprint
@@ -96,6 +143,9 @@ def contact_shadow(path, c, size=128):
         layer = total.copy()
         draw = ImageDraw.Draw(layer)
         draw.rounded_rectangle((*at(-wide - grow, c.shell.back_depth - grow), *at(wide + grow, grow)), 11 * scale, fill=255)
+        if strip:
+            draw.rounded_rectangle((*at(c.lens.x - strip, 0), *at(c.lens.x + strip, ahead - 3)), 4 * scale, fill=150)
+            draw.polygon([at(x, d + grow) for x, d in c.shell.grip[0]], fill=255)
         if blur > 4:
             draw.rounded_rectangle((*at(c.lens.x - 24, 0), *at(c.lens.x + 24, ahead)), 8 * scale, fill=170)
         layers.append(np.asarray(layer.filter(ImageFilter.GaussianBlur(blur * scale)), dtype=np.float32) / 255 * strength)
@@ -110,11 +160,7 @@ def contact_shadow(path, c, size=128):
     fade = np.clip(1 - past / reach, 0, 1)
     fade = fade * fade * (3 - 2 * fade)
     alpha = Image.fromarray(np.uint8(np.clip((1 - light) * fade, 0, 1) * 255)).resize((size * 2, size), Image.LANCZOS)
-    picture = Image.merge("LA", (Image.new("L", alpha.size, 0), alpha)).convert("RGBA")
-
-    half = SPREAD / 2  # one unit wide and deep before the app stretches it
-    points = [(-half, 0, half), (half, 0, half), (half, 0, -half), (-half, 0, -half)]
-    write_picture(path, "ground_shadow", points, (0, 1, 0), picture)
+    return Image.merge("LA", (Image.new("L", alpha.size, 0), alpha)).convert("RGBA")
 
 
 def lamp_glow(path, size=64):

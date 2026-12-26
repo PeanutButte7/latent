@@ -50,6 +50,18 @@ class HeroTest {
             checkNotNull(hooded(hood).hood).let { it.copy(center = it.center + Vec3(0f, 0f, 0.0015f)) }
         },
     )
+
+    /** xt5.glb: with a zoom on it, which the shared shadow does not fit. */
+    private val xt5 = HeroModel(
+        Bounds(Vec3(0f, 0.0453f, 0.0311f), Vec3(0.0701f, 0.0458f, 0.0626f)),
+        mapOf(
+            HeroPart.Lens to Bounds(Vec3(0.0128f, 0.0348f, 0.058f), Vec3(0.0327f, 0.032f, 0.0357f)),
+            HeroPart.ShutterButton to Bounds(Vec3(-0.0404f, 0.076f, 0.0175f), Vec3(0.0038f, 0.0018f, 0.0038f)),
+            HeroPart.RearScreen to Bounds(Vec3(0.0185f, 0.0285f, -0.0184f), Vec3(0.0418f, 0.0276f, 0.0012f)),
+        ),
+        camera = RosterCamera.XT5,
+        hasOwnShadow = true,
+    )
     private val body = Bounds(Vec3(0f, 0.0373f, -0.0003f), Vec3(0.0684f, 0.0375f, 0.0214f))
     /** What CameraHero makes of Home on a phone of 411 by 915 dp. */
     private val region = Rect(WIDTH * 0.1f, 196f, WIDTH * 0.9f, HEIGHT - 252f)
@@ -132,10 +144,10 @@ class HeroTest {
         }
     }
 
-    /** The X100VI, a small one with a flat lens, an SLR with a zoom, and a GFX with a long lens. */
+    /** The X100VI, a small one with a flat lens, the X-T5 with its zoom, and a GFX with a long lens. */
     private val others = listOf(
         x100vi.bare,
-        other(RosterCamera.XE4, 0.121f, 0.073f, 0.050f), other(RosterCamera.XT5, 0.130f, 0.091f, 0.125f),
+        other(RosterCamera.XE4, 0.121f, 0.073f, 0.050f), xt5,
         other(RosterCamera.GFX100S, 0.150f, 0.104f, 0.180f),
     )
 
@@ -146,9 +158,9 @@ class HeroTest {
     fun `cameras of any shape stay in their view, with the whole of their shadow`() {
         for (model in others) {
             val framing = HeroFraming(WIDTH, HEIGHT, region, model)
-            // The picture of the shadow reaches 18 mm past a footprint of 137 by 58 mm, and is stretched to this one.
+            // The picture of the shadow reaches 18 mm past a footprint of 137 by 58 mm, and is stretched to this one. One of its own is not.
             val across = model.bounds.half.x / 0.0684f
-            val along = model.bounds.half.z / 0.0292f
+            val along = if (model.hasOwnShadow) across else model.bounds.half.z / 0.0292f
             for (stand in HeroStand.all) for (yaw in 0..355 step 5) for (pitch in listOf(1f, stand.pitch, 24f, 62f)) {
                 val pose = HeroPose(yaw.toFloat(), pitch, stand.size)
                 assertEquals("${model.camera} at $pose", 1f, framing.shadowOpacity(pose), 0f)
@@ -164,6 +176,12 @@ class HeroTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `a deep camera with a shadow of its own is shown larger than with the shared one`() {
+        val shared = HeroFraming(WIDTH, HEIGHT, region, xt5.copy(hasOwnShadow = false))
+        assertTrue(HeroFraming(WIDTH, HEIGHT, region, xt5).pixelsPerUnit > shared.pixelsPerUnit)
     }
 
     @Test

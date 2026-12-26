@@ -54,6 +54,7 @@ internal data class Bounds(val center: Vec3, val half: Vec3) {
  *   [parts], but counts as the lens.
  * @param camera whose model it is.
  * @param foot what the shadow is made for: the camera without a hood.
+ * @param hasOwnShadow whether the shadow is one from its own file, rather than the shared one stretched to [foot].
  */
 internal data class HeroModel(
     val bounds: Bounds,
@@ -62,6 +63,7 @@ internal data class HeroModel(
     val hood: Bounds? = null,
     val camera: RosterCamera = RosterCamera.X100V,
     val foot: Bounds = bounds,
+    val hasOwnShadow: Boolean = false,
 ) {
     /** The app shows every model at the same width, whatever units its file is in. */
     val scale get() = MODEL_WIDTH / (2 * bounds.half.x)
@@ -110,8 +112,8 @@ internal class HeroFraming(val width: Float, val height: Float, val region: Rect
     private val shadowEdge: List<Vec3> = (0 until EDGE_POINTS).map { point ->
         val angle = 2 * PI * point / EDGE_POINTS
         // Rectangles with round corners, like the picture of the shadow. That was made for an X100V and is stretched to the
-        // footprint, so a camera that is deeper for its width has more of it in front and behind.
-        val deeper = model.foot.half.z / model.foot.half.x / SHADOW_DEPTH
+        // footprint, so a camera that is deeper for its width has more of it in front and behind. One made for the camera has not.
+        val deeper = if (model.hasOwnShadow) 1f else model.foot.half.z / model.foot.half.x / SHADOW_DEPTH
         val x = cos(angle).toFloat()
         val z = sin(angle).toFloat()
         fun end(half: Float, way: Float, stretch: Float) =
