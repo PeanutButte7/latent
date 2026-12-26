@@ -79,16 +79,15 @@ def noise(size, waves, seed):
 
 
 def leather_normals(size=512):
-    """The grain of the leatherette, LEATHER mm across: flat cells, wider than high, with narrow creases between them
-    and finer creases inside, here deeper and there missing."""
+    """The grain of the leatherette, LEATHER mm across: small round pebbles, half as high as wide and all of about the same
+    size, that here and there run into each other."""
     ramp = lambda v: (lambda t: t * t * (3 - 2 * t))(np.clip(v, 0, 1))
-    shift_x, shift_y = 0.006 * noise(size, 14, 1), 0.0035 * noise(size, 14, 2)
-    coarse = ramp(cells(size, 10, 22, 7, shift_x, shift_y) / 0.24)
-    fine = ramp(cells(size, 19, 40, 8, shift_x * 1.3, shift_y * 1.3) / 0.30)
-    deep = np.clip(0.55 + 0.35 * noise(size, 8, 3), 0.1, 1)
-    height = 0.62 * coarse - 0.38 * deep * (1 - fine) + 0.04 * noise(size, 40, 4)
+    shift_x, shift_y = 0.005 * noise(size, 20, 1), 0.0028 * noise(size, 20, 2)
+    pebbles = ramp(cells(size, 17, 34, 7, shift_x, shift_y) / 0.62)
+    deep = np.clip(0.8 + 0.3 * noise(size, 26, 3), 0.25, 1)
+    height = deep * pebbles + 0.05 * noise(size, 60, 4)
     height = sum(np.roll(height, s, a) for a in (0, 1) for s in (-1, 0, 1)) / 6
-    return normals(height * 4.5)
+    return normals(height * 3.4)
 
 
 def knurl_normals(size=64, slope=0.62):
@@ -115,12 +114,12 @@ def make():
         "ink_red": material("ink_red", (0.62, 0.030, 0.02), 0.0, 0.5),
         "flash": material("flash", (0.78, 0.79, 0.80), 0.0, 0.16, coat=1.0),
         "window": material("window", (0.010, 0.012, 0.014), 0.0, 0.05, coat=1.0),
-        # The coating: what little it reflects is green and a trace of violet.
+        # The coatings: of the elements behind each other one reflects green, one violet, and the outer one next to nothing.
         "lens_front": material("lens_front", (0.03, 0.06, 0.06), 0.0, 0.03, alpha=0.12),
         "leaf": material("leaf", (0.46, 0.46, 0.47), 0.9, 0.38),
-        "lens_glass": material("lens_glass", (0.018, 0.046, 0.044), 0.6, 0.03),
-        "lens_glass_edge": material("lens_glass_edge", (0.010, 0.011, 0.016), 0.3, 0.03),
-        "lens_glass_inner": material("lens_glass_inner", (0.028, 0.020, 0.052), 0.6, 0.03),
+        "lens_glass": material("lens_glass", (0.052, 0.13, 0.10), 1.0, 0.05),
+        "lens_glass_edge": material("lens_glass_edge", (0.032, 0.068, 0.057), 1.0, 0.06),
+        "lens_glass_inner": material("lens_glass_inner", (0.12, 0.066, 0.088), 1.0, 0.05),
         "lamp": material("lamp", (0.10, 0.11, 0.10), 0.0, 0.2, emission=(0.02, 0.02, 0.02)),
     })
     for name in ("screen", "iso"):  # the app puts its own picture in place of this dark one

@@ -2,7 +2,7 @@
 
 `app/src/main/assets/hero/` holds what the hero shows, all of it made by the scripts here:
 
-- `x100v.glb`: the model of the X100V, by `build_camera.py`. Others are named after their `id` in `RosterCamera`
+- `x100v.glb`, `x100vi.glb`: the models of the X100V and the X100VI, by `build_camera.py`. They are named after their `id` in `RosterCamera`
 - `shadow.glb`: the soft shadow on the ground, by the same script along with the X100V; all cameras share it. It ends 18 mm past
   the camera (`SHADOW_REACH` in `kit/gltf.py`), which `HeroFraming` in the app has to know for the shadow to stay inside its view
 - `glow.glb`: the light around a lamp that is on, by the same script
@@ -15,6 +15,7 @@ No model, photograph, texture or logo from elsewhere is in them. The lettering i
 ```bash
 uv venv -p 3.13 venv && uv pip install -p venv bpy numpy pillow
 venv/bin/python tools/camera-model/build_camera.py x100v
+venv/bin/python tools/camera-model/build_camera.py x100vi
 
 # FILAMENT: the unpacked desktop release of the version in gradle/libs.versions.toml
 venv/bin/python tools/camera-model/studio.py /tmp/studio.hdr
@@ -33,6 +34,8 @@ What a camera is stands apart from how its parts are made:
 
 - `bodies/<id>.py`: one body. Its measurements in mm as the dataclasses of `kit/spec.py`, each group with where it comes from, a
   `build()` that puts on the parts only this body has, and a `CAMERA` that holds it all together.
+- `bodies/_x100.py`: what the X100V and the X100VI share. A name with `_` in front is no camera of its own. Its `Version` lists all in
+  which the two differ, and `bodies/x100v.py` and `bodies/x100vi.py` are one `Version` each. Other twins can be made likewise.
 - `kit/`: for all bodies. `spec.py` says what can be measured, `parts.py` makes the shell, dials, buttons, windows, eyelets, lens,
   leaves, screen and lamps from it, `hoods.py` the lens hoods, `shapes.py` turned, skinned and cut shapes and the lettering,
   `materials.py` the materials with the reliefs of leather and knurling, `gltf.py` writes the files.
@@ -47,33 +50,65 @@ body; z up, 0 at the bottom plate.
    outside the repository, and take nothing from them but measurements.
 2. Scale each photograph by a published dimension, and read off the outline, then the position of every part. Mind that a
    photograph is taken from a metre or two: what is 30 mm behind the plane that sets the scale looks 1 to 2 % too small.
-3. Copy `bodies/x100v.py` to `bodies/<id>.py` with the `id` from `RosterCamera`, put in the numbers, and in `build()` keep, move or
+3. Copy `bodies/_x100.py` to `bodies/<id>.py` with the `id` from `RosterCamera`, put in the numbers, and in `build()` keep, move or
    leave out parts. What a body needs that the kit has not, such as a hump over the lens, is made in its own file; it moves to
    `kit/parts.py` when a second body needs it. Dials with other marks get other node names (below).
-4. Add the photographs to `VIEWS` and `ANGLES` in `compare.py`, run it, correct the spec, and again until the red edges lie on
+4. Add the photographs to `VIEWS` and `ANGLES` in `compare.py` (a view from below is possible as well), run it, correct the spec, and again until the red edges lie on
    those of the photograph.
+   The fitted camera of an angled photograph is only as good as its points: take some near and far, high and low, and look whether the
+   distance it prints makes sense. Leave the parts out that the photograph is to check.
 5. `build_camera.py <id>`, and look at every `--stage` with `preview_filament.py --model`. At most about 85,000 triangles and 3 MB.
+
+What the kit does by itself, so that all bodies look alike:
+
+- `Lens.glass` and `front_glass` give a lens of several elements: the rim of the large one, a ring that holds the next, and two small ones
+  with coatings of different colours, one curved outwards and one inwards, so that they reflect different parts of the studio. The colours are
+  `lens_glass`, `lens_glass_edge` and `lens_glass_inner` in `materials.py`.
+- Lettering has the weight of the camera's: strokes of 0.17 of a capital's height. `bold` changes it, `width` makes letters wide without
+  making their strokes wide, and `arc_text` writes round the lens.
+- The leather is of round pebbles of 0.7 to 1.4 mm, the same on all bodies, and the same bytes in each file.
 
 ## Where the X100V comes from
 
-The letters are those in `bodies/x100v.py`. None of these pictures is in the repository, nor anything cut from them.
+The letters are those in `bodies/_x100.py`. None of these pictures is in the repository, nor anything cut from them.
 
 | | Source | What was taken |
 | --- | --- | --- |
 | A | [Owner's manual](https://fujifilm-dsc.com/en/manual/x100v/x100v_omw_en_s_f.pdf), Specifications, and the [product page](https://www.fujifilm-x.com/global/products/cameras/x100v/) | 128.0 x 74.8 x 53.3 mm, 32.7 mm at the thinnest |
 | B | Fujifilm's product photographs [front](https://media.imaging-resource.com/legacy/PRODS/fuji-x100v/ZPR-fuji-x100v-front.jpg), [back](https://media.imaging-resource.com/legacy/PRODS/fuji-x100v/ZPR-fuji-x100v-back.jpg), [top](https://media.imaging-resource.com/legacy/PRODS/fuji-x100v/ZPR-fuji-x100v-top.jpg) and [side](https://media.imaging-resource.com/legacy/PRODS/fuji-x100v/ZPR-fuji-x100v-side_ports.jpg), as shown by [Imaging Resource](https://www.imaging-resource.com/cameras/fujifilm-x100v-review/) | the outline and where everything is |
-| C | the same manual, drawings on pages 2 and 3 | the bottom plate |
+| C | the same manual, drawings on pages 2 and 3 | a check of the side with the focus selector |
+| E, F | the X100VI from below and from the side, see there | the bottom plate and the focus selector |
 | D | three-quarter photographs on [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Fujifilm_X100V) | depths, bevels, materials, and a check of [B] |
-| | [SmallRig 5849](https://www.smallrig.com/eu/uv-filter-lens-hood-kit-for-fujifilm-x100vi-x100v-99-light-transmission-with-shading-hood.html?sku=5849) | `hood_round`: 56.8 x 27.2 mm, and the marks of the focus selector |
-| | [Fujifilm LH-X100](https://www.fujifilm-x.com/global/products/accessories/lh-x100/) | `hood_lhx100`; its 65 x 18 mm are from a used-camera shop |
+| | [SmallRig 5849](https://www.smallrig.com/eu/uv-filter-lens-hood-kit-for-fujifilm-x100vi-x100v-99-light-transmission-with-shading-hood.html?sku=5849) | `hood_round`: 56.8 x 27.2 mm |
+| | [Fujifilm LH-X100](https://www.fujifilm-x.com/global/products/accessories/lh-x100/) | `hood_lhx100`; its 65 x 18 mm are from a used-camera shop, its three slots from Fujifilm's photograph of it on an X100VI |
 
 `compare.py` expects the photographs of [B] as `ir/ZPR-fuji-x100v-*.jpg`, two of [D] as `wm/a.jpg` and `wm/e.jpg` and the hood on the
 camera as `hood/fp/sr5849.webp`, below the folder it is given.
 
 Known to differ from the real camera, on purpose: no maker's name or badge on it, nor "FUJINON" on the lens, whose first line is therefore
 moved to the middle; the ISO window is dark with light figures, as the app draws them; no split rings in the eyelets; the cover is on the
-hot shoe. Not certain: everything on the bottom (within a millimetre or two), the focus selector, how deep the lens is inside, and
+hot shoe. Not certain: that the bottom and the focus selector are the X100VI's to the millimetre, how deep the lens is inside, and
 `hood_slotted`, for which no measured picture of a product was found.
+
+## Where the X100VI comes from
+
+It is the X100V but for what `bodies/x100vi.py` says. Everything else was compared with the photographs below and is within their error.
+
+| Source | What was taken |
+| --- | --- |
+| [Owner's manual](https://fujifilm-dsc.com/en/manual/x100vi/x100vi_manual_en_s_f.pdf) and [product page](https://www.fujifilm-x.com/global/products/cameras/x100vi/) | 128.0 x 74.8 x 55.3 mm, 33.2 mm at the thinnest |
+| Fujifilm's slide in [Photo Rumors](https://photorumors.com/2024/02/20/fujifilm-x100vi-camera-officially-announced/) | of the 2 mm it is deeper, 1.5 are in front and 0.5 behind |
+| Fujifilm's square-on pictures from the front, back, top and bottom, and from an angle with the LH-X100, as shown by [Newsshooter](https://www.newsshooter.com/2024/02/19/fujifilm-x100vi-camera-with-40mp-sensor-ibis/); the front larger at [Imaging Resource](https://media.imaging-resource.com/2025/06/03221517/fujifilm_x100vi_silver.jpg) | where the parts are, and the bottom of both cameras |
+| Photographs in [Digital Camera World](https://www.digitalcameraworld.com/buying-guides/fujifilm-x100vi-vs-x100v-comparing-two-generations-of-premium-compact) and [TechRadar](https://www.techradar.com/cameras/mirrorless-cameras/fujifilm-x100vi-review) | the focus selector of both, and a check from two angles |
+| [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Fujifilm_X100VI) | a check of the back from above |
+
+`compare.py` expects them as `ns/front-large.jpg`, `ns/back.png`, `ns/top.png`, `ns/bottom.png`, `ns/angle-hood.png`, `dcw/side.jpg`,
+`dcw/angle.jpg` and `wm/c.jpg`.
+
+Different on purpose: as with the X100V, and the sign for Bluetooth next to the lowest button is left out, as it is a logo. Not certain:
+which of the rings on the lens have moved by how much (the control ring begins 0.25 mm further ahead and ends 1.5 mm further). Fujifilm's
+square-on pictures of it have no perspective, and in them the lens is 1.6 % wider than here, 0.45 mm all round; in a photograph of both
+cameras side by side it is as large as the X100V's, which was kept.
 
 ## Using another model
 
@@ -99,4 +134,4 @@ point is where the ground is. The shadow is stretched to the footprint, so a len
 | `lamp`, `lamp_front` | their material `lamp` lights up through its emissive colour, with `glow.glb` in front of it |
 
 The origin of a node is what it turns around. A dial with other marks than those of the X100V needs another name, or it would point
-to the wrong ones. The hoods are only shown on a camera with `takesHoods` in the roster. The marks are in `DialMarks.kt` and `bodies/x100v.py`.
+to the wrong ones. The hoods are only shown on a camera with `takesHoods` in the roster. The marks are in `DialMarks.kt` and `bodies/_x100.py`.

@@ -166,12 +166,13 @@ shadow in every pose and in between, following the page), compiled and linted, a
 
 ## One model per camera, 2026-12-26
 
-The app loads `hero/<id>.glb` through a roster (`RosterCamera`), of which only the X100V has a file. The paired camera chooses the
+The app loads `hero/<id>.glb` through a roster (`RosterCamera`), of which the X100V and the X100VI have a file. The paired camera chooses the
 model, with a stand-in from its family, and the intro shows all there are, in a row (next section). `docs/DESIGN.md` has the rules,
-`tools/camera-model/README.md` what a file needs. Unit tested, compiled and linted. **Never run**, and the loading of a second model
-beside the frames (`HeroRenderer.prepare`, Filament's `asyncBeginLoad`) is not covered by any test. To look at:
+`tools/camera-model/README.md` what a file needs. Unit tested, compiled and linted. The row was run on an emulator on 2026-12-26 with ten
+files (two real, eight copies of the X100V): it moved by itself, followed a drag and two flicks, loaded each file in 50 to 90 ms with
+pieces of at most 9 ms, drew at most 4 models at about 4 ms a frame on its thread, and did not crash. Not looked at on a phone.
 
-- With the one file: intro, pairing and Home exactly as before, but for the words of the intro. No row.
+- With one file alone: intro, pairing and Home exactly as before, but for the words of the intro. No row.
 - `debug.rangefinder.demo-model` gives the demo camera another name: `X-T5`, `X-T30 II`, `GFX100S`. The hood is gone from Settings then.
 - "Open library" for a camera that is not the X100V: Home has to take over with the same model.
 
@@ -196,7 +197,7 @@ If it feels wrong: `HeroRow.STAY` is the rest, `RowPhysics.PUSH` and `PUSHED_HOL
 
 ## The X100V measured, 2026-12-26
 
-The model of the X100V was made again from measurements (`tools/camera-model/bodies/x100v.py`), and the generator split into
+The model of the X100V was made again from measurements (`tools/camera-model/bodies/_x100.py`), and the generator split into
 bodies and a kit, so that `build_camera.py <id>` can make others. `tools/camera-model/README.md` has the sources, what is
 uncertain, and how to add a body. Looked at in Filament's viewer in every stage, **not yet in the app**. What changed for the app:
 
@@ -205,6 +206,15 @@ uncertain, and how to add a body. Looked at in Filament's viewer in every stage,
 - A third hood, `LensHood.Vented`: Fujifilm's LH-X100. What Settings called that before is a SmallRig, and is now named so. What was
   chosen stays chosen.
 - `HeroFraming` knows the new footprint of the shadow.
+
+## The X100VI, 2026-12-26
+
+`x100vi.glb` is the second body. It is built by the X100V's code (`bodies/_x100.py`), told where the two differ. Lens, leather, lettering,
+bottom, focus selector and the LH-X100 were improved for both. The dials have the same marks and stops, so `DialMarks.kt` holds
+for both. The unit tests know its size. Looked at in Filament's viewer in every stage, **not yet in the app**: see that the intro really
+changes between two cameras that look so much alike without it seeming a mistake.
+
+Bodies made so far: X100V, X100VI. In the roster without a file: X-T5, X-T4, X-T3, X-T30, X-S10, X-E4, GFX100S, GFX 50S II.
 
 Each model adds 2 to 3 MB to the APK. That wants a decision at about ten cameras: smaller pictures, compressed shapes, or
 models that are fetched when needed.

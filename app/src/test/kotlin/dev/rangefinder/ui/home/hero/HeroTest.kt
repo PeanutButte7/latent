@@ -38,6 +38,18 @@ class HeroTest {
         ),
     )
     private fun hooded(hood: LensHood) = kit.model(CameraLook(hood))
+
+    /** x100vi.glb: 0.5 mm deeper behind, and 1.5 mm in front, with all that is on the lens. */
+    private val x100vi = HeroKit(
+        HeroModel(
+            Bounds(Vec3(0f, 0.0373f, 0.0082f), Vec3(0.0684f, 0.0375f, 0.0302f)),
+            model.parts + (HeroPart.Lens to Bounds(Vec3(0.011f, 0.0305f, 0.0269f), Vec3(0.0317f, 0.0291f, 0.0115f))),
+            camera = RosterCamera.X100VI,
+        ),
+        (LensHood.entries - LensHood.None).associateWith { hood ->
+            checkNotNull(hooded(hood).hood).let { it.copy(center = it.center + Vec3(0f, 0f, 0.0015f)) }
+        },
+    )
     private val body = Bounds(Vec3(0f, 0.0373f, -0.0003f), Vec3(0.0684f, 0.0375f, 0.0214f))
     /** What CameraHero makes of Home on a phone of 411 by 915 dp. */
     private val region = Rect(WIDTH * 0.1f, 196f, WIDTH * 0.9f, HEIGHT - 252f)
@@ -61,7 +73,7 @@ class HeroTest {
 
     @Test
     fun `the model hardly leaves its region whichever way it is turned, with any hood or none`() {
-        for (model in LensHood.entries.map(::hooded)) {
+        for (model in listOf(kit, x100vi).flatMap { kit -> LensHood.entries.map { kit.model(CameraLook(it)) } }) {
             val framing = HeroFraming(WIDTH, HEIGHT, region, model)
             fun check(pose: HeroPose, room: Float) = corners(model, framing, pose).forEach { point ->
                 assertTrue("$point at $pose", point.x in region.left - room..region.right + room)
@@ -120,8 +132,9 @@ class HeroTest {
         }
     }
 
-    /** A small one with a flat lens, an SLR with a zoom, and a GFX with a long lens. */
+    /** The X100VI, a small one with a flat lens, an SLR with a zoom, and a GFX with a long lens. */
     private val others = listOf(
+        x100vi.bare,
         other(RosterCamera.XE4, 0.121f, 0.073f, 0.050f), other(RosterCamera.XT5, 0.130f, 0.091f, 0.125f),
         other(RosterCamera.GFX100S, 0.150f, 0.104f, 0.180f),
     )
@@ -353,8 +366,9 @@ class HeroTest {
     @Test
     fun `the lamp at the front is in sight whenever it is lit, over any hood`() {
         val lamp = Vec3(-0.0098f, 0.068f, 0.0167f)
-        for (hood in LensHood.entries) for (stage in listOf(HeroStage.Connecting, HeroStage.Connected, SetupStage.Searching, SetupStage.Found)) {
-            val model = hooded(hood)
+        val stages = listOf(HeroStage.Connecting, HeroStage.Connected, SetupStage.Searching, SetupStage.Found)
+        for (kit in listOf(kit, x100vi)) for (hood in LensHood.entries) for (stage in stages) {
+            val model = kit.model(CameraLook(hood))
             val framing = HeroFraming(WIDTH, HEIGHT, region, model)
             fun at(point: Vec3) = framing.project(turned((point - model.bounds.center) * model.scale, stage.yaw), stage.rest)
             assertTrue("faces the viewer", (turned(Vec3(0f, 0f, 1f), stage.yaw) dot eyeDirection(stage.pitch)) > 0.5f)
@@ -365,7 +379,7 @@ class HeroTest {
                     round.half.x * cos(angle).toFloat(), round.half.y * sin(angle).toFloat(), round.half.z * end,
                 )
                 val (x, y) = at(edge)
-                if (abs(x - at(lamp).x) < 12f) assertTrue("$hood, $stage", y > at(lamp).y + 12f)
+                if (abs(x - at(lamp).x) < 12f) assertTrue("${kit.camera}, $hood, $stage", y > at(lamp).y + 12f)
             }
         }
     }
