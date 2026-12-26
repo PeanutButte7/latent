@@ -6,6 +6,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.Crossfade
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -223,4 +227,18 @@ internal fun SetupHeroView(hero: SetupHero) {
         modifier = Modifier.offset { IntOffset(0, hero.top - above) }
             .fillMaxWidth().height(ABOVE_HERO + hero.room + BELOW_HERO).clearAndSetSemantics {},
     )
+    // Which camera is in front, small and quiet above it. Not for TalkBack: the row is decoration, and this would interrupt the page.
+    if (isIntro && row != null) {
+        Box(
+            Modifier.offset { IntOffset(0, hero.top + (hero.room * NAME_AT).roundToPx()) }.fillMaxWidth().clearAndSetSemantics {},
+            contentAlignment = Alignment.Center,
+        ) {
+            Crossfade(row.middle?.displayName.orEmpty(), animationSpec = MaterialTheme.motionScheme.slowEffectsSpec(), label = "name") {
+                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
 }
+
+/** How far down the space for the model the name of the camera in front stands: just above that camera. */
+private const val NAME_AT = 0.06f

@@ -329,10 +329,10 @@ internal class HeroRow(private val cameras: List<RosterCamera>, private val stag
 
     private companion object {
         /**
-         * In milliseconds, from when nothing moves at all. The way to the next takes half a second and a little to come to rest: that
-         * makes a camera every one and a half seconds, and it is seen to stand for one of them.
+         * In milliseconds, from when nothing moves at all. The way to the next takes a good second: that makes a camera about every
+         * two seconds.
          */
-        const val STAY = 800L
+        const val STAY = 500L
 
         /** Somebody has just looked for one, and is looking at it. */
         const val AFTER_TOUCH = 4000L

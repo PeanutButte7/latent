@@ -114,13 +114,13 @@ class HeroRowTest {
     fun `it goes on by one in the order of the roster, round and round`() = run(RosterCamera.entries) { scene ->
         scene.play()
         val seen = mutableListOf<RosterCamera>()
-        repeat(4_000) {
+        repeat(6_000) {
             delay(10)
             val middle = scene.middle
             if (abs(middle.place.x) < 0.001f && seen.lastOrNull() != middle.figure.camera) seen += middle.figure.camera
         }
         assertEquals(RosterCamera.entries + RosterCamera.entries, seen.take(20))
-        assertTrue("${seen.size} in 40 s", seen.size in 25..29)
+        assertTrue("${seen.size} in 60 s", seen.size in 24..31)
         assertEquals("nothing to feel", 0, scene.ticks)
         assertTrue("${scene.stage.most}", scene.stage.most <= RowCast.MOST_LOADED)
     }

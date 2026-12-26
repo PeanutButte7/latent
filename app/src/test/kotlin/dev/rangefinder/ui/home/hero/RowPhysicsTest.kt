@@ -123,7 +123,7 @@ class RowPhysicsTest {
     }
 
     @Test
-    fun `by itself it goes one on, starts softly and stops firmly`() {
+    fun `by itself it goes one on, starts softly and stops softly`() {
         val row = RowPhysics(4)
         row.advance()
         assertEquals(5, row.landing)
@@ -138,16 +138,16 @@ class RowPhysicsTest {
             furthest = maxOf(furthest, row.position)
         }
         assertEquals(5.0, row.position, 0.0)
-        assertTrue("there after $arrived s", arrived in 0.35..0.55)
-        assertTrue("$furthest", furthest in 5.005..5.03)
-        assertTrue("at rest after $time s", time < 0.9)
+        assertTrue("there after $arrived s", arrived in 0.8..1.4)
+        assertTrue("$furthest", furthest in 5.0..5.002)
+        assertTrue("at rest after $time s", time < 2.0)
     }
 
     @Test
     fun `a finger takes over from the push, and the push leaves nothing behind`() {
         val row = RowPhysics()
         row.advance()
-        repeat(15) { row.step(frame) }
+        repeat(30) { row.step(frame) }
         val at = row.position
         assertTrue("$at", at in 0.2..0.8)
         row.advance()

@@ -163,16 +163,19 @@ internal class RowPhysics(start: Int = 0) {
          */
         private const val HOLD = 10.0
 
-        /** A little past the camera and back, by 4 % of the way to the next at most. */
-        private const val DAMPING = 0.8
+        /** Barely past the camera and back. */
+        private const val DAMPING = 0.9
 
         /** In seconds: how much further a slow hand meant to go. */
         private const val CARRY = 0.14
 
-        /** By itself: in cameras per second, and then firmer than under a hand. There after half a second, and 2 % too far. */
-        private const val PUSH = 3.0
-        private const val PUSHED_HOLD = 16.0
-        private const val PUSHED_DAMPING = 0.7
+        /**
+         * By itself: gently. Led along at this many cameras per second by a soft spring that never swings past, so it gathers
+         * speed slowly and comes to rest slowly: there after a good second. The owner found a quick push with a firm stop harsh.
+         */
+        private const val PUSH = 1.6
+        private const val PUSHED_HOLD = 8.0
+        private const val PUSHED_DAMPING = 1.0
 
         /** Less than a pixel. */
         private const val CLOSE = 0.0015
