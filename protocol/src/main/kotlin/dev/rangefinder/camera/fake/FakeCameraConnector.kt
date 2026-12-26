@@ -36,6 +36,7 @@ data class FakeOriginals(
  * @param liveView how often and how large live-view frames come.
  * @param originals how large original photos are and how fast they come.
  * @param infoTellsOrientation whether a file's info says which way up the photo belongs, or only its preview.
+ * @param pictures real photos to show in place of the drawn scenes; null draws the scenes.
  */
 class FakeCameraConnector(
     private val encoder: JpegEncoder,
@@ -49,6 +50,7 @@ class FakeCameraConnector(
     private val liveView: FakeLiveView = FakeLiveView(),
     private val infoTellsOrientation: Boolean = false,
     private val originals: FakeOriginals = FakeOriginals(),
+    private val pictures: ScenePictures? = null,
 ) : CameraConnector {
     private val card by lazy { FakeCard(itemCount, clock, originals.sizeBytes) }
 
@@ -72,6 +74,7 @@ class FakeCameraConnector(
             liveView = liveView,
             infoTellsOrientation = infoTellsOrientation,
             originals = originals,
+            pictures = pictures,
         )
         onStatus(ConnectStatus.Ready)
         return camera

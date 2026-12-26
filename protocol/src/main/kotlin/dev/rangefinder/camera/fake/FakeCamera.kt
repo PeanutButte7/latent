@@ -36,6 +36,7 @@ class FakeCamera internal constructor(
     liveView: FakeLiveView = FakeLiveView(),
     internal val infoTellsOrientation: Boolean = false,
     internal val originals: FakeOriginals = FakeOriginals(),
+    private val pictures: ScenePictures? = null,
 ) : Camera {
     override val info = CameraInfo(
         name = "X100V",
@@ -122,9 +123,11 @@ class FakeCamera internal constructor(
         quality: Int,
         orientation: Int = 1,
     ): ByteArray {
+        fun upright(width: Int, height: Int) =
+            pictures?.pixels(scene.seed, scene.phase, width, height) ?: renderScene(scene, width, height, grain)
         val pixels =
-            if (orientation == 1) renderScene(scene, width, height, grain)
-            else layOnSide(renderScene(scene, height, width, grain), height, width, orientation)
+            if (orientation == 1) upright(width, height)
+            else layOnSide(upright(height, width), height, width, orientation)
         return encoder.encode(width, height, pixels, quality)
     }
 }

@@ -19,6 +19,8 @@ import dev.rangefinder.link.ConnectProgress
 import dev.rangefinder.link.PreferencesConnectHistory
 import dev.rangefinder.link.WifiKeeper
 import dev.rangefinder.link.fake.AndroidJpegEncoder
+import dev.rangefinder.link.fake.DemoPhotos
+import java.io.File
 import dev.rangefinder.link.fake.FakeCameraLink
 import dev.rangefinder.link.real.AndroidReleaseAlarm
 import dev.rangefinder.link.real.RealCameraLink
@@ -132,6 +134,8 @@ class AppGraph(
             // Each file's info says which way up it belongs.
             infoTellsOrientation = switches.isOn("demo-info-tells"),
             originals = demoOriginals(),
+            // Real photos, if somebody pushed some: `adb push photos/. <external files>/demo-photos/`.
+            pictures = DemoPhotos { File(appContext.getExternalFilesDir(null), "demo-photos") },
         ),
         scope = scope,
         // To measure a start with a library that was there before.
