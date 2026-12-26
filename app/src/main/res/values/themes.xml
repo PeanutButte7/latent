@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only styles the window until Compose draws. The app theme is RangefinderTheme. -->
+<!-- Only styles the window until Compose draws, and the splash. The app theme is RangefinderTheme. -->
 <resources>
-    <style name="Theme.Rangefinder" parent="@android:style/Theme.Material.Light.NoActionBar" />
+    <!-- The background of RangefinderTheme, so that nothing flashes at the start. -->
+    <color name="window_background">#0F1012</color>
+
+    <!-- Dark whatever the system says, like the app. -->
+    <style name="Theme.Rangefinder" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorBackground">@color/window_background</item>
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:windowSplashScreenBackground">@color/window_background</item>
+    </style>
 </resources>

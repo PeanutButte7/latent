@@ -41,6 +41,8 @@ private const val READ_WITHIN = 120_000L
 private const val SOON = 10_000L
 
 private val photo: BySelector = By.desc(Pattern.compile("DSCF.*"))
+private val columnsButton: BySelector = By.descStartsWith("Grid size:")
+private val settingsButton: BySelector = By.desc("Settings")
 
 /** Without a limit this waits 10 s for a progress indicator to stand still. */
 private fun MacrobenchmarkScope.settle() = device.waitForIdle(1_000)
@@ -56,13 +58,26 @@ internal fun MacrobenchmarkScope.await(selector: BySelector, within: Long = SOON
 /** Waits until all files are read, which is when the app stores the list for its next start. */
 internal fun MacrobenchmarkScope.visitLibrary() {
     start()
-    await(By.text("Connected to X100V"), CONNECTED_WITHIN + READ_WITHIN)
+    // Only once the whole card is known can the app tell which of its photos are new.
+    await(By.text(Pattern.compile(".*, \\d+ new")), CONNECTED_WITHIN + READ_WITHIN)
     settle()
 }
 
-/** Home opens with the camera alone. Does nothing if its photos are on screen already. */
+/** From Home to the photos on the camera. Does nothing if they are on screen already. */
 internal fun MacrobenchmarkScope.browseCamera() {
-    await(By.text("On camera")).click()
+    if (!device.hasObject(columnsButton)) await(By.text("On camera")).click()
+    await(columnsButton)
+}
+
+private fun MacrobenchmarkScope.returnHome() {
+    if (device.hasObject(columnsButton)) device.pressBack()
+    awaitHome()
+}
+
+/** Its button for the settings is on no other screen. */
+private fun MacrobenchmarkScope.awaitHome() {
+    await(settingsButton)
+    settle()
 }
 
 internal fun MacrobenchmarkScope.awaitPhotos() {
@@ -76,7 +91,7 @@ internal fun MacrobenchmarkScope.awaitPairing() {
     settle()
 }
 
-/** From the first page to the library. */
+/** From the first page to Home. */
 internal fun MacrobenchmarkScope.pairDemoCamera() {
     for (step in listOf("Get started", "Find camera", "X100V", "Open library")) {
         // A page that still slides in takes no tap, so until the tap has done something.
@@ -86,11 +101,11 @@ internal fun MacrobenchmarkScope.pairDemoCamera() {
         }
         settle()
     }
-    await(By.desc("Open remote"))
+    awaitHome()
 }
 
 internal fun MacrobenchmarkScope.awaitConnected() {
-    await(By.textStartsWith("Connected to X100V"), CONNECTED_WITHIN)
+    await(By.text("Connected"), CONNECTED_WITHIN)
 }
 
 internal fun MacrobenchmarkScope.scrollGrid() {
@@ -99,11 +114,10 @@ internal fun MacrobenchmarkScope.scrollGrid() {
 }
 
 internal fun MacrobenchmarkScope.cycleColumns() {
-    // The button is only there with the photos.
     browseCamera()
     // Three times, to end up where it began.
     repeat(3) {
-        await(By.descStartsWith("Grid size:")).click()
+        await(columnsButton).click()
         settle()
         scrollGrid()
     }
@@ -113,7 +127,7 @@ internal fun MacrobenchmarkScope.openAndCloseViewer() {
     browseCamera()
     // A tap on a grid that still moves only stops it.
     Thread.sleep(1_500)
-    // Clear of the status at the top, and of the buttons and the navigation bar at the bottom.
+    // Clear of the status at the top, and of the navigation bar at the bottom.
     val middle = device.displayHeight / 2
     device.click(device.displayWidth / 2, middle)
     await(By.text("Info"))
@@ -122,25 +136,28 @@ internal fun MacrobenchmarkScope.openAndCloseViewer() {
         settle()
     }
     device.pressBack()
-    await(By.desc("Open remote"))
+    await(columnsButton)
+    settle()
 }
 
 internal fun MacrobenchmarkScope.useRemote() {
-    await(By.desc("Open remote")).click()
+    returnHome()
+    await(By.text("Remote")).click()
     await(By.desc("Live view"))
     Thread.sleep(LIVE_VIEW)
     await(By.desc("Take photo")).click()
     Thread.sleep(LIVE_VIEW)
     device.pressBack()
-    await(By.desc("Open remote"))
+    awaitHome()
 }
 
 internal fun MacrobenchmarkScope.openAndCloseSettings() {
-    await(By.desc("Settings")).click()
+    returnHome()
+    await(settingsButton).click()
     await(By.text("Geotagging"))
     settle()
     device.pressBack()
-    await(By.desc("Open remote"))
+    awaitHome()
 }
 
 /** Long enough for live view to start and show a good number of frames. */

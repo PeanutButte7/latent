@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import dev.rangefinder.R
 import dev.rangefinder.link.DiscoveredCamera
 import dev.rangefinder.link.LinkError
+import dev.rangefinder.ui.common.groupedListColors
 import dev.rangefinder.ui.theme.RangefinderTheme
 
 @Composable
@@ -106,6 +107,7 @@ private fun CameraRow(camera: DiscoveredCamera, index: Int, count: Int, onPair: 
         SegmentedListItem(
             onClick = { onPair(camera) },
             shapes = shapes,
+            colors = groupedListColors(),
             leadingContent = leading,
             supportingContent = { Text(stringResource(R.string.setup_camera_ready)) },
             trailingContent = signal,
@@ -114,6 +116,7 @@ private fun CameraRow(camera: DiscoveredCamera, index: Int, count: Int, onPair: 
     } else {
         SegmentedListItem(
             shapes = shapes,
+            colors = groupedListColors(),
             leadingContent = leading,
             supportingContent = { Text(stringResource(R.string.setup_camera_not_ready)) },
             trailingContent = signal,

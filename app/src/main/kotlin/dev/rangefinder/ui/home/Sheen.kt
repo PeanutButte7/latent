@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.positionInRoot
@@ -90,13 +89,12 @@ internal fun rememberSheen(isLoading: Boolean): Sheen {
 /** For a cell that waits for its picture: draws its part of the band over its [placeholder], below its content. */
 @Composable
 internal fun Modifier.sheen(sheen: Sheen, placeholder: Color): Modifier {
-    val scheme = MaterialTheme.colorScheme
-    val light = if (scheme.surface.luminance() > scheme.onSurface.luminance()) scheme.surface else scheme.onSurface
+    val light = MaterialTheme.colorScheme.onSurface
     // In a layer of its own, or each frame would draw the whole grid again.
     return graphicsLayer().then(SheenElement(sheen, light.copy(alpha = sheenAlpha(placeholder, light))))
 }
 
-/** So that the band stands out from any [placeholder] by about the same, from a dark photo as from a light surface. */
+/** So that the band stands out from any [placeholder] by about the same, from a dark photo as from a light one. */
 internal fun sheenAlpha(placeholder: Color, light: Color): Float {
     val headroom = light.brightness() - placeholder.brightness()
     return if (headroom <= 0f) 0f else (CONTRAST / headroom).coerceAtMost(STRONGEST)
@@ -191,6 +189,6 @@ private const val TILT = 20 * PI / 180
 private val COS = cos(TILT).toFloat()
 private val SIN = sin(TILT).toFloat()
 
-/** By how much of the way from black to white the band is lighter than what is under it. */
-private const val CONTRAST = 0.08f
+/** By how much of the way from black to white the band is lighter than what is under it. Little: on a dark page it shows more. */
+private const val CONTRAST = 0.055f
 private const val STRONGEST = 0.8f

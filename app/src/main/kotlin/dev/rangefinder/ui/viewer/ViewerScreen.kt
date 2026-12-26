@@ -3,7 +3,6 @@ package dev.rangefinder.ui.viewer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,7 +40,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -59,26 +57,16 @@ import dev.rangefinder.ui.common.openInPhotos
 import dev.rangefinder.ui.common.rememberImportStarter
 import dev.rangefinder.ui.common.sharePhotos
 import dev.rangefinder.ui.nav.ViewerSource
-import dev.rangefinder.ui.theme.RangefinderTheme
 import kotlinx.coroutines.flow.collectLatest
 
 /** One photo at a time, over black. See `Viewer` in ui/nav for what [startHandle] holds. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ViewerScreen(
     source: ViewerSource,
     startHandle: Long,
     onBack: () -> Unit,
 ) {
-    // What the scrim uncovers while the photo is swiped away: the colour of the library behind.
-    val library = MaterialTheme.colorScheme.surface
-    RangefinderTheme(forceDark = true) {
-        ViewerContent(source, startHandle, library, onBack)
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ViewerContent(source: ViewerSource, startHandle: Long, behind: Color, onBack: () -> Unit) {
     val media = LocalAppGraph.current.media
     LifecycleResumeEffect(media) {
         media.camera.onScreenResumed()
@@ -94,6 +82,8 @@ private fun ViewerContent(source: ViewerSource, startHandle: Long, behind: Color
     val scope = rememberCoroutineScope()
     val dismiss = remember { DismissState(scope) }
     val scrim = MaterialTheme.colorScheme.scrim
+    // What the scrim uncovers while the photo is swiped away: the colour of the library behind.
+    val behind = MaterialTheme.colorScheme.surface
     Box(
         Modifier
             .fillMaxSize()

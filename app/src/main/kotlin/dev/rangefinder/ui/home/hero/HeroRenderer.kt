@@ -257,6 +257,9 @@ private class Studio(assets: AssetManager) {
     private val loader: AssetLoader
     private val asset: FilamentAsset
     private val shadow: FilamentAsset
+    private val shadowLook: MaterialInstance?
+    private val glow: FilamentAsset
+    private val glowLook: MaterialInstance?
     private val light: IndirectLight
     private val reflections: Texture
     private val grading: ColorGrading
@@ -270,6 +273,8 @@ private class Studio(assets: AssetManager) {
 
     private val parts: Map<String, Node>
     private val lamps: List<MaterialInstance>
+    private val frontLamp: Vec3?
+    private val backLamp: Vec3?
     private val pictures: Map<HeroPicture, MaterialInstance>
     private val textures = HashMap<HeroPicture, Texture>()
 
@@ -279,6 +284,7 @@ private class Studio(assets: AssetManager) {
     private val nodeMatrix = FloatArray(16)
     private val shadowMatrix = FloatArray(16)
     private val shadowPlace = FloatArray(16)
+    private val glowMatrix = FloatArray(16)
     private var lastLight: HeroLight? = null
 
     init {
@@ -287,7 +293,7 @@ private class Studio(assets: AssetManager) {
         Utils.init()
         engine = Engine.create(Engine.Backend.OPENGL)
         renderer = engine.createRenderer()
-        // Transparent, so that the colour of the page shows around the model in either theme.
+        // Transparent, so that the page itself shows around the model, in exactly its colour.
         renderer.clearOptions = Renderer.ClearOptions().apply { clear = true }
         scene = engine.createScene()
         cameraEntity = EntityManager.get().create()
@@ -298,6 +304,8 @@ private class Studio(assets: AssetManager) {
             it.camera = camera
             it.blendMode = View.BlendMode.TRANSLUCENT
             it.colorGrading = grading
+            // Its noise would also be where there is nothing, and lift the near-black of the page there.
+            it.dithering = View.Dithering.NONE
             // Edges are all that is ever seen aliased here: the material shaders smooth the highlights.
             it.antiAliasing = View.AntiAliasing.NONE
             it.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
@@ -322,6 +330,9 @@ private class Studio(assets: AssetManager) {
         loader = AssetLoader(engine, materials, EntityManager.get())
         asset = load(assets, "hero/camera.glb")
         shadow = load(assets, "hero/shadow.glb")
+        shadowLook = pictureOf(shadow)
+        glow = load(assets, "hero/glow.glb")
+        glowLook = pictureOf(glow)
 
         hoods = LensHood.entries.mapNotNull { hood -> hood.node?.let(::find)?.let { hood to it } }.toMap()
         shownHoods = hoods.keys.toMutableSet()
@@ -347,6 +358,8 @@ private class Studio(assets: AssetManager) {
             if (instance == 0) null else name to Node(entity, transforms.getTransform(instance, null))
         }.toMap()
         lamps = listOf("lamp", "lamp_front").mapNotNull { materialOf(it, "lamp") }
+        frontLamp = find("lamp_front")?.let(::boundsOf)?.center
+        backLamp = find("lamp")?.let(::boundsOf)?.center
         pictures = HeroPicture.entries.mapNotNull { p -> materialOf(p.node, p.material)?.let { p to it } }.toMap()
 
         key = EntityManager.get().create()
@@ -376,6 +389,16 @@ private class Studio(assets: AssetManager) {
         if (instance == 0) return null
         val all = (0 until renderables.getPrimitiveCount(instance)).map { renderables.getMaterialInstanceAt(instance, it) }
         return (all.find { it.name == material } ?: all.lastOrNull())?.takeIf { it.material.hasParameter("emissiveFactor") }
+    }
+
+    /** What shadow.glb and glow.glb are drawn with: a picture whose colour and opacity can be set. They cast no shadow. */
+    private fun pictureOf(asset: FilamentAsset): MaterialInstance? {
+        val renderables = engine.renderableManager
+        val instance = asset.renderableEntities.firstOrNull()?.let(renderables::getInstance) ?: return null
+        if (instance == 0) return null
+        renderables.setCastShadows(instance, false)
+        renderables.setReceiveShadows(instance, false)
+        return renderables.getMaterialInstanceAt(instance, 0).takeIf { it.material.hasParameter("baseColorFactor") }
     }
 
     /** Of a node and all below it. The model has not been moved yet when this is called. */
@@ -437,6 +460,7 @@ private class Studio(assets: AssetManager) {
         engine.transformManager.let { it.setTransform(it.getInstance(asset.root), rootMatrix) }
         Matrix.multiplyMM(shadowMatrix, 0, rootMatrix, 0, shadowPlace, 0)
         engine.transformManager.let { it.setTransform(it.getInstance(shadow.root), shadowMatrix) }
+        shadowLook?.setParameter("baseColorFactor", 1f, 1f, 1f, framing.shadowOpacity(pose))
 
         fun pressOf(part: HeroPart) = if (frame.pressed == part) frame.press else 0f
         val unit = 2 * model.bounds.half.x
@@ -449,7 +473,7 @@ private class Studio(assets: AssetManager) {
         for (leaf in LEAVES) place(leaf) { Matrix.rotateM(it, 0, IRIS_TURN * frame.opening, 0f, 0f, 1f) }
 
         applyLight(HeroLight.at(frame.light))
-        for (lamp in lamps) lamp.setParameter("emissiveFactor", frame.lamp.red, frame.lamp.green, frame.lamp.blue)
+        applyLamp(frame, model)
         pictures[HeroPicture.RearScreen]?.let {
             val glow = frame.screen * SCREEN_GLOW
             it.setParameter("emissiveFactor", glow, glow, glow)
@@ -484,6 +508,30 @@ private class Studio(assets: AssetManager) {
         lights.setColor(instance, new.keyRed, new.keyGreen, new.keyBlue)
     }
 
+    /**
+     * Lights the lamps, with a soft glow around the one that looks at the viewer: a picture right in front of it,
+     * turned to the viewer. Filament's own bloom would also glow around the metal, and end at the edge of the view.
+     */
+    private fun applyLamp(frame: HeroFrame, model: HeroModel) {
+        val level = frame.lampLevel
+        val core = frame.lamp.core
+        for (lamp in lamps) lamp.setParameter("emissiveFactor", core.red * level, core.green * level, core.blue * level)
+        val pose = frame.pose
+        val eye = eyeDirection(pose.pitch)
+        val front = turned(Vec3(0f, 0f, 1f), pose.yaw) dot eye
+        val lamp = (if (front > 0) frontLamp else backLamp) ?: return
+        val color = frame.lamp.glow
+        // Less from the side, where the plate around the lamp catches less of it.
+        val strength = if (frame.lamp == HeroLamp.Off) 0f else GLOW_STRENGTH * level * (abs(front) * 3).coerceAtMost(1f)
+        glowLook?.setParameter("baseColorFactor", color.red, color.green, color.blue, strength)
+        val at = turned((lamp - model.bounds.center) * model.scale, pose.yaw) + eye * GLOW_AHEAD
+        Matrix.setIdentityM(glowMatrix, 0)
+        Matrix.translateM(glowMatrix, 0, at.x, at.y, at.z)
+        Matrix.rotateM(glowMatrix, 0, -pose.pitch, 1f, 0f, 0f)
+        Matrix.scaleM(glowMatrix, 0, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE)
+        engine.transformManager.let { it.setTransform(it.getInstance(glow.root), glowMatrix) }
+    }
+
     /** A small light where the front of the lens mirrors it to the viewer, however the model is turned. */
     private fun applyGlint(frame: HeroFrame, model: HeroModel, eye: Vec3) {
         val on = frame.glint > 0.01f
@@ -506,6 +554,7 @@ private class Studio(assets: AssetManager) {
         scene.indirectLight = null
         loader.destroyAsset(asset)
         loader.destroyAsset(shadow)
+        loader.destroyAsset(glow)
         materials.destroyMaterials()
         materials.destroy()
         loader.destroy()
@@ -537,6 +586,11 @@ private class Studio(assets: AssetManager) {
         /** What closes the lens: how far each turns around its pivot to be out of the way; see build_camera.py. */
         const val IRIS_TURN = -30f
         val LEAVES = Array(9) { "iris_$it" }
+
+        /** Of the light around a lamp: its size and how far it is in front of the lamp, in units of the world. */
+        const val GLOW_SIZE = 0.3f
+        const val GLOW_AHEAD = 0.07f
+        const val GLOW_STRENGTH = 0.95f
 
         const val SCREEN_GLOW = 1.1f
         const val ISO_GLOW = 0.7f

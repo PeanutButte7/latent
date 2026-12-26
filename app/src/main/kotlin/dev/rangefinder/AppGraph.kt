@@ -16,6 +16,7 @@ import dev.rangefinder.camera.fuji.FujiCameraConnector
 import dev.rangefinder.diag.DiagnosticsLog
 import dev.rangefinder.link.CameraLink
 import dev.rangefinder.link.ConnectProgress
+import dev.rangefinder.link.LinkState
 import dev.rangefinder.link.PreferencesConnectHistory
 import dev.rangefinder.link.WifiKeeper
 import dev.rangefinder.link.fake.AndroidJpegEncoder
@@ -30,7 +31,9 @@ import dev.rangefinder.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -88,8 +91,17 @@ class AppGraph(
     /** How far along connecting is, for whichever screen shows it. */
     val connectProgress = ConnectProgress(link, PreferencesConnectHistory(appContext), scope, timing = timing)
 
+    /** How many more photos fit on the card, as Remote last heard on this connection. Null if it was not open. */
+    val shotsRemaining: StateFlow<Int?> get() = _shotsRemaining
+    private val _shotsRemaining = MutableStateFlow<Int?>(null)
+
+    fun setShotsRemaining(shots: Int) {
+        if (link.state.value is LinkState.Wifi) _shotsRemaining.value = shots
+    }
+
     init {
         scope.launch { settings.geotagging.collect { link.setGeotagging(it) } }
+        scope.launch { link.state.collect { if (it !is LinkState.Wifi) _shotsRemaining.value = null } }
     }
 
     private fun readDemoMode(): Boolean {

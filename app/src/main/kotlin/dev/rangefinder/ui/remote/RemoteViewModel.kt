@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
@@ -40,6 +41,9 @@ internal class RemoteViewModel(private val graph: AppGraph) : ViewModel() {
 
     init {
         viewModelScope.launch { rememberSettings() }
+        viewModelScope.launch {
+            controller.state.mapNotNull { it.status.shotsRemaining.takeIf { _ -> it.live } }.collect(graph::setShotsRemaining)
+        }
         viewModelScope.launch { graph.settings.cameraHeld.first()?.let(controller::startFrom) }
         viewModelScope.launch { graph.settings.liveViewTurn.collect(controller::showTurned) }
     }

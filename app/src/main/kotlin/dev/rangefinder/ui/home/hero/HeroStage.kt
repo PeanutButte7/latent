@@ -19,11 +19,14 @@ internal enum class HeroStage(
 ) {
     /** Off, out of range, or Bluetooth is not available. Seen from behind, as something put down. */
     Away(-142f, 24f, 0.62f, 0f),
-    Nearby(-56f, 15f, 0.8f, HeroLight.NEARBY),
+    Nearby(-58f, 17f, 0.78f, HeroLight.NEARBY),
 
-    /** On the way from the pose of [Nearby] to that of [Connected]; see [HeroMotion.connecting]. */
-    Connecting(-56f, 15f, 0.8f, HeroLight.NEARBY),
-    Connected(-30f, 4f, 1f, 1f),
+    /**
+     * Where it starts from towards the pose of [Connected]; see [HeroMotion.connecting]. From here on the lamp
+     * at the front is lit, so it has to be in sight: above the lens and any hood, and not edge-on.
+     */
+    Connecting(-46f, 12f, 0.86f, HeroLight.NEARBY),
+    Connected(-28f, 7f, 1f, 1f),
     ;
 
     /** Whether the leaves in the lens are open. */
@@ -47,14 +50,21 @@ internal fun stepProgress(step: WifiStep): Float = when (step) {
     WifiStep.Configuring -> 0.85f
 }
 
-/** The status lamps, at the back and at the front. */
-internal enum class HeroLamp(val red: Float, val green: Float, val blue: Float) {
-    Off(0f, 0f, 0f),
-    Ready(0.08f, 1.5f, 0.28f),
+/** Red, green and blue of a light. More than 1 is brighter than white paper, and washes out as a real one does. */
+internal data class LampColor(val red: Float, val green: Float, val blue: Float)
+
+/**
+ * The status lamps, at the back and at the front.
+ *
+ * @param core of the lamp itself, and [glow] of the light around it.
+ */
+internal enum class HeroLamp(val core: LampColor, val glow: LampColor) {
+    Off(LampColor(0f, 0f, 0f), LampColor(0f, 0f, 0f)),
+    Ready(LampColor(0.05f, 2f, 0.42f), LampColor(0.05f, 1f, 0.3f)),
 
     /** Files are on their way. */
-    Busy(1.9f, 0.62f, 0.04f),
-    LowBattery(1.9f, 0.05f, 0.02f),
+    Busy(LampColor(2.4f, 0.8f, 0.06f), LampColor(1f, 0.45f, 0.04f)),
+    LowBattery(LampColor(2.4f, 0.12f, 0.06f), LampColor(1f, 0.08f, 0.04f)),
 }
 
 /** @param blink whether a lamp that blinks is lit at the moment. */
@@ -64,7 +74,8 @@ internal fun heroLamp(stage: HeroStage, batteryPercent: Int?, transferring: Bool
         stage == HeroStage.Away -> HeroLamp.Off
         transferring -> if (!blink) HeroLamp.Off else if (low) HeroLamp.LowBattery else HeroLamp.Busy
         low -> HeroLamp.LowBattery
-        stage == HeroStage.Connected -> HeroLamp.Ready
+        // While connecting it pulses: see [HeroMotion.pulse].
+        stage == HeroStage.Connected || stage == HeroStage.Connecting -> HeroLamp.Ready
         else -> HeroLamp.Off
     }
 }
