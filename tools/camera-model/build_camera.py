@@ -36,7 +36,8 @@ LEAF_REACH = 12.2
 LEAF_PIVOT = (0.0, -22.0)  # of the first one, from the middle of the lens
 LEAF_HEIGHT = 8.7
 
-SPREAD = 1.9  # how far the ground shadow reaches, in footprints
+SPREAD = 1.9  # how large the picture of the ground shadow is, in footprints
+SHADOW_REACH = 18.0  # past the footprint the shadow has faded to nothing; HeroFraming.kt keeps this much room for it
 
 # The app turns the dials to these; keep in step with DialMarks.kt.
 SHUTTER_MARKS = ["A", "4000", "2000", "1000", "500", "250", "180x", "125", "60", "30", "15", "8", "4", "2", "1", "T", "B"]
@@ -398,8 +399,8 @@ def build_body():
     for i in range(5):  # the ribs of its diffuser
         p.append(slab("rib", 0.35, 4.6, 0.15, [(0, 0), (0.1, 0.12)], "silver_bright",
                       (21.5 + 2 * i, FRONT - 0.24, 60.2), "front", 1))
-    p.append(lathe("af_ring", [(2.7, -1), (2.7, 0.3), (2.4, 0.5), (1.9, 0.5), (1.8, 0.1)], "black_metal",
-                   (13.4, FRONT, 60.6), "front", 28))
+    p.append(lathe("af_ring", [(3.2, -1), (3.2, 0.3), (2.9, 0.5), (2.4, 0.5), (2.3, 0.1)], "black_metal",
+                   (13.4, FRONT, 61.4), "front", 28))
     p.append(lathe("lever_base", [(7.0, -1), (7.0, 0.9), (6.6, 1.3), (5.2, 1.3), (5.0, 0.7)], "silver",
                    (-33.0, FRONT, 55.6), "front", 48))
     p.append(lathe("lever_button", [(4.4, 0.4), (4.4, 1.7), (4.1, 2.0), (1.0, 1.75)], "silver_bright",
@@ -787,10 +788,11 @@ def build_screen(root):
 
 
 def build_lamps(root):
-    back = lathe("lamp", [(1.3, -0.5), (1.3, 0.35), (0.9, 0.7), (0.05, 0.8)], "lamp", (27.5, BACK, 60.4), "back", 24)
+    """A little larger than on the camera, for their light to be seen from an arm's length."""
+    back = lathe("lamp", [(1.7, -0.5), (1.7, 0.35), (1.2, 0.8), (0.05, 0.95)], "lamp", (27.5, BACK, 60.4), "back", 24)
     join("lamp", [back], (27.5, BACK, 60.4), root)
-    front = lathe("lamp_front", [(1.85, -0.3), (1.8, 0.2), (1.1, 0.6), (0.05, 0.7)], "lamp", (13.4, FRONT, 60.6), "front", 24)
-    join("lamp_front", [front], (13.4, FRONT, 60.6), root)
+    front = lathe("lamp_front", [(2.35, -0.3), (2.3, 0.2), (1.5, 0.75), (0.05, 0.9)], "lamp", (13.4, FRONT, 61.4), "front", 24)
+    join("lamp_front", [front], (13.4, FRONT, 61.4), root)
 
 
 def build():
@@ -875,18 +877,22 @@ def export(path):
 def contact_shadow(path, size=128):
     """A flat picture of the shadow where the camera stands: darkest and sharpest at the bottom plate,
     soft under the lens. The app stretches it to the footprint of whatever model it finds.
+
+    SHADOW_REACH past the footprint it has faded to nothing, all the way round and well inside the picture:
+    neither the picture's edge nor, with the room the app keeps, that of the view cuts it off.
     """
-    # The picture covers the footprint and SPREAD times as much again around it.
+    # The picture covers the footprint and as much again around it as SPREAD says.
     from PIL import Image, ImageDraw, ImageFilter
     scale = 6
-    width, depth = 130.0 * SPREAD, 54.0 * SPREAD
+    long, deep = 130.0, 54.0
+    width, depth = long * SPREAD, deep * SPREAD
     total = Image.new("L", (int(width * scale), int(depth * scale)), 0)
 
     def at(x, y):  # millimetres, in a footprint that reaches from the front of the lens to the eyepiece
         return (x + width / 2) * scale, (y + depth / 2 - 7.0) * scale
 
     layers = []
-    for blur, strength, grow in ((2.0, 0.55, -1), (8.0, 0.42, 0), (20.0, 0.30, 4)):
+    for blur, strength, grow in ((2.0, 0.60, -1), (6.0, 0.50, 0), (12.0, 0.40, 3)):
         layer = total.copy()
         draw = ImageDraw.Draw(layer)
         draw.rounded_rectangle((*at(-W / 2 - grow, -D / 2 - grow), *at(W / 2 + grow, D / 2 + grow)), 13 * scale, fill=255)
@@ -894,43 +900,73 @@ def contact_shadow(path, size=128):
             draw.rounded_rectangle((*at(LENS_X - 22, D / 2), *at(LENS_X + 22, D / 2 + 17)), 8 * scale, fill=150)
         layers.append(np.asarray(layer.filter(ImageFilter.GaussianBlur(blur * scale)), dtype=np.float32) / 255 * strength)
     light = np.prod([1 - layer for layer in layers], axis=0)
-    alpha = Image.fromarray(np.uint8(np.clip(1 - light, 0, 1) * 255)).resize((size * 2, size), Image.LANCZOS)
+
+    # How far each point is past the footprint, a rectangle with round corners.
+    corner = 13.0
+    y, x = np.mgrid[0:total.height, 0:total.width].astype(np.float32) / scale
+    over_x = np.abs(x - width / 2) - (long / 2 - corner)
+    over_y = np.abs(y - depth / 2) - (deep / 2 - corner)
+    past = np.hypot(np.maximum(over_x, 0), np.maximum(over_y, 0)) + np.minimum(np.maximum(over_x, over_y), 0) - corner
+    fade = np.clip(1 - past / SHADOW_REACH, 0, 1)
+    fade = fade * fade * (3 - 2 * fade)
+    alpha = Image.fromarray(np.uint8(np.clip((1 - light) * fade, 0, 1) * 255)).resize((size * 2, size), Image.LANCZOS)
     picture = Image.merge("LA", (Image.new("L", alpha.size, 0), alpha)).convert("RGBA")
-    png = io.BytesIO()
-    picture.save(png, "PNG", optimize=True)
 
     half = SPREAD / 2  # one unit wide and deep before the app stretches it
-    points = np.array([(-half, 0, half), (half, 0, half), (half, 0, -half), (-half, 0, -half)], np.float32)
-    normals = np.array([(0, 1, 0)] * 4, np.float32)
+    points = [(-half, 0, half), (half, 0, half), (half, 0, -half), (-half, 0, -half)]
+    write_picture(path, "ground_shadow", points, (0, 1, 0), picture)
+
+
+def lamp_glow(path, size=64):
+    """The light around a lit lamp: a round picture, one unit across, that looks along +Z. The app puts it in
+    front of the lamp, turned to the viewer, in the lamp's colour."""
+    from PIL import Image
+    y, x = (np.mgrid[0:size, 0:size].astype(np.float32) + 0.5) / size * 2 - 1
+    r = np.hypot(x, y)
+    # Falls off as light does, and is nothing at all at the edge.
+    glow = (1 / (1 + (r / 0.22) ** 2) - 1 / (1 + (1 / 0.22) ** 2)).clip(0) * (1 - r).clip(0) ** 0.5
+    alpha = Image.fromarray(np.uint8(glow / glow.max() * 255))
+    picture = Image.merge("LA", (Image.new("L", alpha.size, 255), alpha)).convert("RGBA")
+    write_picture(path, "lamp_glow", [(-0.5, -0.5, 0), (0.5, -0.5, 0), (0.5, 0.5, 0), (-0.5, 0.5, 0)], (0, 0, 1), picture)
+
+
+def write_picture(path, name, points, normal, picture):
+    """A glTF file with a see-through [picture] on a rectangle, which no light falls on."""
+    png = io.BytesIO()
+    picture.save(png, "PNG", optimize=True)
+    points = np.array(points, np.float32)
+    normals = np.array([normal] * 4, np.float32)
     uvs = np.array([(0, 1), (1, 1), (1, 0), (0, 0)], np.float32)
     order = np.array([0, 1, 2, 0, 2, 3], np.uint16)
     chunks, views = b"", []
     for data in (points.tobytes(), normals.tobytes(), uvs.tobytes(), order.tobytes(), png.getvalue()):
         views.append({"buffer": 0, "byteOffset": len(chunks), "byteLength": len(data)})
         chunks += data + b"\0" * (-len(data) % 4)
+    low, high = points.min(0).tolist(), points.max(0).tolist()
     tree = {
         "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
-        "nodes": [{"name": "ground_shadow", "mesh": 0}],
+        "nodes": [{"name": name, "mesh": 0}],
         "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 0}]}],
         "accessors": [
-            {"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3", "min": [-half, 0, -half], "max": [half, 0, half]},
+            {"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3", "min": low, "max": high},
             {"bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC3"},
             {"bufferView": 2, "componentType": 5126, "count": 4, "type": "VEC2"},
             {"bufferView": 3, "componentType": 5123, "count": 6, "type": "SCALAR"},
         ],
-        "materials": [{"name": "ground_shadow", "alphaMode": "BLEND", "extensions": {"KHR_materials_unlit": {}},
+        "materials": [{"name": name, "alphaMode": "BLEND", "extensions": {"KHR_materials_unlit": {}},
                        "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
         "textures": [{"source": 0, "sampler": 0}], "images": [{"bufferView": 4, "mimeType": "image/png"}],
         "samplers": [{"magFilter": 9729, "minFilter": 9729, "wrapS": 33071, "wrapT": 33071}],
         "extensionsUsed": ["KHR_materials_unlit"], "bufferViews": views, "buffers": [{"byteLength": len(chunks)}],
     }
     write_glb(path, tree, chunks)
-    print(f"shadow.glb: {os.path.getsize(path) / 1024:.0f} KB")
+    print(f"{os.path.basename(path)}: {os.path.getsize(path) / 1024:.0f} KB")
 
 
 if __name__ == "__main__":
     build()
     contact_shadow(os.path.abspath(os.path.join(OUT, "shadow.glb")))
+    lamp_glow(os.path.abspath(os.path.join(OUT, "glow.glb")))
     export(os.path.abspath(os.path.join(OUT, "camera.glb")))
     if "--save" in sys.argv:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(WORK, "camera.blend"))
