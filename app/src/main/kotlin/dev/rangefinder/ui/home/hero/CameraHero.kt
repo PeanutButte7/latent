@@ -97,14 +97,7 @@ internal class HeroSnapshot(val bitmap: ImageBitmap, val size: IntSize, val stag
 @Composable
 internal fun rememberHeroMemory(graph: AppGraph): HeroMemory {
     val memory = viewModel { HeroMemory() }
-    LaunchedEffect(memory, graph) {
-        graph.link.state.collect { link ->
-            when {
-                link is LinkState.Bluetooth && link.batteryPercent != null -> memory.battery = link.batteryPercent
-                heroStage(link) == HeroStage.Away -> memory.battery = null
-            }
-        }
-    }
+    LaunchedEffect(memory, graph) { graph.battery.collect { memory.battery = it } }
     return memory
 }
 

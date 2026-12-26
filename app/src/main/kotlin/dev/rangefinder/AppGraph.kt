@@ -99,8 +99,24 @@ class AppGraph(
         if (link.state.value is LinkState.Wifi) _shotsRemaining.value = shots
     }
 
+    /**
+     * The camera's battery as it last said over Bluetooth. Over Wi-Fi it does not say, but it is still the
+     * same battery. Kept here and not by a screen, since the camera may say it before any screen is up.
+     */
+    val battery: StateFlow<Int?> get() = _battery
+    private val _battery = MutableStateFlow<Int?>(null)
+
     init {
         scope.launch { settings.geotagging.collect { link.setGeotagging(it) } }
+        scope.launch {
+            link.state.collect { state ->
+                when (state) {
+                    is LinkState.Bluetooth -> state.batteryPercent?.let { _battery.value = it }
+                    LinkState.Unpaired, LinkState.Searching, is LinkState.Blocked -> _battery.value = null
+                    else -> Unit
+                }
+            }
+        }
         scope.launch { link.state.collect { if (it !is LinkState.Wifi) _shotsRemaining.value = null } }
     }
 
