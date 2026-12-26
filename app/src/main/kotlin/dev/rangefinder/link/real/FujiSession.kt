@@ -2,8 +2,6 @@
 // FujifilmSecure.cpp).
 package dev.rangefinder.link.real
 
-import dev.rangefinder.link.LinkError
-import dev.rangefinder.link.LinkException
 import dev.rangefinder.link.ShutterAction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -45,6 +43,10 @@ internal class FujiSession(
 
     /** True from the camera asking for a location until it gets one. */
     private val geotagWanted = MutableStateFlow(false)
+
+    /** How often the camera has asked. Its requests also wake up a phone that sleeps. */
+    private val _geotagRequests = MutableStateFlow(0)
+    val geotagRequests: StateFlow<Int> = _geotagRequests.asStateFlow()
     private val wifiStatus = MutableStateFlow<Int?>(null)
     private val shutterTurn = Mutex()
     private var lastTimeSync: Long? = null
@@ -167,6 +169,11 @@ internal class FujiSession(
         val patience = maxOf(60.seconds, geotagInterval.value * 3)
         withTimeoutOrNull(patience) { geotagWanted.first { it } }
             ?: log.log(TAG_GEO, "No request from the camera for $patience; sending anyway")
+    }
+
+    /** The same, without ever offering one unasked. */
+    suspend fun awaitGeotagAsked() {
+        geotagWanted.first { it }
     }
 
     suspend fun sendGeotag(fix: GeoFix) {
@@ -312,7 +319,9 @@ internal class FujiSession(
     }
 
     private fun onGeotagRequest(value: ByteArray) {
-        if (FujiCodec.number(value) == 1) geotagWanted.value = true
+        if (FujiCodec.number(value) != 1) return
+        geotagWanted.value = true
+        _geotagRequests.value++
     }
 
     private fun onGeotagInterval(value: ByteArray) {

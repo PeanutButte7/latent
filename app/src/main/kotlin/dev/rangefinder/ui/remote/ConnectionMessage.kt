@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +40,7 @@ internal fun ConnectionMessage(
     state: RemoteUiState,
     uprightAngle: () -> Float,
     onReconnect: () -> Unit,
+    onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -101,6 +103,9 @@ internal fun ConnectionMessage(
                 Text(stringResource(R.string.remote_open_settings))
             }
             phase == Phase.Paused -> Button(onReconnect) { Text(stringResource(R.string.remote_resume)) }
+            // The search goes on in the background; this makes it look now.
+            working && state.link is LinkState.Searching -> Button(onReconnect) { Text(stringResource(R.string.library_action_retry)) }
+            working && state.link !is LinkState.Wifi -> FilledTonalButton(onCancel) { Text(stringResource(R.string.library_action_cancel)) }
             !working -> Button(onReconnect) { Text(stringResource(R.string.remote_reconnect)) }
         }
     }

@@ -27,7 +27,7 @@ class ProfileGenerator {
             visited = true
             killProcess()
             start()
-            awaitPhotos()
+            awaitHome()
         }
     }
 

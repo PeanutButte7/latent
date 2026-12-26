@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -58,6 +59,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -143,6 +145,10 @@ fun RemoteScreen(
         onFill = model::setFill,
         onTurn = model::setTurn,
         onBack = { if (state.recording) controller.toggleMovie() else onBack() },
+        onCancel = {
+            controller.cancelConnecting()
+            onBack()
+        },
         onOpenLastShot = { shot ->
             shot.handle?.let {
                 controller.onOpeningViewer()
@@ -168,6 +174,7 @@ private fun RemoteContent(
     onFill: (Boolean) -> Unit,
     onTurn: (LiveViewTurn) -> Unit,
     onBack: () -> Unit,
+    onCancel: () -> Unit,
     onOpenLastShot: (LastShot) -> Unit,
 ) {
     val angle = rememberUprightAngle(reduceMotion)
@@ -199,7 +206,9 @@ private fun RemoteContent(
             },
             bottomBar = {
                 Column(Modifier.keepTouches().windowInsetsPadding(WindowInsets.navigationBars)) {
-                    SettingsStrip(state, angle, controller::toggleDial, Modifier.padding(horizontal = 4.dp))
+                    Offered(state.showsControls) {
+                        SettingsStrip(state, angle, controller::toggleDial, Modifier.padding(horizontal = 4.dp))
+                    }
                     BottomControls(
                         state = state,
                         press = controller.press,
@@ -237,10 +246,10 @@ private fun RemoteContent(
                     if (showsPicture) {
                         PictureLabels(state, player, zoom, fill, angle)
                     } else {
-                        ConnectionMessage(state, angle, onReconnect = controller::connect)
+                        ConnectionMessage(state, angle, onReconnect = controller::connect, onCancel = onCancel)
                     }
                     // Below the top bar, which has no room left for it on a narrow phone.
-                    FillButton(fill, angle, onFill, Modifier.align(Alignment.TopEnd).padding(4.dp))
+                    Offered(state.showsControls, Modifier.align(Alignment.TopEnd).padding(4.dp)) { FillButton(fill, angle, onFill) }
                 }
                 Box(betweenBars, Alignment.BottomCenter) {
                     ImportsPaused(imports, hidden = state.openDial != null, angle)
@@ -254,6 +263,26 @@ private fun RemoteContent(
     if (sheetOpen && state.live) {
         MoreSettingsSheet(state.settings, controller::set, onDismiss = { sheetOpen = false })
     }
+}
+
+/**
+ * A control that is there only while [visible]: otherwise it can neither be seen, touched nor read out. It
+ * keeps its space, so that nothing else moves.
+ */
+@Composable
+internal fun Offered(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val motion = MaterialTheme.motionScheme
+    val alpha = animateFloatAsState(
+        if (visible) 1f else 0f, if (visible) motion.defaultEffectsSpec() else motion.fastEffectsSpec(), label = "offered",
+    )
+    Box(
+        modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) {
+                if (visible || alpha.value > 0f) placeable.placeWithLayer(0, 0) { this.alpha = alpha.value }
+            }
+        },
+    ) { content() }
 }
 
 /** Where the dial opens, with the gap to the strip below it. */

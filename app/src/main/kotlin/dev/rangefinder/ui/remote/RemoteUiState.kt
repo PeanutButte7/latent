@@ -81,9 +81,22 @@ internal data class RemoteUiState(
     val recording: Boolean get() = live && status.recordingMovie
     val busy: Boolean get() = capturing || switchingMovie || (live && status.busy && !status.recordingMovie)
 
-    /** No live view, but the shutter works over Bluetooth. */
+    /**
+     * No live view, but the shutter works over Bluetooth: until the camera's Wi-Fi is up, and for the moment
+     * it then takes to start. A camera that stays in Wi-Fi mode does not listen to Bluetooth.
+     */
     val blind: Boolean
-        get() = !live && (link is LinkState.Bluetooth || link is LinkState.WifiStarting || link is LinkState.Wifi)
+        get() = !live && (link is LinkState.Bluetooth || link is LinkState.WifiStarting || (link is LinkState.Wifi && phase == Phase.Connecting))
+
+    /**
+     * Whether everything that takes a connection over Wi-Fi is on the screen. For the second until live view
+     * starts it is there already, dimmed, so that nothing moves then.
+     */
+    val showsControls: Boolean
+        get() = link is LinkState.Wifi && (phase == Phase.Connecting || phase == Phase.Live)
+
+    val showsShutter: Boolean
+        get() = showsControls || (blind && mode == ShootingMode.Photo)
 
     val canShoot: Boolean
         get() = !busy && if (mode == ShootingMode.Photo) live || blind else live

@@ -15,6 +15,7 @@
     <string name="library_status_bluetooth">%1$s nearby</string>
     <string name="library_status_bluetooth_battery">%1$s nearby, battery %2$d%%</string>
     <string name="library_status_searching">Looking for %1$s</string>
+    <string name="library_status_away">%1$s is off or out of range</string>
     <string name="library_status_unpaired">No camera paired</string>
     <string name="library_status_bluetooth_off">Bluetooth is off</string>
     <string name="library_status_permission">Rangefinder needs permission to find nearby devices</string>
@@ -42,7 +43,6 @@
     <string name="library_action_retry">Try again</string>
     <string name="library_action_bluetooth">Turn on Bluetooth</string>
     <string name="library_action_wifi">Turn on Wi-Fi</string>
-    <string name="library_action_permission">Allow</string>
     <string name="library_action_location">Turn on location</string>
     <string name="library_action_dismiss">Dismiss</string>
 
@@ -155,6 +155,7 @@
     <!-- Home -->
     <string name="home_state_connected">Connected</string>
     <string name="home_state_connecting">Connecting…</string>
+    <string name="home_state_looking">Looking for the camera…</string>
     <string name="home_state_nearby">Nearby</string>
     <string name="home_state_not_connected">Not connected</string>
     <string name="home_state_away">Off or out of range</string>
@@ -173,7 +174,6 @@
     <string name="home_stop">Stop</string>
     <string name="home_import_problems">Some photos were not imported</string>
     <string name="home_no_photos">No photos</string>
-    <string name="home_photos_unknown">Connect to see them</string>
     <plurals name="home_photos">
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>

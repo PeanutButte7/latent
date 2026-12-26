@@ -160,6 +160,12 @@ internal class RemoteController(
         begin()
     }
 
+    /** The user has had enough of waiting. Also ends an attempt that was started elsewhere. */
+    fun cancelConnecting() {
+        onStop()
+        commandScope.launch { link.closeWifi() }
+    }
+
     private fun begin(reconnecting: Boolean = false) {
         endSession(Phase.Connecting, reconnecting)
         session = scope.launch { runSession() }
@@ -179,7 +185,10 @@ internal class RemoteController(
         var camera: Camera? = null
         try {
             // With the camera out of reach this returns, and the search goes on for as long as it takes.
-            if (!link.state.value.reachable) link.recoverWifi(mayAsk = true)
+            if (!link.state.value.reachable) {
+                link.search()
+                link.recoverWifi(mayAsk = true)
+            }
             link.state.first { it.reachable }
             // One that says it has disconnected needs no help: the link replaces it.
             (link.state.value as? LinkState.Wifi)?.camera?.let {

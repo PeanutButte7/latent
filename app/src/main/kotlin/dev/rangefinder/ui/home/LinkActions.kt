@@ -21,7 +21,7 @@ import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.link.LinkPermissions
 import dev.rangefinder.ui.common.rememberWifiSwitch
 
-/** Carries out what the status row offers, asking for the permissions it takes. */
+/** Carries out what a [ConnectionStatus] offers, asking for the permissions it takes. */
 @SuppressLint("MissingPermission") // Turning Bluetooth on is only offered once its permission is granted.
 @Composable
 internal fun rememberStatusActions(model: HomeViewModel): (StatusAction) -> Unit {
@@ -39,17 +39,15 @@ internal fun rememberStatusActions(model: HomeViewModel): (StatusAction) -> Unit
     val bluetoothPermission = rememberLauncherForActivityResult(RequestMultiplePermissions()) { granted ->
         activity?.openSettingsIfDeniedForGood(granted)
     }
+    fun mayJoinWifi() = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || context.holds(LinkPermissions.nearbyWifi)
     val connect = {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || context.holds(LinkPermissions.nearbyWifi)) {
-            model.connect()
-        } else {
-            wifiPermission.launch(arrayOf(LinkPermissions.nearbyWifi))
-        }
+        if (mayJoinWifi()) model.connect() else wifiPermission.launch(arrayOf(LinkPermissions.nearbyWifi))
     }
     val turnOnWifi = rememberWifiSwitch(connect)
     return { action ->
         when (action) {
             StatusAction.Connect, StatusAction.Retry -> connect()
+            StatusAction.Search -> if (mayJoinWifi()) model.connect() else model.search()
             StatusAction.CancelConnecting -> model.cancelConnecting()
             StatusAction.Disconnect -> model.disconnect()
             StatusAction.AllowNearbyDevices -> bluetoothPermission.launch(LinkPermissions.bluetooth.toTypedArray())

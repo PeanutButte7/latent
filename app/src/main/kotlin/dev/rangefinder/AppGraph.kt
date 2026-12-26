@@ -16,6 +16,8 @@ import dev.rangefinder.camera.fuji.FujiCameraConnector
 import dev.rangefinder.diag.DiagnosticsLog
 import dev.rangefinder.link.CameraLink
 import dev.rangefinder.link.ConnectProgress
+import dev.rangefinder.link.GeotagWait
+import dev.rangefinder.link.GeotagWarnings
 import dev.rangefinder.link.LinkState
 import dev.rangefinder.link.PreferencesConnectHistory
 import dev.rangefinder.link.WifiKeeper
@@ -120,6 +122,14 @@ class AppGraph(
         scope.launch { link.state.collect { if (it !is LinkState.Wifi) _shotsRemaining.value = null } }
     }
 
+    internal val geotagWarnings = GeotagWarnings(
+        context = appContext,
+        states = link.geotagging,
+        enabled = settings.geotagWarning,
+        scope = scope,
+        log = { diagnostics.log("geo", it) },
+    )
+
     private fun readDemoMode(): Boolean {
         if (switches.isOn("demo")) return true
         return settings.demoMode.value
@@ -170,6 +180,7 @@ class AppGraph(
         startPaired = switches.isOn("demo-paired"),
         // To look at Home without a connection.
         isAway = switches.isOn("demo-away"),
+        geotagFails = geotagFailure(),
     )
 
     /**
@@ -179,6 +190,16 @@ class AppGraph(
     private fun demoOriginals(): FakeOriginals {
         val (rate, size) = switches.text("demo-originals")?.split(' ') ?: return FakeOriginals()
         return FakeOriginals(rate.toInt().takeIf { it > 0 }, size.toLong())
+    }
+
+    private fun geotagFailure(): GeotagWait? = when (switches.text("demo-geotag-fails")) {
+        "off" -> GeotagWait.LocationOff
+        "permission" -> GeotagWait.LocationPermission
+        "background" -> GeotagWait.Background
+        "service" -> GeotagWait.Service
+        "refused" -> GeotagWait.Refused
+        null, "0" -> null
+        else -> GeotagWait.Fix
     }
 
     private fun createRealLink(): CameraLink = RealCameraLink(

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +49,8 @@ internal fun StatusRows(
     /** False when the page below already offers it. */
     showAction: Boolean,
     onAction: (StatusAction) -> Unit,
-    imports: ImportManager,
+    /** Null while there is no camera to import from. */
+    imports: ImportManager?,
 ) {
     Column(Modifier.fillMaxWidth()) {
         StatusRow(
@@ -65,7 +65,7 @@ internal fun StatusRows(
                 determinate = { progress -> LinearWavyProgressIndicator(progress, modifier) },
             )
         }
-        ImportRow(imports)
+        if (imports != null) ImportRow(imports)
     }
 }
 

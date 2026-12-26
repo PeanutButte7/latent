@@ -12,6 +12,7 @@ import dev.rangefinder.camera.fake.FakeCameraConnector
 import dev.rangefinder.link.BlockReason
 import dev.rangefinder.link.DiscoveredCamera
 import dev.rangefinder.link.GeotagState
+import dev.rangefinder.link.GeotagWait
 import dev.rangefinder.link.LinkError
 import dev.rangefinder.link.LinkException
 import dev.rangefinder.link.LinkState
@@ -94,6 +95,7 @@ class LinkEngineTest {
         }
 
         val state get() = link.state.value
+        val waitsFor get() = (link.geotagging.value as? GeotagState.Waiting)?.reason
 
         suspend fun connected() = apply { link.state.first { it is LinkState.Bluetooth } }
         suspend fun findCamera(): DiscoveredCamera = link.discover().first { it.isNotEmpty() }.single()
@@ -302,7 +304,7 @@ class LinkEngineTest {
 
         setup.body.powerOff()
         runCurrent()
-        assertEquals(GeotagState.Waiting, setup.link.geotagging.value)
+        assertEquals(GeotagWait.Camera, setup.waitsFor)
         setup.link.setGeotagging(false)
         runCurrent()
         assertEquals(GeotagState.Off, setup.link.geotagging.value)
@@ -340,17 +342,63 @@ class LinkEngineTest {
     fun `old locations and missing permission keep geotagging waiting`() = runTest {
         val setup = Setup(this, paired = true).connected()
         setup.link.setGeotagging(true)
-        setup.location.permitted.value = false
+        setup.location.access.value = LocationAccess.NoPermission
         setup.location.fix.value = GeoFix(47.5, 19.0, null, currentTime - 3_600_000)
         setup.body.connection.notify(Fuji.geotagRequest, 1, 0)
         runCurrent()
-        assertEquals(GeotagState.Waiting, setup.link.geotagging.value)
-        setup.location.permitted.value = true
+        assertEquals(GeotagWait.LocationPermission, setup.waitsFor)
+        assertTrue(setup.location.looks.isEmpty())
+        setup.location.access.value = LocationAccess.Available
         runCurrent()
-        assertEquals(GeotagState.Waiting, setup.link.geotagging.value)
+        assertEquals(GeotagWait.Fix, setup.waitsFor)
         setup.location.fix.value = GeoFix(47.5, 19.0, null, currentTime)
-        runCurrent()
+        advanceTimeBy(31_000)
         assertTrue(setup.link.geotagging.value is GeotagState.Active)
+    }
+
+    @Test
+    fun `without a location the state says so, since when, and what was sent last`() = runTest {
+        val setup = Setup(this, paired = true).connected()
+        setup.link.setGeotagging(true)
+        setup.location.fix.value = GeoFix(47.5, 19.0, null, currentTime)
+        setup.body.connection.notify(Fuji.geotagRequest, 1, 0)
+        runCurrent()
+        val sent = (setup.link.geotagging.value as GeotagState.Active).lastSyncMillis
+
+        setup.location.fix.value = null
+        setup.location.moved.emit(Unit)
+        advanceTimeBy(6 * 60_000)
+        val asked = currentTime
+        setup.body.connection.notify(Fuji.geotagRequest, 1, 0)
+        runCurrent()
+        // It may have offered one unasked in between, which is as good as a request.
+        val waiting = setup.link.geotagging.value as GeotagState.Waiting
+        assertEquals(GeotagWait.Fix, waiting.reason)
+        assertTrue(waiting.sinceMillis in sent..asked)
+        assertTrue(waiting.lastSyncMillis!! >= sent)
+        advanceTimeBy(60_000)
+        assertEquals("the time it began is kept", waiting, setup.link.geotagging.value)
+    }
+
+    @Test
+    fun `what keeps the location from the app is told apart, and does not matter in Wi-Fi mode`() = runTest {
+        val setup = Setup(this, paired = true).connected()
+        setup.link.setGeotagging(true)
+        for ((access, reason) in listOf(
+            LocationAccess.SwitchedOff to GeotagWait.LocationOff,
+            LocationAccess.NotInBackground to GeotagWait.Background,
+            LocationAccess.NoService to GeotagWait.Service,
+            LocationAccess.Available to GeotagWait.Request,
+        )) {
+            setup.location.access.value = access
+            runCurrent()
+            assertEquals(reason, setup.waitsFor)
+        }
+        setup.location.access.value = LocationAccess.SwitchedOff
+        setup.link.openWifi()
+        runCurrent()
+        assertEquals(GeotagWait.Wifi, setup.waitsFor)
+        assertTrue("nothing looks for the location meanwhile", setup.location.looks.isEmpty())
     }
 
     // ---- Wi-Fi ----

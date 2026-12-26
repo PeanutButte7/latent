@@ -63,9 +63,9 @@ internal fun MacrobenchmarkScope.visitLibrary() {
     settle()
 }
 
-/** From Home to the photos on the camera. Does nothing if they are on screen already. */
+/** From Home to the photos on the camera, once it is connected. Does nothing if they are on screen already. */
 internal fun MacrobenchmarkScope.browseCamera() {
-    if (!device.hasObject(columnsButton)) await(By.text("On camera")).click()
+    if (!device.hasObject(columnsButton)) await(By.text("On camera"), CONNECTED_WITHIN).click()
     await(columnsButton)
 }
 
@@ -75,7 +75,7 @@ private fun MacrobenchmarkScope.returnHome() {
 }
 
 /** Its button for the settings is on no other screen. */
-private fun MacrobenchmarkScope.awaitHome() {
+internal fun MacrobenchmarkScope.awaitHome() {
     await(settingsButton)
     settle()
 }

@@ -11,10 +11,12 @@ import dev.rangefinder.media.LibraryPhase
 internal enum class StatusAction(@param:StringRes val label: Int) {
     Connect(R.string.library_action_connect),
     Retry(R.string.library_action_retry),
+    /** Look for a camera that is not in reach, and connect to it. */
+    Search(R.string.library_action_retry),
     CancelConnecting(R.string.library_action_cancel),
     Disconnect(R.string.library_action_disconnect),
     TurnOnBluetooth(R.string.library_action_bluetooth),
-    AllowNearbyDevices(R.string.library_action_permission),
+    AllowNearbyDevices(R.string.library_page_permission),
     TurnOnWifi(R.string.library_action_wifi),
     TurnOnLocation(R.string.library_action_location),
     ReopenGallery(R.string.library_action_retry),
@@ -24,6 +26,8 @@ internal enum class StatusAction(@param:StringRes val label: Int) {
 internal enum class HomeState(@param:StringRes val label: Int) {
     Connected(R.string.home_state_connected),
     Connecting(R.string.home_state_connecting),
+    /** The user asked for the camera, and it has not answered yet. */
+    Looking(R.string.home_state_looking),
     Nearby(R.string.home_state_nearby),
     /** Something is wrong, and the line below says what. */
     NotConnected(R.string.home_state_not_connected),
@@ -55,27 +59,17 @@ internal data class ConnectionStatus(
     /** While the camera waits for its button the title only says that photos follow. */
     val helpTitle get() = if (busy) text else title
 
-    /** What helps besides connecting again, for which there is a button already. */
-    val helpAction get() = action.takeIf { needsUser && it !in CONNECTING && it != StatusAction.CancelConnecting }
-
-    /** What the button for the connection does. */
-    val linkAction get() = when (state) {
-        HomeState.Connecting -> StatusAction.CancelConnecting
-        HomeState.Connected -> StatusAction.Disconnect
-        HomeState.Nearby, HomeState.NotConnected, HomeState.Away -> StatusAction.Connect
-    }
-
-    /** There is nothing to connect to without a camera in reach, or with Bluetooth off. */
-    val canUseLinkAction get() = linkAction != StatusAction.Connect || action in CONNECTING
-
-    private companion object {
-        val CONNECTING = setOf(StatusAction.Connect, StatusAction.Retry)
-    }
+    /**
+     * Whether the photos on the camera, importing them and Remote are there to be used. Whatever needs that
+     * is not shown without it; [pageAction] is what gets the user there.
+     */
+    val canUseCamera get() = state == HomeState.Connected
 }
 
 /**
  * @param error why the last attempt to connect failed. The link itself only shows that briefly,
  * so the screen holds on to it until the next attempt.
+ * @param trying the user has asked for a connection, and the attempt is not over.
  */
 internal fun connectionStatus(
     link: LinkState,
@@ -83,6 +77,7 @@ internal fun connectionStatus(
     indexed: Boolean,
     error: LinkError?,
     wifiPermissionDenied: Boolean,
+    trying: Boolean = false,
 ): ConnectionStatus = when (link) {
     LinkState.Unpaired -> ConnectionStatus(
         R.string.library_status_unpaired, R.string.library_page_unpaired,
@@ -144,15 +139,12 @@ internal fun connectionStatus(
             detail = if (indexed) null else R.string.home_checking,
         )
     }
-    is LinkState.Failed -> failed(link.error)
-    LinkState.Searching ->
-        // Out of range is the reason for the failure, and there is nothing to retry until it is back.
-        ConnectionStatus(
-            R.string.library_status_searching,
-            R.string.library_page_searching, R.string.library_page_searching_hint,
-            state = HomeState.Away,
-        )
+    // Out of range is the reason for losing it, and what helps is the same.
+    is LinkState.Failed -> if (link.error == LinkError.BluetoothLost) away() else failed(link.error)
+    LinkState.Searching -> if (trying) looking() else away()
     is LinkState.Bluetooth -> when {
+        // It has just answered and is about to be asked for its Wi-Fi.
+        trying -> looking()
         wifiPermissionDenied -> ConnectionStatus(
             R.string.library_status_permission,
             R.string.library_page_permission, R.string.library_page_permission_hint,
@@ -170,6 +162,23 @@ internal fun connectionStatus(
         )
     }
 }
+
+private fun looking() = ConnectionStatus(
+    R.string.library_status_searching,
+    R.string.library_page_searching, R.string.library_page_wait_hint,
+    busy = true,
+    action = StatusAction.CancelConnecting,
+    state = HomeState.Looking,
+    detail = R.string.library_page_wait_hint,
+)
+
+private fun away() = ConnectionStatus(
+    R.string.library_status_away,
+    R.string.library_page_searching, R.string.library_page_searching_hint,
+    action = StatusAction.Search,
+    state = HomeState.Away,
+    detail = R.string.library_page_searching_hint,
+)
 
 private fun failed(error: LinkError) = ConnectionStatus(
     text = when (error) {

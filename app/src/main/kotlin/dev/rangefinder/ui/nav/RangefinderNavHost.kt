@@ -25,10 +25,15 @@ import dev.rangefinder.ui.pairing.PairingScreen
 import dev.rangefinder.ui.remote.RemoteScreen
 import dev.rangefinder.ui.settings.SettingsScreen
 import dev.rangefinder.ui.viewer.ViewerScreen
+import kotlinx.coroutines.channels.ReceiveChannel
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun RangefinderNavHost(navController: NavHostController = rememberNavController()) {
+fun RangefinderNavHost(
+    /** Something outside the app, such as a notification, leads to the settings. */
+    settingsRequests: ReceiveChannel<Unit>,
+    navController: NavHostController = rememberNavController(),
+) {
     val link = LocalAppGraph.current.link
     val library = LocalAppGraph.current.media.camera
     val startDestination: Any = remember { if (link.paired.value == null) Pairing else Home }
@@ -92,6 +97,7 @@ fun RangefinderNavHost(navController: NavHostController = rememberNavController(
             ViewerScreen(
                 source = route.source,
                 startHandle = route.startHandle,
+                home = remember(entry) { navController.getBackStackEntry<Home>() },
                 onBack = dropUnlessResumed { navController.popBackStack() },
             )
         }
@@ -104,6 +110,12 @@ fun RangefinderNavHost(navController: NavHostController = rememberNavController(
     // then Remote keeps the camera, also while the gesture shows what is behind it.
     LaunchedEffect(library, navController) {
         navController.currentBackStackEntryFlow.collect { library.setRemoteOpen(it.destination.hasRoute<Remote>()) }
+    }
+
+    LaunchedEffect(link, navController) {
+        for (request in settingsRequests) {
+            if (link.paired.value != null) navController.navigate(Settings) { launchSingleTop = true }
+        }
     }
 
     // Forgetting the camera, from any screen, leads back to pairing.

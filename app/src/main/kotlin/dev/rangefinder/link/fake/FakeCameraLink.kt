@@ -7,6 +7,7 @@ import dev.rangefinder.camera.ConnectStatus
 import dev.rangefinder.link.CameraLink
 import dev.rangefinder.link.DiscoveredCamera
 import dev.rangefinder.link.GeotagState
+import dev.rangefinder.link.GeotagWait
 import dev.rangefinder.link.LinkError
 import dev.rangefinder.link.LinkException
 import dev.rangefinder.link.LinkState
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Socket
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -47,6 +49,8 @@ class FakeCameraLink(
     startPaired: Boolean,
     /** Once paired, the camera is switched off and never found. */
     private val isAway: Boolean = false,
+    /** What goes wrong with geotagging after it has worked for a while. */
+    private val geotagFails: GeotagWait? = null,
 ) : CameraLink {
     private val _paired = MutableStateFlow(if (startPaired) X100V else null)
     override val paired: StateFlow<PairedCamera?> = _paired.asStateFlow()
@@ -109,7 +113,7 @@ class FakeCameraLink(
             _state.value = BLUETOOTH
         }
         if (_paired.value == null) throw LinkException(LinkError.Unknown)
-        _state.first { it is LinkState.Bluetooth }
+        withTimeoutOrNull(SEARCH) { _state.first { it is LinkState.Bluetooth } } ?: throw LinkException(LinkError.BluetoothLost)
 
         try {
             _state.value = LinkState.WifiStarting(WifiStep.AskingCamera)
@@ -170,6 +174,10 @@ class FakeCameraLink(
         }
     }
 
+    override fun search() {
+        if (_state.value is LinkState.Searching) startSearching()
+    }
+
     private fun fallBackWhenDisconnected(camera: Camera) {
         scope.launch {
             camera.disconnected.first { it != null }
@@ -178,16 +186,31 @@ class FakeCameraLink(
     }
 
     private suspend fun runGeotagging() {
-        val linkUp = _state.map { it.isLinkUp() }.distinctUntilChanged()
-        combine(geotagEnabled, linkUp, ::Pair).collectLatest { (enabled, up) ->
-            _geotagging.value = if (enabled) GeotagState.Waiting else GeotagState.Off
-            if (enabled && up) {
-                delay(1500.milliseconds)
-                while (true) {
-                    _geotagging.value = GeotagState.Active(System.currentTimeMillis())
-                    delay(30.seconds)
-                }
+        val reason = _state.map {
+            when {
+                !it.isLinkUp() -> GeotagWait.Camera
+                // One that is to fail does so on the screen as well, where the demo camera soon has Wi-Fi.
+                it is LinkState.Bluetooth || geotagFails != null -> GeotagWait.Request
+                else -> GeotagWait.Wifi
             }
+        }.distinctUntilChanged()
+        var lastSync: Long? = null
+        combine(geotagEnabled, reason, ::Pair).collectLatest { (enabled, reason) ->
+            fun waits(reason: GeotagWait) {
+                _geotagging.value = GeotagState.Waiting(reason, System.currentTimeMillis(), lastSync)
+            }
+            if (!enabled) {
+                _geotagging.value = GeotagState.Off
+                return@collectLatest
+            }
+            waits(reason)
+            if (reason != GeotagWait.Request) return@collectLatest
+            delay(1500.milliseconds)
+            repeat(if (geotagFails == null) Int.MAX_VALUE else 2) {
+                lastSync = System.currentTimeMillis().also { _geotagging.value = GeotagState.Active(it) }
+                delay(10.seconds)
+            }
+            geotagFails?.let(::waits)
         }
     }
 
@@ -199,6 +222,7 @@ class FakeCameraLink(
         /** 1.4 s until the camera is asked, and 5.7 s until its access point is up. */
         private val ASKING = 7100.milliseconds
         private val JOINING = 7400.milliseconds
+        private val SEARCH = 15.seconds
         private val BLUETOOTH = LinkState.Bluetooth(batteryPercent = 78)
 
         val NOT_READY = DiscoveredCamera("02:00:00:01:00:57", "Demo: not ready", rssi = -71, inPairingMode = false)

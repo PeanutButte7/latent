@@ -50,6 +50,14 @@ class AppSettings(context: Context) {
     val geotagging: Flow<Boolean> = read(GEOTAGGING, false)
     suspend fun setGeotagging(enabled: Boolean) = write(GEOTAGGING, enabled)
 
+    /** Whether the notification of the service behind [geotagging] is one to be seen. */
+    val geotagNotification: Flow<Boolean> = read(GEOTAG_NOTIFICATION, true)
+    suspend fun setGeotagNotification(shown: Boolean) = write(GEOTAG_NOTIFICATION, shown)
+
+    /** Raise the alarm when [geotagging] should be working and is not. */
+    val geotagWarning: Flow<Boolean> = read(GEOTAG_WARNING, false)
+    suspend fun setGeotagWarning(enabled: Boolean) = write(GEOTAG_WARNING, enabled)
+
     val autoImport: Flow<Boolean> = read(AUTO_IMPORT, false)
     suspend fun setAutoImport(enabled: Boolean) = write(AUTO_IMPORT, enabled)
 
@@ -109,6 +117,8 @@ class AppSettings(context: Context) {
     private companion object {
         val GRID_COLUMNS = intPreferencesKey("grid_columns")
         val GEOTAGGING = booleanPreferencesKey("geotagging")
+        val GEOTAG_NOTIFICATION = booleanPreferencesKey("geotag_notification")
+        val GEOTAG_WARNING = booleanPreferencesKey("geotag_warning")
         val AUTO_IMPORT = booleanPreferencesKey("auto_import")
         val GRID_OVERLAY = booleanPreferencesKey("grid_overlay")
         val VOLUME_KEY_SHUTTER = booleanPreferencesKey("volume_key_shutter")

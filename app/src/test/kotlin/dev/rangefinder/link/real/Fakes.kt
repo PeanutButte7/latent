@@ -7,6 +7,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Socket
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /** The Bluetooth side of a camera: what it advertises, exposes and does when written to. */
 internal class FakeBody(secure: Boolean = false) {
@@ -233,9 +235,30 @@ internal class FakeWifi : WifiJoiner {
 }
 
 internal class FakeLocation : LocationSource {
-    override val permitted = MutableStateFlow(true)
+    override val access = MutableStateFlow(LocationAccess.Available)
+    override var hasCoarse = true
+
+    /** What looking finds, or null for nothing, which like on a phone takes half a minute to find out. */
     val fix = MutableStateFlow<GeoFix?>(null)
-    override fun fixes(interval: Duration): Flow<GeoFix> = fix.filterNotNull()
+
+    /** What only the satellites find, if that is something else. */
+    var preciseFix: GeoFix? = null
+    var known: GeoFix? = null
+
+    /** Each time the phone looked: whether it was with the satellites. */
+    val looks = mutableListOf<Boolean>()
+    val moved = MutableSharedFlow<Unit>()
+
+    override fun last() = known
+
+    override suspend fun current(precise: Boolean): GeoFix? {
+        looks += precise
+        return preciseFix?.takeIf { precise } ?: withTimeoutOrNull(30.seconds) { fix.filterNotNull().first() }
+    }
+
+    override suspend fun awaitMovement() {
+        moved.first()
+    }
 }
 
 internal class FakeStore(var record: PairingRecord? = null) : PairingStore {

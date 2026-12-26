@@ -52,14 +52,19 @@ import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.R
 import dev.rangefinder.link.BlockReason
 import dev.rangefinder.link.GeotagState
+import dev.rangefinder.link.GeotagWait
+import dev.rangefinder.link.GeotagWarnings
 import dev.rangefinder.link.LinkState
 import dev.rangefinder.link.fake.FakeCameraLink
+import dev.rangefinder.link.problem
+import dev.rangefinder.link.real.GeotagService
 import dev.rangefinder.settings.AppSettings
 import dev.rangefinder.settings.CameraLook
 import dev.rangefinder.settings.LensHood
 import dev.rangefinder.ui.common.displayName
 import dev.rangefinder.ui.common.openAppSettings
 import dev.rangefinder.ui.common.openSystemPage
+import dev.rangefinder.ui.common.rememberPermissionState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -110,7 +115,7 @@ fun SettingsScreen(
         ) {
             values?.let {
                 CameraSection(graph, it)
-                GeotaggingSection(graph, enabled = it.geotagging)
+                GeotaggingSection(graph, it, enabled = it.geotagging)
                 ImportSection(graph, it)
                 RemoteSection(graph, it)
                 TroubleshootingSection(graph, it, snackbar)
@@ -127,11 +132,15 @@ private data class SettingsValues(
     val volumeKeyShutter: Boolean,
     val demoMode: Boolean,
     val look: CameraLook = CameraLook(),
+    val geotagNotification: Boolean = true,
+    val geotagWarning: Boolean = false,
 )
 
 private fun AppSettings.values(): Flow<SettingsValues> =
     combine(geotagging, autoImport, gridOverlay, volumeKeyShutter, demoMode, ::SettingsValues)
         .combine(cameraLook) { values, look -> values.copy(look = look) }
+        .combine(geotagNotification) { values, shown -> values.copy(geotagNotification = shown) }
+        .combine(geotagWarning) { values, on -> values.copy(geotagWarning = on) }
 
 @Composable
 private fun CameraSection(graph: AppGraph, values: SettingsValues) {
@@ -210,11 +219,12 @@ private fun Context.openFixFor(reason: BlockReason) = when (reason) {
 }
 
 @Composable
-private fun GeotaggingSection(graph: AppGraph, enabled: Boolean) {
+private fun GeotaggingSection(graph: AppGraph, values: SettingsValues, enabled: Boolean) {
     val context = LocalContext.current
     val locationOn = rememberDeviceLocationOn()
     val state by graph.link.geotagging.collectAsStateWithLifecycle()
-    val linkState by graph.link.state.collectAsStateWithLifecycle()
+    val notices = rememberNotices()
+    val askToNotify = rememberPermissionState(notificationPermission)
     fun store(on: Boolean) {
         graph.scope.launch {
             graph.settings.setGeotagging(on)
@@ -230,11 +240,12 @@ private fun GeotaggingSection(graph: AppGraph, enabled: Boolean) {
         switch(
             title = stringResource(R.string.settings_geotagging_switch),
             supporting = when {
-                !running -> stringResource(R.string.settings_geotagging_off)
+                !enabled -> stringResource(R.string.settings_geotagging_off)
+                !running -> stringResource(R.string.settings_geotagging_stopped)
                 !locationOn -> stringResource(R.string.settings_geotagging_no_location)
-                else -> geotagStateText(state, linkState)
+                else -> geotagStateText(state)
             },
-            checked = running,
+            checked = enabled,
             onCheckedChange = { on -> if (on) setup.turnOn() else store(false) },
         )
         if (!running && missing != null) {
@@ -242,9 +253,7 @@ private fun GeotaggingSection(graph: AppGraph, enabled: Boolean) {
                 title = stringResource(R.string.settings_open_app_settings),
                 supporting = when (missing) {
                     GeotagPermission.Location -> stringResource(R.string.settings_missing_location)
-                    GeotagPermission.BackgroundLocation ->
-                        stringResource(R.string.settings_missing_background, allTheTimeLabel())
-                    GeotagPermission.Notifications -> stringResource(R.string.settings_missing_notifications)
+                    else -> stringResource(R.string.settings_missing_background, allTheTimeLabel())
                 },
                 onClick = context::openAppSettings,
             )
@@ -255,6 +264,51 @@ private fun GeotaggingSection(graph: AppGraph, enabled: Boolean) {
                 supporting = stringResource(R.string.settings_turn_on_location_text),
                 onClick = { context.openSystemPage(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
             )
+        }
+        if (enabled) {
+            val shown = values.geotagNotification
+            switch(
+                title = stringResource(R.string.settings_geotag_notification),
+                supporting = stringResource(
+                    when {
+                        !notices.allowed -> R.string.settings_geotag_notification_none
+                        shown -> R.string.settings_geotag_notification_text
+                        notices.quietIsOff -> R.string.settings_geotag_notification_gone
+                        else -> R.string.settings_geotag_notification_quiet
+                    },
+                ),
+                checked = shown,
+                onCheckedChange = { graph.scope.launch { graph.settings.setGeotagNotification(it) } },
+            )
+            if (!shown && notices.allowed && !notices.quietIsOff) {
+                item(
+                    title = stringResource(R.string.settings_geotag_hide),
+                    supporting = stringResource(R.string.settings_geotag_hide_text),
+                    onClick = {
+                        GeotagService.createChannels(context)
+                        context.openChannelSettings(GeotagService.QUIET_CHANNEL)
+                    },
+                )
+            }
+            switch(
+                title = stringResource(R.string.settings_geotag_warning),
+                supporting = stringResource(R.string.settings_geotag_warning_text),
+                checked = values.geotagWarning,
+                onCheckedChange = {
+                    graph.scope.launch { graph.settings.setGeotagWarning(it) }
+                    if (it) {
+                        GeotagWarnings.createChannel(context)
+                        if (!askToNotify.isGranted) askToNotify.request()
+                    }
+                },
+            )
+            if (values.geotagWarning && !(notices.allowed && notices.canWarn)) {
+                item(
+                    title = stringResource(R.string.settings_geotag_warning_blocked),
+                    supporting = stringResource(R.string.settings_geotag_warning_blocked_text),
+                    onClick = { if (notices.allowed) context.openChannelSettings(GeotagWarnings.CHANNEL) else context.openNotificationSettings() },
+                )
+            }
         }
     })
 
@@ -275,27 +329,27 @@ private fun GeotaggingSection(graph: AppGraph, enabled: Boolean) {
 private fun allTheTimeLabel(): String = LocalContext.current.packageManager.backgroundPermissionOptionLabel.toString()
 
 @Composable
-private fun geotagStateText(state: GeotagState, link: LinkState): String = when (state) {
-    GeotagState.Off -> stringResource(R.string.settings_geotagging_starting)
-    GeotagState.Waiting -> stringResource(
-        when (link) {
-            is LinkState.Bluetooth, is LinkState.WifiStarting, is LinkState.Wifi ->
-                R.string.settings_geotagging_waiting_fix
-            else -> R.string.settings_geotagging_waiting_camera
-        },
+private fun geotagStateText(state: GeotagState): String {
+    fun time(millis: Long, context: Context) = DateUtils.formatDateTime(
+        context, millis,
+        if (DateUtils.isToday(millis)) DateUtils.FORMAT_SHOW_TIME else DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE,
     )
-    is GeotagState.Active -> stringResource(
-        R.string.settings_geotagging_active,
-        DateUtils.formatDateTime(
-            LocalContext.current,
-            state.lastSyncMillis,
-            if (DateUtils.isToday(state.lastSyncMillis)) {
-                DateUtils.FORMAT_SHOW_TIME
-            } else {
-                DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE
-            },
-        ),
-    )
+    val context = LocalContext.current
+    val sent: @Composable (Long) -> String = { stringResource(R.string.settings_geotagging_active, time(it, context)) }
+    return when (state) {
+        GeotagState.Off -> stringResource(R.string.settings_geotagging_starting)
+        is GeotagState.Active -> sent(state.lastSyncMillis)
+        is GeotagState.Waiting -> {
+            val why = when (state.reason) {
+                GeotagWait.Camera -> stringResource(R.string.link_geotag_waiting_for_camera)
+                GeotagWait.Wifi -> stringResource(R.string.link_geotag_wifi)
+                GeotagWait.Request -> stringResource(R.string.link_geotag_waiting_for_request)
+                GeotagWait.Fix -> stringResource(R.string.settings_geotagging_waiting_fix, time(state.sinceMillis, context))
+                else -> stringResource(state.reason.problem)
+            }
+            listOfNotNull("$why.", state.lastSyncMillis?.let { sent(it) }).joinToString("\n")
+        }
+    }
 }
 
 @Composable

@@ -51,6 +51,8 @@ internal enum class CardTopic { None, Help, Importing, ImportPaused, ImportProbl
 
 internal fun cardTopic(status: ConnectionStatus?, queue: ImportQueue, phase: ImportPhase, newPhotos: Int, isUpToDate: Boolean): CardTopic = when {
     status?.needsUser == true -> CardTopic.Help
+    // Nothing about photos on the camera, nor an import, can be acted on without it.
+    status?.canUseCamera != true -> CardTopic.None
     queue.isActive && phase == ImportPhase.Running -> CardTopic.Importing
     queue.isActive -> CardTopic.ImportPaused
     queue.count(ImportStatus.Failed) + queue.count(ImportStatus.Refused) > 0 -> CardTopic.ImportProblems
@@ -92,8 +94,9 @@ internal fun HomeCard(
         when (topic) {
             CardTopic.None -> Box(Modifier.fillMaxWidth())
             CardTopic.Help -> last.status?.let { shown ->
-                Card(stringResource(shown.helpTitle), shown.hint?.let { stringResource(it) }) {
-                    val action = shown.helpAction
+                // The status above has announced it already. Without a connection what helps is the page's one button.
+                Card(stringResource(shown.helpTitle), shown.hint?.let { stringResource(it) }, isNews = false) {
+                    val action = shown.action.takeIf { shown.canUseCamera }
                     if (action != null) Button({ onAction(action) }, Modifier.align(Alignment.End).padding(top = 12.dp)) { Text(stringResource(action.label)) }
                 }
             }
@@ -153,12 +156,13 @@ private fun Card(
     title: String,
     supporting: String? = null,
     action: (@Composable () -> Unit)? = null,
+    isNews: Boolean = true,
     below: @Composable ColumnScope.() -> Unit = {},
 ) {
     Surface(Modifier.fillMaxWidth().padding(top = 16.dp), MaterialTheme.shapes.large, MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
+                Column(Modifier.weight(1f).semantics { if (isNews) liveRegion = LiveRegionMode.Polite }) {
                     Text(title, style = MaterialTheme.typography.titleMedium)
                     if (supporting != null) {
                         Text(

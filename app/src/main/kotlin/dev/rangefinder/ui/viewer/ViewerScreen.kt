@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,9 +16,11 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.BottomAppBarDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -45,9 +48,12 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.R
 import dev.rangefinder.media.ImportFailure
@@ -56,6 +62,10 @@ import dev.rangefinder.media.LibraryPhase
 import dev.rangefinder.ui.common.openInPhotos
 import dev.rangefinder.ui.common.rememberImportStarter
 import dev.rangefinder.ui.common.sharePhotos
+import dev.rangefinder.ui.home.ConnectionStatus
+import dev.rangefinder.ui.home.HomeViewModel
+import dev.rangefinder.ui.home.StatusAction
+import dev.rangefinder.ui.home.rememberStatusActions
 import dev.rangefinder.ui.nav.ViewerSource
 import kotlinx.coroutines.flow.collectLatest
 
@@ -65,9 +75,16 @@ import kotlinx.coroutines.flow.collectLatest
 fun ViewerScreen(
     source: ViewerSource,
     startHandle: Long,
+    /** Whose [HomeViewModel] this shares, for its way to the camera. */
+    home: ViewModelStoreOwner,
     onBack: () -> Unit,
 ) {
-    val media = LocalAppGraph.current.media
+    val graph = LocalAppGraph.current
+    val media = graph.media
+    val model = viewModel(home) { HomeViewModel(graph) }
+    val status by model.status.collectAsStateWithLifecycle()
+    val onStatusAction = rememberStatusActions(model)
+    val connection = remember(status, onStatusAction) { ViewerConnection(status, onStatusAction) }
     LifecycleResumeEffect(media) {
         media.camera.onScreenResumed()
         onPauseOrDispose { media.camera.onScreenPaused() }
@@ -96,7 +113,7 @@ fun ViewerScreen(
         when {
             opened && entries != null -> {
                 if (entries.isEmpty()) LaunchedEffect(Unit) { onBack() }
-                else ViewerPager(entries, startHandle, dismiss, onBack)
+                else ViewerPager(entries, startHandle, dismiss, source, connection, onBack)
             }
             // A photo just taken in Remote shows up once the gallery has been read again.
             entries == null || (source == ViewerSource.Camera && phase == LibraryPhase.Opening) -> {
@@ -104,14 +121,15 @@ fun ViewerScreen(
                 BackBar(null, onBack)
             }
             else -> {
-                Text(
-                    stringResource(
-                        if (source == ViewerSource.Camera && phase != LibraryPhase.Live) R.string.library_connect_hint
-                        else R.string.viewer_not_found,
-                    ),
-                    Modifier.align(Alignment.Center).padding(32.dp),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                val needsCamera = source == ViewerSource.Camera && phase != LibraryPhase.Live
+                Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        stringResource(if (needsCamera) R.string.library_connect_hint else R.string.viewer_not_found),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (needsCamera && !connection.isThere) ConnectButton(connection, Modifier.padding(top = 16.dp))
+                }
                 BackBar(null, onBack)
             }
         }
@@ -135,7 +153,14 @@ private fun viewerEntries(source: ViewerSource): List<ViewerEntry>? {
 }
 
 @Composable
-private fun ViewerPager(entries: List<ViewerEntry>, startHandle: Long, dismiss: DismissState, onBack: () -> Unit) {
+private fun ViewerPager(
+    entries: List<ViewerEntry>,
+    startHandle: Long,
+    dismiss: DismissState,
+    source: ViewerSource,
+    connection: ViewerConnection,
+    onBack: () -> Unit,
+) {
     val pager = rememberPagerState(
         initialPage = remember { entries.indexOfFirst { it.id == startHandle }.coerceAtLeast(0) },
     ) { entries.size }
@@ -150,7 +175,8 @@ private fun ViewerPager(entries: List<ViewerEntry>, startHandle: Long, dismiss: 
         key = { entries[it].id },
         beyondViewportPageCount = 1,
         pageSpacing = 16.dp,
-        userScrollEnabled = !zoomed,
+        // The photo in view stays when the camera goes. The ones next to it may never have been fetched.
+        userScrollEnabled = !zoomed && (source == ViewerSource.Imported || connection.isThere),
     ) { page ->
         entries.getOrNull(page)?.let { entry ->
             ViewerPage(
@@ -176,7 +202,7 @@ private fun ViewerPager(entries: List<ViewerEntry>, startHandle: Long, dismiss: 
         // Gone after a third of the way, so the photo travels alone.
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - dismiss.progress * 3).coerceIn(0f, 1f) }) {
             BackBar(photo.fileName, onBack)
-            ActionBar(photo, onInfo = { showInfo = true }, Modifier.align(Alignment.BottomCenter))
+            ActionBar(photo, connection, onInfo = { showInfo = true }, Modifier.align(Alignment.BottomCenter))
         }
     }
     if (showInfo) InfoSheet(photo, onDismiss = { showInfo = false })
@@ -223,7 +249,7 @@ private fun BackBar(title: String?, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ActionBar(photo: Photo, onInfo: () -> Unit, modifier: Modifier = Modifier) {
+private fun ActionBar(photo: Photo, connection: ViewerConnection, onInfo: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     // Looks like a BottomAppBar, whose fixed height would cut off large or long text.
     Surface(modifier.fillMaxWidth(), color = BottomAppBarDefaults.containerColor) {
@@ -236,8 +262,10 @@ private fun ActionBar(photo: Photo, onInfo: () -> Unit, modifier: Modifier = Mod
                     Action(R.drawable.ic_library_open, stringResource(R.string.viewer_open_photos)) {
                         context.openInPhotos(photo.copy)
                     }
-                } else {
+                } else if (connection.isThere) {
                     ImportAction(photo)
+                } else {
+                    ConnectButton(connection)
                 }
             }
             if (photo.copy != null) {
@@ -249,6 +277,26 @@ private fun ActionBar(photo: Photo, onInfo: () -> Unit, modifier: Modifier = Mod
                 Action(R.drawable.ic_library_info, stringResource(R.string.viewer_info), onClick = onInfo)
             }
         }
+    }
+}
+
+/** The camera, as far as this screen needs it. */
+private class ViewerConnection(private val status: ConnectionStatus?, private val onAction: (StatusAction) -> Unit) {
+    val isThere get() = status?.canUseCamera == true
+    val action get() = status?.pageAction
+    fun act() {
+        action?.let(onAction)
+    }
+}
+
+/** The way to the camera, in the place of what needs it. */
+@Composable
+private fun ConnectButton(connection: ViewerConnection, modifier: Modifier = Modifier) {
+    val action = connection.action ?: return
+    if (action == StatusAction.CancelConnecting) {
+        FilledTonalButton(connection::act, modifier) { Text(stringResource(action.label)) }
+    } else {
+        Button(connection::act, modifier) { Text(stringResource(action.label)) }
     }
 }
 
