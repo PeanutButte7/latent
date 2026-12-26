@@ -2,7 +2,9 @@ package dev.rangefinder.ui.home.hero
 
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.DecayAnimationSpec
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.VectorConverter
@@ -10,7 +12,9 @@ import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -42,6 +46,8 @@ internal data class HeroFrame(
     val shutterDial: Float,
     val exposureDial: Float,
     val lamp: HeroLamp,
+    /** How bright the lamp is, 0 to 1. */
+    val lampLevel: Float,
     val screen: Float,
 )
 
@@ -151,6 +157,8 @@ internal class HeroMotion(
     private val shutterDial = MovingValue(0f)
     private val exposureDial = MovingValue(0f)
     private val screen = MovingValue(0f)
+    private val lampLevel = MovingValue(1f)
+    private var isPulsing = false
     private var pressed by mutableStateOf<HeroPart?>(null)
     private var dialsKnown = false
 
@@ -169,7 +177,7 @@ internal class HeroMotion(
     val frame
         get() = HeroFrame(
             pose, light, pressed, press.value, shutter.value, glint.value, opening.value,
-            shutterDial.value, exposureDial.value, lamp, screen.value,
+            shutterDial.value, exposureDial.value, lamp, lampLevel.value, screen.value,
         )
 
     fun attach(scope: CoroutineScope, specs: HeroSpecs, reduceMotion: Boolean) {
@@ -327,6 +335,17 @@ internal class HeroMotion(
         dialsKnown = true
     }
 
+    /** While [on], the lamp swells and fades, slowly. Without motion it is only half as bright. */
+    fun pulse(on: Boolean) {
+        if (on == isPulsing) return
+        isPulsing = on
+        when {
+            !on -> lampLevel.animateTo(scope, 1f, specs.light)
+            reduceMotion -> lampLevel.set(0.5f)
+            else -> lampLevel.animateTo(scope, PULSE_LOW, PULSE, initialVelocity = 0f)
+        }
+    }
+
     /** Fades the rear screen on or off. */
     fun screen(on: Boolean) = screen.animateTo(scope, if (on) 1f else 0f, specs.light)
 
@@ -361,6 +380,10 @@ internal class HeroMotion(
 
         /** Only after a drag, and only a little. */
         private val AFTER_DRAG = spring<Float>(0.85f, Spring.StiffnessMediumLow)
+
+        /** From bright to dim and back in 2.2 seconds, as slow as calm breathing. */
+        private const val PULSE_LOW = 0.12f
+        private val PULSE = infiniteRepeatable<Float>(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse)
 
         /** Two turns of the head to either side, 6 degrees at most. */
         private val SHAKE = spring<Float>(0.22f, 700f)

@@ -44,6 +44,7 @@ import dev.rangefinder.R
 import dev.rangefinder.link.LinkPermissions
 import dev.rangefinder.ui.common.PermissionState
 import dev.rangefinder.ui.common.PermissionStatus
+import dev.rangefinder.ui.common.groupedListColors
 import dev.rangefinder.ui.common.rememberPermissionState
 
 /** What must be in place before the link may scan and pair. */
@@ -126,12 +127,14 @@ private fun AccessReasons() {
     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
         SegmentedListItem(
             shapes = ListItemDefaults.segmentedShapes(0, count),
+            colors = groupedListColors(),
             leadingContent = { Icon(painterResource(R.drawable.ic_setup_bluetooth), contentDescription = null) },
             supportingContent = { Text(stringResource(R.string.setup_access_bluetooth_reason)) },
         ) { Text(stringResource(R.string.setup_access_bluetooth)) }
         if (needsWifiPermission) {
             SegmentedListItem(
                 shapes = ListItemDefaults.segmentedShapes(1, count),
+                colors = groupedListColors(),
                 leadingContent = { Icon(painterResource(R.drawable.ic_setup_wifi), contentDescription = null) },
                 supportingContent = { Text(stringResource(R.string.setup_access_wifi_reason)) },
             ) { Text(stringResource(R.string.setup_access_wifi)) }
@@ -153,6 +156,7 @@ internal fun PrepareStep(onBack: () -> Unit, onNext: () -> Unit) {
             steps.forEachIndexed { index, step ->
                 SegmentedListItem(
                     shapes = ListItemDefaults.segmentedShapes(index, steps.size),
+                    colors = groupedListColors(),
                     leadingContent = {
                         Text(
                             stringResource(R.string.setup_prepare_step_number, index + 1),
@@ -176,8 +180,7 @@ internal fun SetupPage(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
-    // Segmented list items are drawn on `surface` and need a tinted page behind them.
-    val background = MaterialTheme.colorScheme.surfaceContainer
+    val background = MaterialTheme.colorScheme.surface
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = background,

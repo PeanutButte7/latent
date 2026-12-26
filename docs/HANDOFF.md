@@ -72,6 +72,18 @@ Debug builds mirror the diagnostics trace to logcat under tag `RF`
   camera that has not been checked. The work of 2026-12-25 added more; each says which log line
   settles it.
 
+## Redesign of 2026-12-26: dark, and one Home page
+
+The app is always dark, and Home is one scrolling page (status, model, Remote and Connect, a card, two rows)
+instead of three destinations in a navigation bar. The photos open full screen from the rows. `docs/DESIGN.md`
+has the rules. Compiled, unit tested and linted; the model was looked at in Filament's desktop viewer only.
+Not done:
+
+- Nobody has seen the app itself in its new look, neither on an emulator nor on a phone.
+- The baseline profile was recorded with the old Home. The drivers in `:baselineprofile`, `tools/cold-start.sh` and
+  `tools/hero-shots.sh` follow the new one, but have not been run. Run `EveryScreen`, then record the profile again.
+- The tables below and the pictures in `docs/screenshots/hero` are from before.
+
 ## Tooling
 
 - A debug-only switch forces the demo camera on an emulator:
@@ -80,7 +92,7 @@ Debug builds mirror the diagnostics trace to logcat under tag `RF`
 - Emulators need 4 to 5 GB of memory each. Run one. Start it with `-gpu host`: with
   `-gpu swiftshader_indirect` the emulator itself crashes as soon as the 3D model is drawn.
 - `tools/hero-shots.sh` takes the pictures in `docs/screenshots/hero/app-*.png`. Its "nearby" step
-  does not work yet (the cancel is followed by a new connect), so that picture is missing.
+  did not work when it was last run (the cancel was followed by a new connect), so that picture is missing.
 - Protocol knowledge comes from Fudge/libfuji (GPL-3.0), furble and fuji-cam-wifi-tool. Keep the
   repository private.
 
@@ -151,13 +163,8 @@ What changed, by area:
   generated profile. See `CLAUDE.md` for the tasks, `tools/cold-start.sh` for the measurement.
 
 - **The camera on Home.** A 3D model of the X100V (made by `tools/camera-model`, drawn with
-  Filament, `ui/home/hero`) fills the top half of Home with the status row; tabs and photos have the
-  bottom half and push the model away when scrolled. It can be turned, flung and pinched; a double
-  tap turns it back. Lens, shutter button and body open Remote (never take a photo); the rear screen
-  opens the newest photo. It follows the link (dark and turned away when the camera is not found,
-  turning towards the front while connecting), shows the battery lamp, blinks during imports, shows
-  the dials as Remote last saw them and the newest photo on its rear screen. It draws only when
-  something moves. `docs/DESIGN.md` has the rules.
+  Filament, `ui/home/hero`) that follows the link and can be turned, pinched and tapped.
+  `docs/DESIGN.md` has the rules.
 
 Looked at and not done, with reasons:
 

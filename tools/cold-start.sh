@@ -18,9 +18,13 @@ visit=75
 # As many photos as the real card, which takes the demo camera four minutes to list.
 if [[ ${CARD:-} == full ]]; then switches+=" demo-full" visit=300; fi
 
-read -r width height < <("$adb" shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+' | tr x ' ')
-# The middle one of the three destinations, in the navigation bar above the system's own.
-browse() { "$adb" shell input tap $((width / 2)) $((height * 94 / 100)); }
+# The middle of what says $1 on Home. Its place depends on the size of the screen and on what the card says.
+place() {
+    "$adb" shell uiautomator dump /sdcard/window.xml >/dev/null
+    "$adb" shell cat /sdcard/window.xml | tr '>' '\n' | grep -F "text=\"$1\"" | head -1 |
+        sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' | awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }'
+}
+browse() { "$adb" shell input tap $row; }
 launch() { "$adb" logcat -c; "$adb" shell am start -W -n $app/.MainActivity; }
 
 [[ $("$adb" get-serialno) == emulator-* ]] || { echo "Only for emulators: this deletes the app's data" >&2; exit 1; }
@@ -46,6 +50,13 @@ case $mode in
     as-installed) ;;
     *) echo "Unknown mode $mode" >&2; exit 1 ;;
 esac
+
+# As Home looks right after a start: later the card about new photos moves the rows down.
+"$adb" shell am force-stop $app
+launch >/dev/null
+sleep 3
+row=$(place "On camera")
+[[ -n $row ]] || { echo "No row \"On camera\" on Home" >&2; exit 1; }
 
 for run in $(seq $((runs + 2))); do
     "$adb" shell am force-stop $app

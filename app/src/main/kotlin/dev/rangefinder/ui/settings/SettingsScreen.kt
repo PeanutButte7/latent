@@ -75,8 +75,7 @@ fun SettingsScreen(
     val values by remember(graph) { graph.settings.values() }.collectAsStateWithLifecycle(null)
     val snackbar = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
-    // Segmented list items are drawn on `surface` and need a tinted page behind them.
-    val background = MaterialTheme.colorScheme.surfaceContainer
+    val background = MaterialTheme.colorScheme.surface
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),

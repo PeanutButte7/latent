@@ -1,7 +1,8 @@
 """Paints the studio the camera stands in, as an equirectangular .hdr, for Filament's cmgen.
 
 One large soft light above, a broad one from the left, a tall narrow one from the right for the edge
-of the metal, and a dim room. No photograph involved. See README.md.
+of the metal, two tall ones behind for a rim that sets the black body off from a page nearly as dark, and
+a dim room. No photograph involved. See README.md.
 """
 
 import os
@@ -42,6 +43,9 @@ def studio(width=1024):
     light = light + softbox(14, 26, 1.5, 0.55, 2.2)
     light = light + softbox(150, 35, 1.2, 1.2, 3.0, (0.95, 0.98, 1.0))
     light = light + softbox(-140, 25, 1.0, 1.6, 2.4)
+    # The rim. From far enough behind to touch only what turns away from the viewer.
+    light = light + softbox(132, 14, 0.45, 2.4, 6.5, (0.95, 0.98, 1.0))
+    light = light + softbox(-132, 14, 0.45, 2.4, 6.5, (0.95, 0.98, 1.0))
     return light.astype(np.float32)
 
 

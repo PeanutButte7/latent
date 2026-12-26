@@ -2,9 +2,8 @@ package dev.rangefinder.ui.home.hero
 
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.BroadcastFrameClock
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.dp
+import dev.rangefinder.ui.home.heroHeight
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
@@ -214,32 +213,31 @@ class HeroMotionTest {
     }
 
     @Test
-    fun `the photos push the model away before they scroll, and let it back last`() {
-        val collapse = HeroCollapse().apply { updateRange(600) }
-        val connection = collapse.connection { false }
-        fun pre(y: Float) = connection.onPreScroll(Offset(0f, y), NestedScrollSource.UserInput).y
-        fun post(y: Float) = connection.onPostScroll(Offset.Zero, Offset(0f, y), NestedScrollSource.UserInput).y
-        assertEquals(-250f, pre(-250f), 0f)
-        assertEquals("only what is left", -350f, pre(-400f), 0f)
-        assertTrue(collapse.isGone)
-        assertEquals("the photos come first", 0f, pre(100f), 0f)
-        assertEquals(100f, post(100f), 0f)
-        assertEquals(500f, collapse.offset, 0f)
-        collapse.updateRange(300)
-        assertEquals("as far away after a change of size", 250f, collapse.offset, 0.01f)
-    }
-
-    @Test
-    fun `let go in between it goes to an end`() {
-        assertEquals(0f, restingPlace(200f, 600f, 0f), 0f)
-        assertEquals(600f, restingPlace(400f, 600f, 0f), 0f)
-        assertEquals("thrown", 600f, restingPlace(50f, 600f, -900f), 0f)
-        assertEquals("thrown back", 0f, restingPlace(590f, 600f, 900f), 0f)
+    fun `the lamp pulses only while connecting, and is still without motion`() = run {
+        val motion = motion(HeroStage.Connecting)
+        motion.pulse(true)
+        var lowest = 1f
+        var highest = 0f
+        frames(150) {
+            lowest = minOf(lowest, motion.frame.lampLevel)
+            highest = maxOf(highest, motion.frame.lampLevel)
+        }
+        assertTrue("$lowest $highest", lowest < 0.2f && highest > 0.9f)
+        motion.pulse(false)
+        frames(60)
+        assertEquals(1f, motion.frame.lampLevel, 0.01f)
+        val still = motion(HeroStage.Connecting, reduceMotion = true)
+        still.pulse(true)
+        frames(5)
+        val level = still.frame.lampLevel
+        frames(30) { assertEquals(level, still.frame.lampLevel, 0f) }
     }
 
     @Test
     fun `there is a model on a phone, and none if it is held sideways`() {
-        assertTrue(heroRoom(915.dp, 88.dp) in 392.dp..432.dp)
-        assertEquals(0.dp, heroRoom(411.dp, 88.dp))
+        assertTrue(heroHeight(915.dp) in 300.dp..320.dp)
+        assertEquals(200.dp, heroHeight(500.dp))
+        assertEquals(420.dp, heroHeight(1400.dp))
+        assertEquals(0.dp, heroHeight(411.dp))
     }
 }

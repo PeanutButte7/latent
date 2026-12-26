@@ -2,7 +2,7 @@
 
 FILAMENT=/path/to/filament python preview_filament.py OUT.png [--yaw 28] [--pitch 14] [--state connected]
 [--stage away] [--open 1] [--hood round]
-[--zoom 1] [--aim 0,0,0] [--background fef7ff] [--screen photo.png] [--iso number.png]
+[--zoom 1] [--aim 0,0,0] [--lamp green] [--background 505256] [--screen photo.png] [--iso number.png]
 
 --stage takes angles, size, light and lens from the app; what is given besides it wins. The numbers in
 LIGHT, STAGES and IRIS_TURN are the ones in HeroLight.kt, HeroStage.kt and HeroRenderer.kt; keep them in step.
@@ -22,18 +22,25 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, "../../app/src/main/assets/hero")
 
 LIGHT = {  # environment and key light in lux, colour of the key light
-    "connected": (15000, 42000, (1.0, 0.96, 0.90)),
-    "nearby": (8500, 20000, (0.93, 0.96, 1.0)),
-    "away": (4600, 9000, (0.70, 0.82, 1.0)),
+    "connected": (13500, 38000, (1.0, 0.96, 0.90)),
+    "nearby": (8000, 19000, (0.93, 0.96, 1.0)),
+    "away": (5800, 11000, (0.76, 0.86, 1.0)),
 }
 STAGES = {  # yaw (to the other side than here), pitch, size, light, how far the lens is open
     "away": (-142, 24, 0.62, "away", 0),
-    "nearby": (-56, 15, 0.8, "nearby", 0),
-    "connected": (-30, 4, 1.0, "connected", 1),
+    "nearby": (-58, 17, 0.78, "nearby", 0),
+    "connecting": (-46, 12, 0.86, "nearby", 0),
+    "connected": (-28, 7, 1.0, "connected", 1),
 }
 IRIS_TURN = -30
 SIDEBAR = 440  # what the viewer keeps for its settings, also when nobody sees them
 KEY = (0.55, -0.75, -0.62)
+LAMPS = {  # the lamp itself, and the glow around it
+    "green": ((0.05, 2.0, 0.42), (0.05, 1.0, 0.30)),
+    "amber": ((2.4, 0.8, 0.06), (1.0, 0.45, 0.04)),
+    "red": ((2.4, 0.12, 0.06), (1.0, 0.08, 0.04)),
+}
+GLOW_SIZE, GLOW_AHEAD, GLOW_STRENGTH = 0.30, 0.07, 0.95
 
 
 def read_glb(path):
@@ -50,9 +57,9 @@ def write_glb(path, tree, binary):
         f.write(text + struct.pack("<II", len(binary), 0x004E4942) + binary)
 
 
-def add_shadow(tree, binary, root):
-    """Puts the ground shadow under the model as the app does, stretched to its footprint."""
-    other, more = read_glb(os.path.join(ASSETS, "shadow.glb"))
+def add_file(tree, binary, name, parent, node, color=None):
+    """Puts shadow.glb or glow.glb below the node [parent], or beside the model, placed as [node] says."""
+    other, more = read_glb(os.path.join(ASSETS, name))
     binary += b"\0" * (-len(binary) % 4)
     views, accessors = len(tree["bufferViews"]), len(tree["accessors"])
     images, textures, samplers = (len(tree.setdefault(k, [])) for k in ("images", "textures", "samplers"))
@@ -66,6 +73,8 @@ def add_shadow(tree, binary, root):
     tree["textures"].append({"source": images, "sampler": samplers})
     material = other["materials"][0]
     material["pbrMetallicRoughness"]["baseColorTexture"]["index"] = textures
+    if color:
+        material["pbrMetallicRoughness"]["baseColorFactor"] = color
     tree["materials"].append(material)
     primitive = other["meshes"][0]["primitives"][0]
     primitive["attributes"] = {k: v + accessors for k, v in primitive["attributes"].items()}
@@ -73,10 +82,36 @@ def add_shadow(tree, binary, root):
     primitive["material"] = materials
     tree["meshes"].append(other["meshes"][0])
     tree["extensionsUsed"] = sorted({*tree.get("extensionsUsed", []), "KHR_materials_unlit"})
-    tree["nodes"].append({"name": "ground_shadow", "mesh": meshes, "scale": [0.130, 1, 0.054], "translation": [0, 0, 0.007]})
-    tree["nodes"][root]["children"].append(len(tree["nodes"]) - 1)
+    tree["nodes"].append({"mesh": meshes, **node})
+    siblings = tree["scenes"][0]["nodes"] if parent is None else tree["nodes"][parent]["children"]
+    siblings.append(len(tree["nodes"]) - 1)
     tree["buffers"][0]["byteLength"] = len(binary) + len(more)
     return binary + more
+
+
+def light_lamps(tree, binary, names, color, level, turn, pitch, scale):
+    """Lights both lamps, and puts the glow in front of each that looks at the viewer, as the app does."""
+    material = next(m for m in tree["materials"] if m["name"] == "lamp")
+    core = [c * level for c in color[0]]
+    material["emissiveFactor"] = [min(c, 1) for c in core]
+    if max(core) > 1:  # glTF has no more than 1 here
+        material["emissiveFactor"] = [c / max(core) for c in core]
+        material["extensions"] = {"KHR_materials_emissive_strength": {"emissiveStrength": max(core)}}
+        tree["extensionsUsed"] = sorted({*tree.get("extensionsUsed", []), "KHR_materials_emissive_strength"})
+    eye = (0, math.sin(pitch), math.cos(pitch))
+    for name, side in (("lamp_front", 1), ("lamp", -1)):
+        x, y, z = (v * scale for v in tree["nodes"][names.index(name)]["translation"])
+        x, z = x * math.cos(turn) + z * math.sin(turn), -x * math.sin(turn) + z * math.cos(turn)
+        facing = side * math.cos(turn) * eye[2]
+        if facing <= 0:
+            continue
+        place = [p + GLOW_AHEAD * e for p, e in zip((x, y, z), eye)]
+        strength = level * GLOW_STRENGTH * min(facing * 3, 1)
+        binary = add_file(tree, binary, "glow.glb", None, {
+            "name": "glow", "scale": [GLOW_SIZE] * 3, "translation": place,
+            "rotation": [-math.sin(pitch / 2), 0, 0, math.cos(pitch / 2)],
+        }, [*color[1], strength])
+    return binary
 
 
 def add_picture(tree, binary, name, path, glow):
@@ -105,11 +140,13 @@ def main():
     a.add_argument("--hood", default="none", choices=["none", "round", "slotted"])
     a.add_argument("--aim", default="0,0.034,0")
     a.add_argument("--state", choices=LIGHT)
-    a.add_argument("--background", default="fef7ff")
+    a.add_argument("--background", default="505256")  # the viewer's tone curve makes it the page's 0f1012
     a.add_argument("--size", default="1000x760")
     a.add_argument("--model", default=os.path.join(ASSETS, "camera.glb"))
     a.add_argument("--screen")
     a.add_argument("--iso")
+    a.add_argument("--lamp", choices=[*LAMPS, "off"])
+    a.add_argument("--level", type=float, default=1.0)
     args = a.parse_args()
     yaw, pitch, size, light, opening = STAGES[args.stage]
     for name, value in (("yaw", -yaw), ("pitch", pitch), ("zoom", size), ("state", light), ("open", opening)):
@@ -129,7 +166,11 @@ def main():
             node["rotation"] = [0, 0, math.sin(half), math.cos(half)]
         if node.get("name", "").startswith("hood_") and node["name"] != "hood_" + args.hood:
             del node["mesh"]
-    binary = add_shadow(tree, binary, names.index("camera"))
+    binary = add_file(tree, binary, "shadow.glb", names.index("camera"),
+                      {"name": "ground_shadow", "scale": [0.139, 1, 0.054], "translation": [0, 0, 0.007]})
+    lamp = args.lamp or ("green" if args.stage in ("connecting", "connected") else "off")
+    if lamp != "off":
+        binary = light_lamps(tree, binary, names, LAMPS[lamp], args.level, -yaw, pitch, scale)
     for name, path, glow in (("screen", args.screen, 1.0), ("iso", args.iso, 0.7)):
         if path:
             binary = add_picture(tree, binary, name, path, glow)

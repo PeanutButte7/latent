@@ -14,6 +14,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sign
+import kotlin.math.sin
 
 class HeroTest {
     /** Roughly what camera.glb holds, in metres. */
@@ -34,8 +37,9 @@ class HeroTest {
     )
     private fun hooded(hood: LensHood) = kit.model(CameraLook(hood))
     private val body = Bounds(Vec3(0f, 0.036f, -0.003f), Vec3(0.068f, 0.036f, 0.017f))
-    private val region = Rect(0f, 360f, 1440f, 1180f)
-    private val framing = HeroFraming(1440f, 1400f, region, model)
+    /** What CameraHero makes of Home on a phone of 411 by 915 dp. */
+    private val region = Rect(WIDTH * 0.1f, 196f, WIDTH * 0.9f, HEIGHT - 252f)
+    private val framing = HeroFraming(WIDTH, HEIGHT, region, model)
     private val rest = HeroStage.Connected.rest
     private val reach = 84f
 
@@ -56,7 +60,7 @@ class HeroTest {
     @Test
     fun `the model hardly leaves its region whichever way it is turned, with any hood or none`() {
         for (model in LensHood.entries.map(::hooded)) {
-            val framing = HeroFraming(1440f, 1400f, region, model)
+            val framing = HeroFraming(WIDTH, HEIGHT, region, model)
             fun check(pose: HeroPose, room: Float) = corners(model, framing, pose).forEach { point ->
                 assertTrue("$point at $pose", point.x in region.left - room..region.right + room)
                 assertTrue("$point at $pose", point.y in region.top - room..region.bottom + room)
@@ -74,12 +78,55 @@ class HeroTest {
         }
     }
 
+    /** Where the picture of the shadow ends: a rectangle with round corners, 18 mm past the footprint of 0.036 m corners. */
+    private fun shadowEnd(model: HeroModel, framing: HeroFraming, pose: HeroPose): List<Offset> {
+        val reach = 0.018f
+        val corner = 0.013f + reach
+        val half = model.bounds.half
+        val ground = -half.y
+        return (0 until 72).map { step ->
+            val angle = Math.toRadians(step * 5.0)
+            val (x, z) = cos(angle).toFloat() to sin(angle).toFloat()
+            val end = Vec3(
+                x * corner + sign(x) * (half.x + reach - corner), ground, z * corner + sign(z) * (half.z + reach - corner),
+            )
+            framing.project(turned(end * model.scale, pose.yaw), pose)
+        }
+    }
+
+    @Test
+    fun `the shadow is gone before the view ends, whichever way the model is turned`() {
+        for (hood in LensHood.entries) for ((width, height) in listOf(WIDTH to HEIGHT, 1080f to 912f, 2100f to 1834f, 700f to 1200f)) {
+            val model = hooded(hood)
+            val space = Rect(width * 0.1f, 196f, width * 0.9f, height - 252f)
+            val framing = HeroFraming(width, height, space, model)
+            for (size in HeroStage.entries.map { it.size }) for (yaw in 0..355 step 5) for (pitch in listOf(1, 4, 7, 12, 17, 24, 40, 62)) {
+                val pose = HeroPose(yaw.toFloat(), pitch.toFloat(), size)
+                val where = "$hood in $width x $height at $pose"
+                val end = shadowEnd(model, framing, pose)
+                assertTrue("left, $where", end.minOf { it.x } >= 0)
+                assertTrue("right, $where", end.maxOf { it.x } <= width)
+                assertTrue("below, $where", end.maxOf { it.y } <= height)
+                assertEquals("all of it, $where", 1f, framing.shadowOpacity(pose), 0f)
+            }
+        }
+    }
+
+    @Test
+    fun `a shadow that fingers push past the lower end has faded before it gets there`() {
+        val pose = HeroPose(75f, PITCH_RANGE.endInclusive, ZOOM_RANGE.endInclusive)
+        assertTrue(shadowEnd(model, framing, pose).maxOf { it.y } > HEIGHT)
+        assertEquals(0f, framing.shadowOpacity(pose), 0f)
+    }
+
     @Test
     fun `the model comes closer with the connection, and fills its region in the end`() {
         fun height(pose: HeroPose) = corners(model, framing, pose).let { all -> all.maxOf { it.y } - all.minOf { it.y } }
         fun width(pose: HeroPose) = corners(model, framing, pose).let { all -> all.maxOf { it.x } - all.minOf { it.x } }
         val connected = HeroStage.Connected.rest
-        assertTrue(height(connected) > region.height * 0.8f)
+        // On a phone the width is what limits it.
+        assertTrue("${width(connected)} of ${region.width}", width(connected) > region.width * 0.8f)
+        assertTrue(height(connected) < region.height)
         assertTrue(width(HeroStage.Away.rest) < width(connected) * 0.7f)
         assertEquals(HeroStage.entries.map { it.size }, HeroStage.entries.map { it.size }.sorted())
         assertEquals("none larger than its region", 1f, HeroStage.entries.maxOf { it.size }, 0f)
@@ -90,7 +137,7 @@ class HeroTest {
     fun `either hood is the lens, the square one right into its corners`() {
         for (type in listOf(LensHood.Round, LensHood.Slotted)) {
             val model = hooded(type)
-            val framing = HeroFraming(1440f, 1400f, region, model)
+            val framing = HeroFraming(WIDTH, HEIGHT, region, model)
             val hood = checkNotNull(model.hood)
             // Its front, close to the left edge: past the lens itself.
             val edge = hood.center + Vec3(-hood.half.x * 0.9f, 0f, hood.half.z)
@@ -98,7 +145,7 @@ class HeroTest {
             assertEquals(HeroPart.Lens, partAt(position, model, framing, rest, reach))
         }
         val hooded = hooded(LensHood.Slotted)
-        val framing = HeroFraming(1440f, 1400f, region, hooded)
+        val framing = HeroFraming(WIDTH, HEIGHT, region, hooded)
         val hood = checkNotNull(hooded.hood)
         val corner = hood.center + Vec3(-hood.half.x * 0.95f, -hood.half.y * 0.95f, hood.half.z)
         val position = framing.project(turned((corner - hooded.bounds.center) * hooded.scale, rest.yaw), rest)
@@ -203,6 +250,7 @@ class HeroTest {
     fun `lamp tells the state`() {
         assertEquals(HeroLamp.Off, heroLamp(HeroStage.Away, 5, transferring = false, blink = true))
         assertEquals(HeroLamp.Off, heroLamp(HeroStage.Nearby, 78, transferring = false, blink = true))
+        assertEquals("green, and pulsing", HeroLamp.Ready, heroLamp(HeroStage.Connecting, 78, transferring = false, blink = true))
         assertEquals(HeroLamp.LowBattery, heroLamp(HeroStage.Nearby, 12, transferring = false, blink = true))
         assertEquals(HeroLamp.Ready, heroLamp(HeroStage.Connected, null, transferring = false, blink = false))
         assertEquals(HeroLamp.Busy, heroLamp(HeroStage.Connected, 78, transferring = true, blink = true))
@@ -218,5 +266,10 @@ class HeroTest {
         assertTrue(watch.onList(first, 11))
         assertFalse("the newest was deleted", watch.onList(first, 9))
         assertFalse("another connection", watch.onList(Any(), 20))
+    }
+
+    private companion object {
+        const val WIDTH = 1440f
+        const val HEIGHT = 1452f
     }
 }

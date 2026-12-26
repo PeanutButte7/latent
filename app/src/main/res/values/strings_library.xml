@@ -1,19 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Home -->
-    <string name="library_title">Photos</string>
-    <string name="library_tab_home">Home</string>
-    <string name="library_tab_camera">On camera</string>
-    <string name="library_tab_imported">Imported</string>
+    <string name="library_on_camera">On camera</string>
+    <string name="library_imported">Imported</string>
+    <string name="library_back">Back</string>
     <string name="library_open_remote">Open remote</string>
     <string name="library_open_settings">Settings</string>
     <plurals name="library_grid_columns">
         <item quantity="one">Grid size: %d column</item>
         <item quantity="other">Grid size: %d columns</item>
-    </plurals>
-    <plurals name="library_import_new">
-        <item quantity="one">Import %d new</item>
-        <item quantity="other">Import %d new</item>
     </plurals>
 
     <!-- Connection status -->
@@ -156,4 +151,33 @@
     <string name="viewer_info_dimensions_value">%1$d × %2$d</string>
     <string name="viewer_info_size">Size</string>
     <string name="viewer_info_exposure">Exposure</string>
+
+    <!-- Home -->
+    <string name="home_state_connected">Connected</string>
+    <string name="home_state_connecting">Connecting…</string>
+    <string name="home_state_nearby">Nearby</string>
+    <string name="home_state_not_connected">Not connected</string>
+    <string name="home_state_away">Off or out of range</string>
+    <string name="home_checking">Checking for new photos</string>
+    <plurals name="home_shots_remaining">
+        <item quantity="one">%1$d shot left on the card</item>
+        <item quantity="other">%1$d shots left on the card</item>
+    </plurals>
+    <string name="home_remote">Remote</string>
+    <plurals name="home_new_photos">
+        <item quantity="one">%1$d new photo</item>
+        <item quantity="other">%1$d new photos</item>
+    </plurals>
+    <string name="home_new_photos_hint">Not on this phone yet</string>
+    <string name="home_up_to_date">All photos are imported</string>
+    <string name="home_stop">Stop</string>
+    <string name="home_import_problems">Some photos were not imported</string>
+    <string name="home_no_photos">No photos</string>
+    <string name="home_photos_unknown">Connect to see them</string>
+    <plurals name="home_photos">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
+    <!-- For example "240 photos, 12 new" -->
+    <string name="home_photos_with_new">%1$s, %2$d new</string>
 </resources>

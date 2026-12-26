@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
+import dev.rangefinder.ui.common.groupedListColors
 
 internal fun MutableList<SettingsRow>.item(
     title: String,
@@ -73,11 +74,12 @@ private fun SettingsRowItem(row: SettingsRow, index: Int, count: Int) {
     val supporting: @Composable (() -> Unit)? = row.supporting?.let { { Text(it) } }
     val trailing: @Composable (() -> Unit)? = row.checked?.let { { Switch(it, onCheckedChange = null) } }
     if (row.onClick == null) {
-        SegmentedListItem(shapes, supportingContent = supporting, trailingContent = trailing) { Text(row.title) }
+        SegmentedListItem(shapes, colors = groupedListColors(), supportingContent = supporting, trailingContent = trailing) { Text(row.title) }
     } else {
         SegmentedListItem(
             onClick = row.onClick,
             shapes = shapes,
+            colors = groupedListColors(),
             // The whole row is the switch. The item's own `checked` variant would tint it as selected.
             modifier = if (row.checked == null) {
                 Modifier

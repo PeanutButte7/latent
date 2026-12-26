@@ -4,12 +4,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import dev.rangefinder.settings.CameraLook
 import dev.rangefinder.settings.LensHood
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
+import kotlin.math.sign
 import kotlin.math.sin
 
 /** Parts of the model that do something. [node] is their name in camera.glb; see tools/camera-model. */
@@ -87,19 +89,49 @@ internal data class HeroPose(
 
 /**
  * Where the model is within a view: it fills [region] as well as it can, whichever way it is turned.
- * The view is larger, so that the model is not cut off when it is zoomed in. The renderer and the
+ * The view is larger, so that the model is not cut off when it is zoomed in, and so that its shadow has
+ * faded to nothing before the view ends: that limits the size of the model as well. The renderer and the
  * search for the part under a finger both go by this, so they cannot disagree.
  */
 internal class HeroFraming(val width: Float, val height: Float, val region: Rect, val model: HeroModel) {
     private val size = model.bounds.half * (2 * model.scale)
+
+    /** Points around the end of the shadow on the ground, where nothing is left of it. */
+    private val shadowEdge: List<Vec3> = (0 until EDGE_POINTS).map { point ->
+        val angle = 2 * PI * point / EDGE_POINTS
+        // Rectangles with round corners, like the picture of the shadow.
+        val corner = CORNER + SHADOW_REACH
+        val x = cos(angle).toFloat()
+        val z = sin(angle).toFloat()
+        fun end(half: Float, way: Float) = way * corner + (half - CORNER) * (if (abs(way) < 1e-3f) 0f else sign(way))
+        Vec3(end(size.x / 2, x), -size.y / 2, end(size.z / 2, z))
+    }
 
     /** How large one unit of the world is on screen, at the distance of the model's middle. */
     val pixelsPerUnit: Float = run {
         val seen = Math.toRadians(FITTED_PITCH.toDouble()).toFloat()
         val tall = (size.y * cos(seen) + size.z * sin(seen)) * PERSPECTIVE_ROOM
         val wide = hypot(size.x, size.z) * MARGIN
-        min(region.height / (tall * MARGIN), region.width / wide)
+        // The furthest the shadow gets from the middle of the region: to the sides seen from low down, and down from high up.
+        val beside = turns { v -> abs(v.x) / depth(v, PITCH_RANGE.start) }
+        val below = turns { v -> -(v dot upDirection(PITCH_RANGE.endInclusive)) / depth(v, PITCH_RANGE.endInclusive) } - LIFT
+        val shadow = min(width / 2 / beside, (height - region.center.y) / below) / SHADOW_ROOM
+        minOf(region.height / (tall * MARGIN), region.width / wide, shadow)
     }
+
+    /**
+     * How much of the shadow to show. All of it in any pose in which the model has the size it stands at. With
+     * fingers bringing the model closer the shadow would reach the lower end of the view, and be cut off there:
+     * it fades as a whole before it does. The ends to the left and right are those of the screen.
+     */
+    fun shadowOpacity(pose: HeroPose): Float {
+        val lowest = shadowEdge.maxOf { project(turned(it, pose.yaw), pose).y }
+        return (1 + (height - lowest) / (SHADOW_FADE * pixelsPerUnit)).coerceIn(0f, 1f)
+    }
+
+    /** The largest [value] of any point of the shadow's end, whichever way the model is turned. */
+    private inline fun turns(value: (Vec3) -> Float): Float =
+        (0 until 360 step 5).maxOf { yaw -> shadowEdge.maxOf { value(turned(it, yaw.toFloat())) } }
 
     /** Of the model. A little high, as the end of the body that is turned to the viewer reaches further down. */
     private val center = region.center - Offset(0f, LIFT * pixelsPerUnit)
@@ -112,10 +144,8 @@ internal class HeroFraming(val width: Float, val height: Float, val region: Rect
 
     /** Where [world] is on screen. */
     fun project(world: Vec3, pose: HeroPose): Offset {
-        val eye = eyeDirection(pose.pitch)
-        val up = Vec3(0f, eye.z, -eye.y)
-        val size = pixelsPerUnit * pose.zoom * DISTANCE / (DISTANCE - (world dot eye))
-        return Offset(center.x + world.x * size, center.y - (world dot up) * size)
+        val size = pixelsPerUnit * pose.zoom / depth(world, pose.pitch)
+        return Offset(center.x + world.x * size, center.y - (world dot upDirection(pose.pitch)) * size)
     }
 
     /** How many degrees the model turns for a finger's way of one pixel, for its surface to stay with the finger. */
@@ -134,6 +164,15 @@ internal class HeroFraming(val width: Float, val height: Float, val region: Rect
         private const val PERSPECTIVE_ROOM = 1.12f
         private const val LIFT = 0.045f
 
+        /** How far past the model's footprint its shadow reaches: SHADOW_REACH in tools/camera-model/build_camera.py. */
+        private const val SHADOW_REACH = 0.166f
+        private const val CORNER = 0.12f
+        private const val EDGE_POINTS = 24
+        private const val SHADOW_FADE = 0.12f
+
+        /** The angles and points in between those that are tried. */
+        private const val SHADOW_ROOM = 1.02f
+
         /** Between the front of the lens and the ends of the body. */
         private const val SURFACE_RADIUS = 0.45f
     }
@@ -144,6 +183,12 @@ internal fun eyeDirection(pitch: Float): Vec3 {
     val angle = Math.toRadians(pitch.toDouble())
     return Vec3(0f, sin(angle).toFloat(), cos(angle).toFloat())
 }
+
+/** Upwards on screen. */
+private fun upDirection(pitch: Float): Vec3 = eyeDirection(pitch).let { Vec3(0f, it.z, -it.y) }
+
+/** How far [world] is from the viewer, compared to the middle of the model. */
+private fun depth(world: Vec3, pitch: Float): Float = 1 - (world dot eyeDirection(pitch)) / HeroFraming.DISTANCE
 
 /** Turns [v] around the vertical axis. */
 internal fun turned(v: Vec3, yaw: Float): Vec3 {
