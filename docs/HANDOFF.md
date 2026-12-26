@@ -74,15 +74,53 @@ Debug builds mirror the diagnostics trace to logcat under tag `RF`
 
 ## Redesign of 2026-12-26: dark, and one Home page
 
-The app is always dark, and Home is one scrolling page (status, model, Remote and Connect, a card, two rows)
+The app is always dark, and Home is one scrolling page (status, model, buttons, a card, two rows)
 instead of three destinations in a navigation bar. The photos open full screen from the rows. `docs/DESIGN.md`
 has the rules. Compiled, unit tested and linted; the model was looked at in Filament's desktop viewer only.
 Not done:
 
 - Nobody has seen the app itself in its new look, neither on an emulator nor on a phone.
+- `tools/cold-start.sh` no longer measures the grid, which needs a connection now; "grid drawn" in the tables below
+  has no successor.
 - The baseline profile was recorded with the old Home. The drivers in `:baselineprofile`, `tools/cold-start.sh` and
   `tools/hero-shots.sh` follow the new one, but have not been run. Run `EveryScreen`, then record the profile again.
 - The tables below and the pictures in `docs/screenshots/hero` are from before.
+
+## Geotagging and connection rules of 2026-12-26
+
+Unit tested, compiled and linted. **Never run**, neither on an emulator nor on a phone. `docs/DESIGN.md` has the rules.
+
+The phone used to look for its location every 30 s, satellites included, for as long as the camera was connected.
+Now it looks only when the camera asks: first what it knows, then Wi-Fi and cell towers, and the satellites only if
+those are worse than 30 m (`GeotagFixes`). `GeotagWatchdog` decides about the warning, `GeotagWarnings` shows it.
+
+### With the phone and the camera
+
+All lines have the tag `geo` in the diagnostics log. None contains a location.
+
+| Do | Look for |
+|---|---|
+| Walk for 20 minutes with the camera on and the phone in a pocket, taking photos | `Location sent, … s old, within … m`: how often the camera asks, and whether locations are under a minute and 30 m. Then check the photos themselves |
+| The same, in town and in the open | `Looked with Wi-Fi and cell towers/satellites for … ms`: how often it needs the satellites, and for how long |
+| Leave both on a table for 20 minutes | `Looked with …` about every 3 minutes, not more. `The phone is moving` when you pick it up |
+| Leave the screen off for an hour | `No request from the camera` means it does not ask by itself, and the app offers a location unasked. That timer stands still while the phone sleeps |
+| Switch location off for a minute, with the warning on | `State: Waiting(reason=LocationOff…`, after 15 s `Warning: LocationOff`, and `Warning taken back` once it is on again |
+| Take the phone to a cellar, with the warning on | A warning about 7 minutes after the last good location: that one is sent for 5 minutes, then come 2 of patience |
+| Switch the camera off, or connect over Wi-Fi | No warning |
+| Restart the phone, do not open the app, switch the camera on | `Started by …BOOT_COMPLETED`, `Service started, WithLocation`, `Location sent` |
+| Turn "Show a notification while geotagging" off, then use "Hide it completely" | What Android shows after each. Locations must still be sent |
+| Battery | Settings, Battery, Rangefinder after a day; or `adb shell dumpsys location` for its use of `gps` |
+
+Not solved: a link that drops cannot be told apart from a camera that was switched off, so nothing warns about it. If
+the user stops the app in Android's settings, or the phone's maker does, it cannot restart itself nor warn.
+
+To see the states without a camera: the `demo-geotag-fails` switch, see `DevSwitches.kt`.
+
+### To look at on an emulator
+
+- Home in each state, for calm changes: the `demo-away` switch, Cancel, Connect, Disconnect.
+- Remote while connecting: only the message, its button and the shutter, then the controls fade in without moving.
+- TalkBack on Home: status, buttons, model, card, rows, with one announcement per change.
 
 ## Tooling
 

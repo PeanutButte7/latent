@@ -19,7 +19,9 @@ component already does by default, the Material default wins.
    Pixel camera should need no instruction. Same layout logic, same gestures, same vocabulary.
 4. **Status is always honest and visible.** The user always knows whether the camera is connected,
    over which link, and what the app is waiting for.
-5. **Fast beats pretty.** Thumbnails appear immediately and sharpen in place. Nothing blocks on a
+5. **Only what works is offered.** What needs a connection that is not there is not on the screen, rather than
+   disabled or greyed out. In its place there is one primary button that leads to where it works.
+6. **Fast beats pretty.** Thumbnails appear immediately and sharpen in place. Nothing blocks on a
    spinner if cached data exists.
 
 ## Structure
@@ -61,14 +63,22 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
   that. Then a thin progress indicator while connecting. All three lines keep their space when
   they are empty, so that the camera never moves.
 - **The model of the camera**, as wide as the screen; see below.
-- **Two buttons**, a Material button group: Remote, filled, and Connect, tonal, which is Cancel while connecting
-  and Disconnect while connected. It is disabled when there is nothing to connect to. With large text they
-  stand below each other.
+- **What to do about the connection.** While connected these are two buttons, a Material button group: Remote,
+  filled, and Disconnect, tonal; with large text they stand below each other. Otherwise it is one button as wide
+  as the page: "Connect" if the camera is nearby, "Try again" if it is off, out of range or did not connect, what
+  removes the obstacle (such as "Turn on Bluetooth") if there is one, and Cancel, tonal, while connecting or
+  looking. "Try again" looks for the camera at once, and says so while it does. Remote is not offered with
+  Bluetooth alone, though its shutter would work: opening it starts Wi-Fi anyway.
 - **A card about one thing**, the most pressing: what the user has to do for the camera to connect; the
   import under way, with Stop; what could not be imported; or new photos, with Import. If all photos are
-  imported a quiet line says so. With nothing to say there is no card.
+  imported a quiet line says so. With nothing to say there is no card. Without a connection it only ever says
+  what the user has to do, and the button above does it.
 - **On camera** and **Imported**, as Material list items, with how many photos there are and how many of
-  them are new.
+  them are new. "On camera" is there only while connected.
+- What comes and goes with the connection fades and makes its room with Material's own motion. All of it is below
+  the model, which therefore never moves on the page.
+- The state is announced once per change, with its detail. After it TalkBack goes to the buttons, then to the model
+  and to the rest.
 
 ## Photos
 
@@ -109,6 +119,9 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
 - `On camera` has a status row that says how the link is and offers one action. If there are no photos to show, a message
   below it says what the user can do and has that action instead. It never repeats
   the row.
+- When the connection goes while `On camera` is open, that message takes the place of the photos, of the density
+  button and of a selection. It does not go back to Home: the connection often returns by itself, and
+  the list is then where it was.
 - The camera is called by its model, "X100V", not by its Bluetooth name. Only the list of cameras to
   pair shows what they advertise.
 
@@ -138,7 +151,7 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
   where it was left until a double tap or a change of the link takes it back, the short way round. A pinch
   brings it closer. An upright drag scrolls the page.
 - Its parts are buttons: lens and shutter button open Remote, the rear screen opens the newest photo, and
-  the body connects, or does what else is needed for that, and opens Remote while connected. **Nothing on it ever takes a photo.** Each part gives way under
+  the body opens Remote. Without a connection the whole model is one button, for the same thing as the one below it. **Nothing on it ever takes a photo.** Each part gives way under
   the finger at once. All of them are actions for TalkBack as well.
 - Turning by itself is slower than other motion, as it is a large thing, and has no bounce. From one state
   to another it is slower still, and a tap does not stop it. With "remove animations" on it is simply in
@@ -196,8 +209,10 @@ Other behaviour:
 - While the Wi-Fi link is coming up, the live-view area shows the current step in words.
 - If the link drops, the screen says so and reconnects by itself once, showing each step; if that
   fails it offers Reconnect. It does not silently go black.
-- The controls are laid out at once, with the values the camera had last time, dimmed and not
-  tappable. They come to life where they are when the camera is there; nothing moves.
+- Until Wi-Fi is up there are only the message about the connection with its one button, back, and the
+  shutter button while it works over Bluetooth, which it does for photos. The rest keeps its space, unseen,
+  and fades in where it belongs once Wi-Fi is up: for the second until live view starts with the values
+  the camera had last time, dimmed. Nothing moves. It fades out again if the link drops.
 - Taking a photo dims the live view for a moment. While the camera then sends no picture, the last
   frame stays, half dimmed so that it does not pass for live, and labelled "Saving photo" if it takes
   long enough to notice.
@@ -214,7 +229,18 @@ Other behaviour:
   if it is on the phone.
 - Double-tap and pinch to zoom, pan when zoomed. Swipe down to dismiss when not zoomed.
 - Bottom bar: Import (or Open in Photos once imported), Share (once imported), Info.
+- While a photo on the camera is open and the connection goes, the photo stays. The primary button for the
+  connection takes the place of Import, and there is no paging to photos that may not be on the phone.
 - Info is a bottom sheet: file name, date, dimensions, size, and exposure data when known.
+
+## Geotagging
+
+- Settings says in one line how it is: when the last location went to the camera, what it waits for, or what is
+  wrong. If the user can do something about it, the row below leads there.
+- Android asks for a notification while it runs. It may be hidden as far as Android allows, and
+  the setting says plainly how far that is.
+- A warning, off by default, is only for what the user would want to know while shooting: the camera is there and
+  gets no location. Never for a camera that is off, away or in Wi-Fi mode. It comes once, and leaves by itself.
 
 ## Motion rules
 
