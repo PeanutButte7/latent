@@ -7,6 +7,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -97,9 +100,11 @@ fun HomeScreen(
 
     val scroll = rememberScrollState()
     Scaffold(topBar = { HomeBar(cameraName.ifEmpty { stringResource(R.string.app_name) }, onOpenSettings) }) { insets ->
+        BoxWithConstraints(Modifier.fillMaxSize().padding(top = insets.calculateTopPadding())) {
         Column(
+            // At least as high as the screen, for the buttons and the row to stand at its lower edge, where a thumb is.
             // The end of the page scrolls behind the system's navigation bar, and clear of it.
-            Modifier.fillMaxSize().padding(top = insets.calculateTopPadding()).verticalScroll(scroll)
+            Modifier.fillMaxWidth().verticalScroll(scroll).heightIn(min = maxHeight)
                 .padding(bottom = insets.calculateBottomPadding() + 16.dp)
                 .semantics { isTraversalGroup = true },
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -147,6 +152,8 @@ fun HomeScreen(
                 }
             }
 
+            // Takes what the screen has left over, so what follows is at its lower edge.
+            Spacer(Modifier.weight(1f))
             Section { QuickActions(current, onOpenRemote, onStatusAction) }
             Section(traversal = 2f) { HomeCard(current, media.imports, onStatusAction) }
             Section(traversal = 2f) {
@@ -159,6 +166,7 @@ fun HomeScreen(
                     CameraPhotosRow(count = library.items.size, isRead = library.indexed, Modifier.padding(top = 16.dp), onOpenLibrary)
                 }
             }
+        }
         }
     }
 }
