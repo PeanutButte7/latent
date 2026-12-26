@@ -3,6 +3,8 @@ package dev.rangefinder.link
 import dev.rangefinder.camera.Camera
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * App-facing contract for everything between "phone" and "connected [Camera]":
@@ -53,6 +55,9 @@ interface CameraLink {
      * join the network. Otherwise [state] stays [LinkState.Searching] until the network is joined.
      */
     suspend fun recoverWifi(mayAsk: Boolean): Camera? = null
+
+    /** Somebody asks for the camera: looks for it now, instead of when Android gets round to it. */
+    fun search() {}
 
     /** Ends the Wi-Fi session and returns to the Bluetooth-only link. */
     suspend fun closeWifi()
@@ -131,11 +136,48 @@ class LinkException(val error: LinkError, cause: Throwable? = null) :
 sealed interface GeotagState {
     data object Off : GeotagState
 
-    /** On, waiting for the BLE link or a location fix. */
-    data object Waiting : GeotagState
+    /**
+     * On, but nothing is being sent, for [reason], which has been the case since [sinceMillis].
+     * [lastSyncMillis] is when the camera last received a location, null if not since the app started.
+     * [interval] is how often the camera wants one.
+     */
+    data class Waiting(
+        val reason: GeotagWait,
+        val sinceMillis: Long,
+        val lastSyncMillis: Long? = null,
+        val interval: Duration = 10.seconds,
+    ) : GeotagState
 
     /** On and syncing; [lastSyncMillis] is when the camera last received a fix. */
     data class Active(val lastSyncMillis: Long) : GeotagState
+}
+
+/** Why the camera is getting no location. The first three are the normal course of things. */
+enum class GeotagWait {
+    /** It is off or out of range, or Bluetooth is. */
+    Camera,
+
+    /** It is in Wi-Fi mode, in which it does not listen to Bluetooth. */
+    Wifi,
+
+    /** It is connected and has not asked yet. */
+    Request,
+
+    /** It has asked, and the phone does not know where it is. */
+    Fix,
+    LocationPermission,
+
+    /** Location is switched off for the whole phone. */
+    LocationOff,
+
+    /** Android lets the app read the location only once it has been opened again. */
+    Background,
+
+    /** Android did not let the service run that keeps the app going without its screen. */
+    Service,
+
+    /** The camera does not take the location. */
+    Refused,
 }
 
 object LinkPermissions {

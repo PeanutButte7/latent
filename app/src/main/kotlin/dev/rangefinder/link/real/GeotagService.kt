@@ -1,5 +1,6 @@
 package dev.rangefinder.link.real
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,21 +11,27 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import androidx.core.content.edit
 import dev.rangefinder.MainActivity
 import dev.rangefinder.R
 import dev.rangefinder.RangefinderApp
 import dev.rangefinder.link.GeotagState
+import dev.rangefinder.link.GeotagWait
 import dev.rangefinder.link.LinkPermissions
-import dev.rangefinder.link.LinkState
+import dev.rangefinder.link.problem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
@@ -40,16 +47,13 @@ class GeotagService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val graph = (applicationContext as RangefinderApp).graph
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(
-                CHANNEL,
-                getString(R.string.link_geotag_channel),
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply { setShowBadge(false) },
-        )
-        val notification = notification(textFor(graph.link.geotagging.value, graph.link.state.value))
+        createChannels(this)
+        val notification = notification(graph.link.geotagging.value)
+        // Null when Android restarts the service by itself, which it may do at any time.
+        val startedOnScreen = intent?.getBooleanExtra(ON_SCREEN, false) == true
         // Even when about to stop: Android crashes the app if a started service does not do this.
-        if (!enterForeground(notification) { graph.diagnostics.log("geo", it) }) {
+        if (!enterForeground(notification, startedOnScreen) { graph.diagnostics.log("geo", it) }) {
+            onRefused()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -60,17 +64,22 @@ class GeotagService : Service() {
             return START_NOT_STICKY
         }
         if (watcher == null) {
-            graph.diagnostics.log("geo", "Service started")
+            graph.diagnostics.log("geo", "Service started, $status, ${if (intent == null) "by Android" else "by the app"}")
             watcher = scope.launch {
                 launch {
-                    combine(link.geotagging, link.state, ::textFor).distinctUntilChanged().collect {
+                    combine(link.geotagging, graph.settings.geotagNotification) { state, shown ->
+                        isHidden = !shown
+                        // One that is hidden always says the same: an update would bring back what the user swiped away.
+                        shown to if (shown) textFor(state) else 0
+                    }.distinctUntilChanged().collect {
                         getSystemService(NotificationManager::class.java)
-                            .notify(NOTIFICATION, notification(it))
+                            .notify(NOTIFICATION, notification(link.geotagging.value))
                     }
                 }
                 link.geotagServiceNeeded.collectLatest { needed ->
                     if (!needed) {
-                        // When Android restarts the process, the setting takes a moment to load.
+                        // When Android restarts the process, the setting takes a moment to load and to arrive.
+                        graph.settings.geotagging.first()
                         delay(2.seconds)
                         stopSelf()
                     }
@@ -86,20 +95,21 @@ class GeotagService : Service() {
     }
 
     override fun onDestroy() {
-        hasLocationType = null
+        if (status != ServiceStatus.Refused) _running.value = ServiceStatus.Stopped
         scope.cancel()
         super.onDestroy()
     }
 
     /**
-     * Location counts only if permitted, and not when Android restarts the service in the
-     * background without the background permission. The camera link alone is always allowed.
+     * Location counts only if permitted, and only from the screen or with the background permission.
+     * Android 14 refuses it otherwise; before that it agrees, and then says nothing about locations that
+     * never come. The camera link alone is always allowed.
      */
-    private fun enterForeground(notification: Notification, log: (String) -> Unit): Boolean {
+    private fun enterForeground(notification: Notification, startedOnScreen: Boolean, log: (String) -> Unit): Boolean {
         val link = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-        val located = LinkPermissions.location.any {
-            checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
-        }
+        fun granted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+        val located = granted(Manifest.permission.ACCESS_FINE_LOCATION) &&
+            (startedOnScreen || granted(LinkPermissions.backgroundLocation))
         val types = listOfNotNull(
             (link or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION).takeIf { located },
             link,
@@ -107,7 +117,7 @@ class GeotagService : Service() {
         for (type in types) {
             try {
                 startForeground(NOTIFICATION, notification, type)
-                hasLocationType = type != link
+                _running.value = if (type == link) ServiceStatus.WithoutLocation else ServiceStatus.WithLocation
                 return true
             } catch (e: SecurityException) {
                 log("Service type $type refused: ${e.message}")
@@ -118,18 +128,29 @@ class GeotagService : Service() {
         return false
     }
 
-    private fun textFor(geotag: GeotagState, state: LinkState): Int = when {
-        geotag is GeotagState.Active -> R.string.link_geotag_active
-        state is LinkState.Blocked -> R.string.link_geotag_blocked
-        state is LinkState.Bluetooth || state is LinkState.Wifi -> R.string.link_geotag_waiting_for_fix
-        else -> R.string.link_geotag_waiting_for_camera
+    private fun textFor(state: GeotagState): Int = when (state) {
+        GeotagState.Off -> R.string.link_geotag_waiting_for_camera
+        is GeotagState.Active -> R.string.link_geotag_active
+        is GeotagState.Waiting -> when (state.reason) {
+            GeotagWait.Camera -> R.string.link_geotag_waiting_for_camera
+            GeotagWait.Wifi -> R.string.link_geotag_wifi
+            GeotagWait.Request -> R.string.link_geotag_waiting_for_request
+            GeotagWait.Fix -> R.string.link_geotag_waiting_for_fix
+            else -> state.reason.problem
+        }
     }
 
-    private fun notification(text: Int): Notification =
-        Notification.Builder(this, CHANNEL)
+    /** Whether the user wants to see as little as possible of it. In a file of its own: Android gives no time to read the settings. */
+    private var isHidden: Boolean
+        get() = getSharedPreferences(PREFERENCES, MODE_PRIVATE).getBoolean(HIDDEN, false)
+        set(value) = getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit { putBoolean(HIDDEN, value) }
+
+    private fun notification(state: GeotagState): Notification {
+        val hidden = isHidden
+        return Notification.Builder(this, if (hidden) QUIET_CHANNEL else CHANNEL)
             .setSmallIcon(R.drawable.ic_link_geotag)
             .setContentTitle(getString(R.string.link_geotag_title))
-            .setContentText(getString(text))
+            .setContentText(if (hidden) null else getString(textFor(state)))
             .setContentIntent(
                 PendingIntent.getActivity(
                     this,
@@ -139,26 +160,57 @@ class GeotagService : Service() {
                 ),
             )
             .setCategory(Notification.CATEGORY_SERVICE)
-            .setOngoing(true)
+            // Without it, Android 13 and later lets the user swipe it away while the service goes on.
+            .setOngoing(!hidden)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .build()
+    }
 
     companion object {
         private const val CHANNEL = "geotagging"
         private const val NOTIFICATION = 4801
 
-        /** Null while the service is not running. */
-        private var hasLocationType: Boolean? = null
+        private const val PREFERENCES = "geotag_service"
+        private const val HIDDEN = "hidden"
+        private const val ON_SCREEN = "on_screen"
+
+        /**
+         * For those who do not want to see it. Android raises the lowest importance to low the first time a
+         * foreground service uses it (NotificationManagerService, the same from Android 12 to 16), so by itself
+         * this only makes the notification silent, short and possible to swipe away. But once it has been
+         * shown the user can switch this channel off for good, and the service goes on without one.
+         */
+        const val QUIET_CHANNEL = "geotagging_quiet"
+
+        /** Both exist from the start, as an importance cannot be changed later. Does nothing the second time. */
+        fun createChannels(context: Context) {
+            fun channel(id: String, name: Int, importance: Int) =
+                NotificationChannel(id, context.getString(name), importance).apply { setShowBadge(false) }
+            context.getSystemService(NotificationManager::class.java).createNotificationChannels(
+                listOf(
+                    channel(CHANNEL, R.string.link_geotag_channel, NotificationManager.IMPORTANCE_LOW),
+                    channel(QUIET_CHANNEL, R.string.link_geotag_quiet_channel, NotificationManager.IMPORTANCE_MIN),
+                ),
+            )
+        }
+
+        private val _running = MutableStateFlow(ServiceStatus.Stopped)
+        internal val running: StateFlow<ServiceStatus> = _running.asStateFlow()
+        private val status get() = _running.value
+
+        /** Android did not allow the service. One that runs already is not affected. */
+        internal fun onRefused() {
+            if (status == ServiceStatus.Stopped) _running.value = ServiceStatus.Refused
+        }
 
         /**
          * Starts the service, or restarts it to add the location type.
          * Throws [IllegalStateException] when the app is in the background.
          */
-        internal fun start(context: Context, withLocation: Boolean) {
-            val running = hasLocationType
-            if (running == true || (running == false && !withLocation)) return
-            context.startForegroundService(Intent(context, GeotagService::class.java))
+        internal fun start(context: Context, withLocation: Boolean, onScreen: Boolean) {
+            if (status == ServiceStatus.WithLocation || (status == ServiceStatus.WithoutLocation && !withLocation)) return
+            context.startForegroundService(Intent(context, GeotagService::class.java).putExtra(ON_SCREEN, onScreen))
         }
     }
 }

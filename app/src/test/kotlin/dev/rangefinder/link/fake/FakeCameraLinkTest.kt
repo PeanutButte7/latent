@@ -97,7 +97,7 @@ class FakeCameraLinkTest {
         val link = link(startPaired = true)
         link.setGeotagging(true)
         runCurrent()
-        assertEquals(GeotagState.Waiting, link.geotagging.value)
+        assertTrue(link.geotagging.value is GeotagState.Waiting)
         link.geotagging.first { it is GeotagState.Active }
         assertTrue(link.state.value is LinkState.Bluetooth)
         link.setGeotagging(false)

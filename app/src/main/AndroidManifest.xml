@@ -32,6 +32,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".RangefinderApp"
@@ -68,6 +69,21 @@
         <receiver
             android:name=".link.real.ReleaseWifiReceiver"
             android:exported="false" />
+
+        <!-- Warns about geotagging that does not work, even if the phone sleeps -->
+        <receiver
+            android:name=".link.GeotagWarningReceiver"
+            android:exported="false" />
+
+        <!-- Geotagging goes on after the phone restarts and after the app is updated -->
+        <receiver
+            android:name=".link.real.GeotagRestartReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".link.real.GeotagService"

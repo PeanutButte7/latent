@@ -9,6 +9,7 @@ import dev.rangefinder.camera.DisconnectReason
 import dev.rangefinder.link.CameraLink
 import dev.rangefinder.link.DiscoveredCamera
 import dev.rangefinder.link.GeotagState
+import dev.rangefinder.link.GeotagWait
 import dev.rangefinder.link.LinkError
 import dev.rangefinder.link.LinkException
 import dev.rangefinder.link.LinkState
@@ -46,6 +47,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -341,6 +343,11 @@ internal class LinkEngine(
         if (session.value != null) return
         search = Search(clock())
         urgent.trySend(Unit)
+    }
+
+    override fun search() {
+        log.log(TAG, "Asked to look for the camera")
+        hurry()
     }
 
     private suspend fun keepConnected(record: PairingRecord) {
@@ -832,33 +839,74 @@ internal class LinkEngine(
         _geotagEnabled.value = enabled
     }
 
-    private suspend fun runGeotagging() {
-        combine(_geotagEnabled, session, location.permitted, ::Triple)
-            .collectLatest { (enabled, session, permitted) ->
-                showGeotagging(if (enabled) GeotagState.Waiting else GeotagState.Off)
-                if (enabled && !permitted) log.log(TAG_GEO, "No location permission")
-                if (enabled && permitted && session != null) sendLocations(session)
-            }
-    }
+    /** What geotagging depends on, while it is on. */
+    private data class GeotagSituation(val session: FujiSession?, val wifi: Boolean, val access: LocationAccess)
 
-    private suspend fun sendLocations(session: FujiSession): Unit = coroutineScope {
-        val latest = MutableStateFlow<GeoFix?>(null)
-        launch {
-            session.geotagInterval.collectLatest { interval ->
-                location.fixes(interval).collect { latest.value = it }
+    private val fixes = GeotagFixes(location, clock, log)
+
+    /** When the camera last received a location. */
+    private var lastSync: Long? = null
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun runGeotagging() {
+        val wifiMode = _state.map { it is LinkState.WifiStarting || it is LinkState.Wifi }.distinctUntilChanged()
+        _geotagEnabled.flatMapLatest { enabled ->
+            if (enabled) combine(session, wifiMode, location.access, ::GeotagSituation) else flowOf(null)
+        }.distinctUntilChanged().collectLatest { now ->
+            when {
+                now == null -> {
+                    fixes.forget()
+                    showGeotagging(GeotagState.Off)
+                }
+                // Nothing runs for long without it, so this is wrong whether or not the camera is there.
+                now.access == LocationAccess.NoService && !now.wifi -> geotagWaits(GeotagWait.Service)
+                now.wifi -> {
+                    geotagWaits(GeotagWait.Wifi)
+                    if (now.session != null && now.access == LocationAccess.Available) sendLocations(now.session, wifi = true)
+                }
+                now.session == null -> geotagWaits(GeotagWait.Camera)
+                else -> when (now.access) {
+                    LocationAccess.Available -> {
+                        geotagWaits(GeotagWait.Request)
+                        sendLocations(now.session, wifi = false)
+                    }
+                    LocationAccess.NoPermission -> geotagWaits(GeotagWait.LocationPermission)
+                    LocationAccess.SwitchedOff -> geotagWaits(GeotagWait.LocationOff)
+                    LocationAccess.NotInBackground -> geotagWaits(GeotagWait.Background)
+                    LocationAccess.NoService -> geotagWaits(GeotagWait.Service)
+                }
             }
         }
+    }
+
+    /**
+     * The phone looks for its location only when the camera wants one. In [wifi] mode the camera is not
+     * expected to; should it ask all the same it gets its answer, but nothing is offered or reported missing.
+     */
+    private suspend fun sendLocations(session: FujiSession, wifi: Boolean): Unit = coroutineScope {
+        fun waits(reason: GeotagWait) = geotagWaits(if (wifi) GeotagWait.Wifi else reason, session.geotagInterval.value)
         while (true) {
-            session.awaitGeotagRequest()
+            if (wifi) session.awaitGeotagAsked() else session.awaitGeotagRequest()
             // Better no location than one from another town.
-            val fix = latest.filterNotNull()
-                .first { clock() - it.timeMillis < FIX_LIFETIME.inWholeMilliseconds }
+            var fix: GeoFix?
+            while (true) {
+                if (fixes.usable == null) waits(GeotagWait.Fix)
+                fix = fixes.next(this)
+                if (fix != null) break
+                // The timer stands still while the phone sleeps. The camera's requests wake it up.
+                withTimeoutOrNull((fixes.retryAt - clock()).milliseconds) {
+                    session.geotagRequests.first { clock() >= fixes.retryAt }
+                }
+            }
             try {
-                session.sendGeotag(fix)
-                log.log(TAG_GEO, "Location sent")
-                showGeotagging(GeotagState.Active(clock()))
+                session.sendGeotag(checkNotNull(fix))
+                val now = clock()
+                log.log(TAG_GEO, "Location sent, ${(now - fix.measuredMillis) / 1000} s old, within ${fix.accuracyMeters?.toInt() ?: "?"} m")
+                lastSync = now
+                if (wifi) waits(GeotagWait.Wifi) else showGeotagging(GeotagState.Active(now))
             } catch (e: BleException) {
                 log.log(TAG_GEO, "Sending the location failed: ${e.message}")
+                waits(GeotagWait.Refused)
                 // Without the characteristic there is nothing to retry.
                 if (e.kind == BleException.Kind.Unsupported) awaitCancellation()
                 delay(GEOTAG_RETRY)
@@ -866,8 +914,18 @@ internal class LinkEngine(
         }
     }
 
+    /** Keeps the time at which waiting for the same thing began. */
+    private fun geotagWaits(reason: GeotagWait, interval: Duration? = null) {
+        val before = (_geotagging.value as? GeotagState.Waiting)?.takeIf { it.reason == reason }
+        val new = GeotagState.Waiting(reason, before?.sinceMillis ?: clock(), lastSync)
+        showGeotagging(if (interval == null) new else new.copy(interval = interval))
+    }
+
     private fun showGeotagging(state: GeotagState) {
-        if (_geotagging.value != state) log.log(TAG_GEO, "State: $state")
+        val before = _geotagging.value
+        // Once per location sent would drown the rest.
+        val isNews = before::class != state::class || (state as? GeotagState.Waiting)?.reason != (before as? GeotagState.Waiting)?.reason
+        if (isNews) log.log(TAG_GEO, "State: $state")
         _geotagging.value = state
     }
 
@@ -910,7 +968,6 @@ internal class LinkEngine(
         val CONNECT_WIFI_TIMEOUT = 90.seconds
         val CLOSE_TIMEOUT = 5.seconds
 
-        val FIX_LIFETIME = 5.minutes
         val GEOTAG_RETRY = 10.seconds
     }
 }

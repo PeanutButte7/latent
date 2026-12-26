@@ -11,7 +11,9 @@ import java.io.File
  *   Benchmark builds are not debuggable, so `run-as` does not work for them.
  *
  * `demo` forces the demo camera, `demo-paired` starts with it already paired, `demo-full` gives it
- * as many photos as the real card has, and `demo-away` leaves it switched off. `no-hero` takes the 3D
+ * as many photos as the real card has, and `demo-away` leaves it switched off. `demo-geotag-fails` makes
+ * geotagging stop 20 s after it began: `1` or `fix` for no location, or one of `off`, `permission`,
+ * `background`, `service` and `refused`. `no-hero` takes the 3D
  * model off Home. See [AppGraph] for the others.
  */
 internal class DevSwitches(private val directory: File) {

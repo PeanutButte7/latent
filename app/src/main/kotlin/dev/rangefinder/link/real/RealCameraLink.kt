@@ -54,7 +54,7 @@ class RealCameraLink private constructor(
             scope = scope,
             radio = AndroidBleRadio(context, scope, access, diagnostics::log),
             wifi = AndroidWifiJoiner(context, diagnostics::log),
-            location = AndroidLocationSource(context, scope, access, diagnostics::log),
+            location = AndroidLocationSource(context, access, visible, diagnostics::log),
             store = PreferencesPairingStore(context),
             connector = connector,
             phoneName = phoneName(context),
@@ -76,9 +76,10 @@ class RealCameraLink private constructor(
             combine(geotagServiceNeeded, access.changes, ::Pair).collect { (needed, _) ->
                 if (!needed) return@collect
                 try {
-                    GeotagService.start(this@RealCameraLink.context, access.location)
+                    GeotagService.start(this@RealCameraLink.context, access.location, visible.value)
                 } catch (e: IllegalStateException) {
                     diagnostics.log("geo", "Service not started: ${e.message}")
+                    GeotagService.onRefused()
                 }
             }
         }

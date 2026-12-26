@@ -173,7 +173,12 @@ internal data class GeoFix(
     val latitude: Double,
     val longitude: Double,
     val altitudeMeters: Double?,
+    /** As the camera gets it. */
     val timeMillis: Long,
+    /** Radius in which the phone is with 68 % probability; null if unknown. */
+    val accuracyMeters: Float? = null,
+    /** When this was measured by the phone's own clock, which may differ from the satellites' time. */
+    val measuredMillis: Long = timeMillis,
 )
 
 /** Encoders and decoders for the camera's characteristics. All numbers are little-endian. */

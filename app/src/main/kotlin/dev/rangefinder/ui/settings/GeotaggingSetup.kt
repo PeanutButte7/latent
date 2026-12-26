@@ -45,7 +45,7 @@ internal class GeotaggingSetup(
     /** What the user declined, until it is granted after all. */
     val missing: GeotagPermission? get() = refused?.takeUnless(::isGranted)
 
-    /** What keeps geotagging from running. Once switched on, it works without notifications. */
+    /** What keeps geotagging from running, which notifications never do. */
     val lost: GeotagPermission?
         get() = nextGeotagPermission { it == GeotagPermission.Notifications || isGranted(it) }
 
@@ -65,7 +65,12 @@ internal class GeotaggingSetup(
     }
 
     fun onResult(permission: GeotagPermission) {
-        if (isGranted(permission)) askForNext() else refused = permission
+        when {
+            isGranted(permission) -> askForNext()
+            // Geotagging works just as well without its notification.
+            permission == GeotagPermission.Notifications -> onAllowed()
+            else -> refused = permission
+        }
     }
 
     private fun askForNext() {
@@ -112,7 +117,7 @@ internal fun rememberGeotaggingSetup(onAllowed: () -> Unit): GeotaggingSetup {
 }
 
 private val backgroundPermission = listOf(LinkPermissions.backgroundLocation)
-private val notificationPermission = listOf(LinkPermissions.notifications)
+internal val notificationPermission = listOf(LinkPermissions.notifications)
 
 /** Whether the phone's location switch is on, kept up to date. */
 @Composable

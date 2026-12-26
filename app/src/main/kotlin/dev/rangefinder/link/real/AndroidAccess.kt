@@ -1,5 +1,6 @@
 package dev.rangefinder.link.real
 
+import android.Manifest
 import android.app.Activity
 import android.app.Application
 import android.content.Context
@@ -20,7 +21,10 @@ internal class AndroidAccess(private val context: Context) {
     val changes: StateFlow<Int> = _changes.asStateFlow()
 
     val bluetooth get() = LinkPermissions.bluetooth.all(::granted)
-    val location get() = LinkPermissions.location.any(::granted)
+
+    /** Precise only: Android moves an approximate location by a kilometre or two, which is no use in a photo. */
+    val location get() = granted(Manifest.permission.ACCESS_FINE_LOCATION)
+    val backgroundLocation get() = granted(LinkPermissions.backgroundLocation)
 
     init {
         (context.applicationContext as Application).registerActivityLifecycleCallbacks(

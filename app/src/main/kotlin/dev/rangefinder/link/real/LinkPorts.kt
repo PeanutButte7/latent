@@ -105,10 +105,26 @@ internal interface WifiLease {
     fun release()
 }
 
+internal enum class LocationAccess { Available, NoPermission, SwitchedOff, NotInBackground, NoService }
+
 internal interface LocationSource {
-    /** Whether the app may read the location right now. */
-    val permitted: StateFlow<Boolean>
-    fun fixes(interval: Duration): Flow<GeoFix>
+    /** Whether the app can read the location right now. Watches the phone's settings while collected. */
+    val access: Flow<LocationAccess>
+
+    /** Whether there is a cheaper way than satellites. */
+    val hasCoarse: Boolean
+
+    /** What the phone knows already. Costs nothing. */
+    fun last(): GeoFix?
+
+    /**
+     * Finds out where the phone is, once; null if it cannot. Not [precise] means Wi-Fi and cell towers,
+     * otherwise the satellites are used. Cancelling stops looking.
+     */
+    suspend fun current(precise: Boolean): GeoFix?
+
+    /** Suspends until the phone is carried off. Returns at once if the phone cannot tell. */
+    suspend fun awaitMovement()
 }
 
 /** Everything needed to reconnect to the paired camera. */
