@@ -147,6 +147,12 @@ internal class LinkEngine(
     /** Somebody is looking: try the camera now rather than when Android gets round to it. */
     private val urgent = Channel<Unit>(Channel.CONFLATED)
 
+    // Before `init`: what it launches runs at once on the main thread, and must find these there.
+    private val fixes = GeotagFixes(location, clock, log)
+
+    /** When the camera last received a location. */
+    private var lastSync: Long? = null
+
     init {
         log.log(TAG, "Start: ${_state.value}, paired=${_paired.value}")
         scope.launch { radio.status.collect { status -> update { it.copy(radio = status) } } }
@@ -842,10 +848,6 @@ internal class LinkEngine(
     /** What geotagging depends on, while it is on. */
     private data class GeotagSituation(val session: FujiSession?, val wifi: Boolean, val access: LocationAccess)
 
-    private val fixes = GeotagFixes(location, clock, log)
-
-    /** When the camera last received a location. */
-    private var lastSync: Long? = null
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun runGeotagging() {
