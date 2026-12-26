@@ -48,26 +48,32 @@ internal fun HomeStatus(status: ConnectionStatus?, cameraName: String, battery: 
         if (state == HomeState.Connected) scheme.connected else scheme.onSurfaceVariant,
         MaterialTheme.motionScheme.defaultEffectsSpec(), label = "status",
     )
+    val detail = status?.detail?.let { stringResource(it, cameraName) }
     val progressColor = if (state == HomeState.Connected) scheme.connected else scheme.primary
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (battery != null && state != HomeState.Away) {
                 BatteryLevel(battery, if (battery <= LOW_BATTERY) scheme.error else color)
             }
+            // One announcement for both lines, and again only when they say something else.
+            val label = state?.let { stringResource(it.label) }.orEmpty()
+            val spoken = listOfNotNull(label, detail).joinToString(". ")
             Text(
-                state?.let { stringResource(it.label) }.orEmpty(),
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                label,
+                Modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    contentDescription = spoken
+                },
                 color = color, style = MaterialTheme.typography.titleMedium,
             )
         }
         Text(
             when {
-                status == null -> ""
-                status.detail != null -> stringResource(status.detail, cameraName)
+                detail != null -> detail
                 shotsRemaining != null -> pluralStringResource(R.plurals.home_shots_remaining, shotsRemaining, shotsRemaining)
                 else -> ""
             },
-            Modifier.padding(top = 2.dp),
+            Modifier.padding(top = 2.dp).then(if (detail != null) Modifier.clearAndSetSemantics {} else Modifier),
             color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, minLines = 1,
         )
         Box(Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.Center) {

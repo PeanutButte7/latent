@@ -97,6 +97,7 @@ fun RangefinderNavHost(
             ViewerScreen(
                 source = route.source,
                 startHandle = route.startHandle,
+                home = remember(entry) { navController.getBackStackEntry<Home>() },
                 onBack = dropUnlessResumed { navController.popBackStack() },
             )
         }

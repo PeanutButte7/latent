@@ -104,7 +104,7 @@ class GestureMathTest {
         assertEquals(StatusAction.TurnOnBluetooth, status(LinkState.Blocked(BlockReason.BluetoothOff)).action)
         assertEquals(StatusAction.Connect, status(LinkState.Bluetooth(80)).action)
         assertEquals(StatusAction.Retry, status(LinkState.Bluetooth(80), LinkError.Timeout).action)
-        assertNull(status(LinkState.Searching, LinkError.Timeout).action)
+        assertEquals(StatusAction.Search, status(LinkState.Searching, LinkError.Timeout).action)
         assertTrue(status(LinkState.WifiStarting(WifiStep.AskingCamera)).busy)
     }
 

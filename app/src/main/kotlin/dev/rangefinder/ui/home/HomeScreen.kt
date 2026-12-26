@@ -1,7 +1,11 @@
 package dev.rangefinder.ui.home
 
 import androidx.activity.compose.ReportDrawnWhen
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -40,6 +44,9 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
@@ -101,10 +108,12 @@ fun HomeScreen(
         Column(
             // The end of the page scrolls behind the system's navigation bar, and clear of it.
             Modifier.fillMaxSize().padding(top = insets.calculateTopPadding()).verticalScroll(scroll)
-                .padding(bottom = insets.calculateBottomPadding() + 16.dp),
+                .padding(bottom = insets.calculateBottomPadding() + 16.dp)
+                .semantics { isTraversalGroup = true },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val current = status
+            val canUseCamera = current?.canUseCamera == true
             Section { HomeStatus(current, cameraName, memory.battery, shotsRemaining) }
 
             val room = heroHeight(with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() })
@@ -112,10 +121,11 @@ fun HomeScreen(
                 val newest = library.items.firstOrNull()
                 // Not what a tap that was meant to turn the model should end: neither the link nor the way to it.
                 val bodyAction = current?.pageAction.takeIf { it != StatusAction.CancelConnecting }
-                val isConnected = current?.action == StatusAction.Disconnect
                 var end by remember { mutableIntStateOf(Int.MAX_VALUE) }
                 val density = LocalDensity.current
-                Box(Modifier.zIndex(-1f).fillMaxWidth().height(room).onPlaced { end = it.boundsInParent().bottom.toInt() }) {
+                // Read out after the buttons, which matter more.
+                val afterButtons = Modifier.semantics { isTraversalGroup = true; traversalIndex = 1f }
+                Box(afterButtons.zIndex(-1f).fillMaxWidth().height(room).onPlaced { end = it.boundsInParent().bottom.toInt() }) {
                     CameraHero(
                         name = cameraName,
                         memory = memory,
@@ -123,16 +133,16 @@ fun HomeScreen(
                         top = with(density) { (ABOVE_HERO + AIR_ABOVE).roundToPx() },
                         bottom = with(density) { (BELOW_HERO + AIR_BELOW).roundToPx() },
                         bodyAction = bodyAction?.let { stringResource(it.label) }
-                            ?: stringResource(R.string.library_open_remote).takeIf { isConnected },
+                            ?: stringResource(R.string.library_open_remote).takeIf { canUseCamera },
+                        canUseCamera = canUseCamera,
                         onPart = { part ->
-                            when (part) {
-                                HeroPart.Lens, HeroPart.ShutterButton -> onOpenRemote()
-                                HeroPart.RearScreen ->
+                            when {
+                                // Without a connection all of it is one button, for the way there.
+                                !canUseCamera || part == HeroPart.Body ->
+                                    if (bodyAction != null) onStatusAction(bodyAction) else if (canUseCamera) onOpenRemote()
+                                part == HeroPart.RearScreen ->
                                     if (newest != null) onOpenViewer(ViewerSource.Camera, newest.id) else onOpenLibrary(ViewerSource.Camera)
-                                HeroPart.Body -> when {
-                                    bodyAction != null -> onStatusAction(bodyAction)
-                                    isConnected -> onOpenRemote()
-                                }
+                                else -> onOpenRemote()
                             }
                         },
                         isInSight = { scroll.value < end + with(density) { BELOW_HERO.roundToPx() } },
@@ -146,7 +156,7 @@ fun HomeScreen(
             }
 
             Section { QuickActions(current, onOpenRemote, onStatusAction) }
-            Section {
+            Section(traversal = 2f) {
                 HomeCard(
                     status = current,
                     imports = media.imports,
@@ -156,21 +166,32 @@ fun HomeScreen(
                     onImport = { startImport(importable) },
                 )
             }
-            Section {
-                Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-                    val onCamera = library.items.size
+            Section(traversal = 2f) {
+                val motion = MaterialTheme.motionScheme
+                Column(Modifier.padding(top = 16.dp)) {
+                    AnimatedVisibility(
+                        canUseCamera,
+                        enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                        exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                    ) {
+                        val onCamera = library.items.size
+                        Box(Modifier.padding(bottom = ListItemDefaults.SegmentedGap)) {
+                            LibraryRow(
+                                index = 0,
+                                count = 2,
+                                icon = R.drawable.ic_library_card,
+                                title = stringResource(R.string.library_on_camera),
+                                supporting = when {
+                                    onCamera == 0 && !library.indexed -> stringResource(R.string.library_status_reading)
+                                    newFiles.isEmpty() -> photoCount(onCamera)
+                                    else -> stringResource(R.string.home_photos_with_new, photoCount(onCamera), newFiles.size)
+                                },
+                            ) { onOpenLibrary(ViewerSource.Camera) }
+                        }
+                    }
                     LibraryRow(
-                        index = 0,
-                        icon = R.drawable.ic_library_card,
-                        title = stringResource(R.string.library_on_camera),
-                        supporting = when {
-                            onCamera == 0 && !library.indexed -> stringResource(R.string.home_photos_unknown)
-                            newFiles.isEmpty() -> photoCount(onCamera)
-                            else -> stringResource(R.string.home_photos_with_new, photoCount(onCamera), newFiles.size)
-                        },
-                    ) { onOpenLibrary(ViewerSource.Camera) }
-                    LibraryRow(
-                        index = 1,
+                        index = if (canUseCamera) 1 else 0,
+                        count = if (canUseCamera) 2 else 1,
                         icon = R.drawable.ic_library_photos,
                         title = stringResource(R.string.library_imported),
                         // Blank for the moment it takes to read, rather than a row that grows.
@@ -182,10 +203,14 @@ fun HomeScreen(
     }
 }
 
-/** As wide as the page on a phone, and in the middle of it on anything wider. */
+/** As wide as the page on a phone, and in the middle of it on anything wider. [traversal] is its turn in being read out. */
 @Composable
-private fun Section(content: @Composable ColumnScope.() -> Unit) =
-    Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 16.dp), content = content)
+private fun Section(traversal: Float = 0f, content: @Composable ColumnScope.() -> Unit) =
+    Column(
+        Modifier.semantics { isTraversalGroup = true; traversalIndex = traversal }
+            .widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 16.dp),
+        content = content,
+    )
 
 @Composable
 private fun photoCount(count: Int) =
@@ -210,10 +235,10 @@ private fun HomeBar(title: String, onOpenSettings: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun LibraryRow(index: Int, icon: Int, title: String, supporting: String, onClick: () -> Unit) {
+private fun LibraryRow(index: Int, count: Int, icon: Int, title: String, supporting: String, onClick: () -> Unit) {
     SegmentedListItem(
         onClick = onClick,
-        shapes = ListItemDefaults.segmentedShapes(index, count = 2),
+        shapes = ListItemDefaults.segmentedShapes(index, count),
         colors = groupedListColors(),
         leadingContent = { Icon(painterResource(icon), contentDescription = null) },
         supportingContent = { Text(supporting) },

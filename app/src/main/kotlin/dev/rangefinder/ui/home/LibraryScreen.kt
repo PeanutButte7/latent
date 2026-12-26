@@ -18,6 +18,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -37,7 +38,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.R
-import dev.rangefinder.link.LinkState
 import dev.rangefinder.media.CameraLibrary
 import dev.rangefinder.media.LibraryPhase
 import dev.rangefinder.media.needsPreview
@@ -98,6 +98,10 @@ fun LibraryScreen(
     val sheen = rememberSheen(
         source == ViewerSource.Imported || library.phase == LibraryPhase.Opening || library.phase == LibraryPhase.Live,
     )
+    // Null until known, which takes a moment. The photos of a camera that is not connected could only be looked
+    // at halfway: some would never load and none could be imported.
+    val canShow = source == ViewerSource.Imported || status?.canUseCamera == true
+    if (!canShow) SideEffect { selection.clear() }
     BackHandler(enabled = selection.isActive) { selection.clear() }
 
     Scaffold(
@@ -121,7 +125,6 @@ fun LibraryScreen(
                                     library.items.filter { it.id in selection.ids }.mapNotNull { it.file.value },
                                 )
                                 selection.clear()
-                                if (graph.link.state.value is LinkState.Bluetooth) onStatusAction(StatusAction.Connect)
                             },
                         ) { Text(stringResource(R.string.library_import)) }
                     } else {
@@ -136,7 +139,7 @@ fun LibraryScreen(
                     }
                 }
             } else {
-                LibraryBar(source, columns, onBack)
+                LibraryBar(source, columns.takeIf { canShow }, onBack)
             }
         },
     ) { insets ->
@@ -153,14 +156,24 @@ fun LibraryScreen(
             when (source) {
                 ViewerSource.Camera -> {
                     val current = status
-                    val needsCamera = library.items.isEmpty() && !library.indexed && library.restored
+                    val isEmpty = library.items.isEmpty() && !library.indexed && library.restored
+                    val needsCamera = !canShow || isEmpty
                     if (current != null) {
                         StatusRows(
                             current, paired?.displayName.orEmpty(),
-                            showAction = !needsCamera || current.pageAction == null, onStatusAction, media.imports,
+                            showAction = !needsCamera || current.pageAction == null, onStatusAction,
+                            media.imports.takeIf { canShow },
                         )
                     }
                     when {
+                        // The list keeps its place meanwhile, and is back where it was with the connection.
+                        !canShow -> if (current != null) MessagePage(
+                            R.drawable.ic_library_card,
+                            stringResource(current.title),
+                            current.hint?.let { stringResource(it) },
+                            bottom,
+                            current.pageAction?.let { stringResource(it.label) },
+                        ) { current.pageAction?.let(onStatusAction) }
                         library.items.isNotEmpty() -> if (columns != null) {
                             PhotoGrid(
                                 items = library.items,
@@ -182,7 +195,7 @@ fun LibraryScreen(
                             stringResource(R.string.library_camera_empty_hint),
                             bottom,
                         )
-                        needsCamera && current != null -> MessagePage(
+                        isEmpty && current != null -> MessagePage(
                             R.drawable.ic_library_card,
                             stringResource(current.title),
                             current.hint?.let { stringResource(it) },
@@ -200,9 +213,9 @@ fun LibraryScreen(
                             stringResource(R.string.library_imported_empty),
                             stringResource(R.string.library_imported_empty_hint),
                             bottom,
-                            stringResource(R.string.library_action_browse_camera),
-                            onBrowseCamera,
-                        )
+                            if (status?.canUseCamera == true) stringResource(R.string.library_action_browse_camera)
+                            else status?.pageAction?.let { stringResource(it.label) },
+                        ) { if (status?.canUseCamera == true) onBrowseCamera() else status?.pageAction?.let(onStatusAction) }
                         else -> PhotoGrid(
                             items = items,
                             id = { it.id },

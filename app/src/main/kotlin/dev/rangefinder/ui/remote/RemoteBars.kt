@@ -137,25 +137,29 @@ internal fun RemoteTopBar(
             }
         },
         actions = {
-            // Before live view with the last known values, so that nothing moves when the camera is there.
-            state.settings[SettingId.FlashMode]?.let { flash ->
-                val icon = if (flash.isOn) R.drawable.ic_remote_flash_on else R.drawable.ic_remote_flash_off
-                QuickSetting(flash, state.live, icon, upright, onSet)
-            }
-            state.settings[SettingId.SelfTimer]?.let { timer ->
-                QuickSetting(timer, state.live, R.drawable.ic_remote_timer, upright, onSet)
-            }
-            TurnButton(state.turn, upright, onTurn)
-            IconToggleButton(gridOverlay, onToggleGrid) {
-                Icon(painterResource(R.drawable.ic_remote_grid_3x3), stringResource(R.string.remote_grid), upright)
-            }
-            if (SHEET.any { it in state.settings }) {
-                IconButton(onOpenSheet, enabled = state.live) {
-                    Icon(
-                        painterResource(R.drawable.ic_remote_more_vert),
-                        stringResource(R.string.remote_more_settings),
-                        upright,
-                    )
+            Offered(state.showsControls) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Before live view with the last known values, so that nothing moves when the camera is there.
+                    state.settings[SettingId.FlashMode]?.let { flash ->
+                        val icon = if (flash.isOn) R.drawable.ic_remote_flash_on else R.drawable.ic_remote_flash_off
+                        QuickSetting(flash, state.live, icon, upright, onSet)
+                    }
+                    state.settings[SettingId.SelfTimer]?.let { timer ->
+                        QuickSetting(timer, state.live, R.drawable.ic_remote_timer, upright, onSet)
+                    }
+                    TurnButton(state.turn, upright, onTurn)
+                    IconToggleButton(gridOverlay, onToggleGrid) {
+                        Icon(painterResource(R.drawable.ic_remote_grid_3x3), stringResource(R.string.remote_grid), upright)
+                    }
+                    if (SHEET.any { it in state.settings }) {
+                        IconButton(onOpenSheet, enabled = state.live) {
+                            Icon(
+                                painterResource(R.drawable.ic_remote_more_vert),
+                                stringResource(R.string.remote_more_settings),
+                                upright,
+                            )
+                        }
+                    }
                 }
             }
         },
@@ -460,24 +464,28 @@ internal fun BottomControls(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f), Alignment.Center) {
-            LastShotButton(
-                shot = state.lastShot,
-                arrival = arrival,
-                // Opening the viewer would end the recording or lose the photo being taken.
-                enabled = !state.recording && !state.busy,
-                uprightAngle = uprightAngle,
-                reduceMotion = reduceMotion,
-                onOpen = onOpenLastShot,
-            )
+            Offered(state.showsControls) {
+                LastShotButton(
+                    shot = state.lastShot,
+                    arrival = arrival,
+                    // Opening the viewer would end the recording or lose the photo being taken.
+                    enabled = !state.recording && !state.busy,
+                    uprightAngle = uprightAngle,
+                    reduceMotion = reduceMotion,
+                    onOpen = onOpenLastShot,
+                )
+            }
         }
-        ShutterButton(state, press, onPress, uprightAngle, reduceMotion)
+        Offered(state.showsShutter) { ShutterButton(state, press, onPress, uprightAngle, reduceMotion) }
         Box(Modifier.weight(1f), Alignment.Center) {
-            ModeSwitch(
-                mode = state.mode,
-                enabled = !state.recording && !state.busy,
-                uprightAngle = uprightAngle,
-                onMode = onMode,
-            )
+            Offered(state.showsControls) {
+                ModeSwitch(
+                    mode = state.mode,
+                    enabled = !state.recording && !state.busy,
+                    uprightAngle = uprightAngle,
+                    onMode = onMode,
+                )
+            }
         }
     }
 }

@@ -136,6 +136,8 @@ internal fun CameraHero(
     bottom: Int,
     /** What a tap on the body does, for TalkBack; null if nothing. */
     bodyAction: String?,
+    /** Whether the other parts do something of their own. */
+    canUseCamera: Boolean,
     onPart: (HeroPart) -> Unit,
     isInSight: () -> Boolean,
     modifier: Modifier = Modifier,
@@ -242,9 +244,9 @@ internal fun CameraHero(
                     role = Role.Button
                     onClick(bodyAction) { currentOnPart(HeroPart.Body); true }
                 }
-                customActions = listOf(
-                    CustomAccessibilityAction(openRemote) { currentOnPart(HeroPart.Lens); true },
-                    CustomAccessibilityAction(openNewest) { currentOnPart(HeroPart.RearScreen); true },
+                customActions = listOfNotNull(
+                    CustomAccessibilityAction(openRemote) { currentOnPart(HeroPart.Lens); true }.takeIf { canUseCamera },
+                    CustomAccessibilityAction(openNewest) { currentOnPart(HeroPart.RearScreen); true }.takeIf { canUseCamera },
                     CustomAccessibilityAction(faceFront) { motion.returnToRest(); true },
                 )
             },
