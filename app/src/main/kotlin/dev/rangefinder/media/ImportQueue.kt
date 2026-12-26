@@ -99,6 +99,14 @@ data class ImportQueue(val entries: List<ImportEntry> = emptyList()) {
         entries.map { if (it.status.isActive) it.copy(status = ImportStatus.Cancelled) else it },
     )
 
+    /** Leaves out what turns out to be on the phone already. */
+    fun skip(isHere: (CameraFile) -> Boolean): ImportQueue {
+        val skipped = entries.map {
+            if (it.status == ImportStatus.Queued && isHere(it.file)) it.copy(status = ImportStatus.Cancelled) else it
+        }
+        return if (skipped == entries) this else ImportQueue(skipped)
+    }
+
     fun retryFailed() = ImportQueue(
         entries.map { if (it.status == ImportStatus.Failed) ImportEntry(it.file, automatic = false) else it },
     )

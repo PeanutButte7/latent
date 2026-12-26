@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -93,7 +94,7 @@ class ImportManager(
         }
     }.stateIn(scope, SharingStarted.Eagerly, ImportPhase.Idle)
 
-    /** Files this phone has never imported, newest first. Empty until the whole card is known. */
+    /** Files that were never on this phone, newest first. Empty until the whole card is known. */
     val newFiles: StateFlow<List<CameraFile>> = combine(library.confirmedFiles, imported) { items, index ->
         if (index == null) emptyList() else items.mapNotNull { it.file.value }.filter(index::isNew)
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -152,6 +153,26 @@ class ImportManager(
             combine(autoImport, newFiles) { on, files -> if (on) files else emptyList() }.collect { files ->
                 val fresh = files.filter { it.key !in offered.value }
                 if (fresh.isNotEmpty()) enqueue(fresh, automatic = true)
+            }
+        }
+        scope.launch {
+            // Access to the photos of other apps may come while hundreds of their originals wait here.
+            imported.collect { index ->
+                if (index != null) _queue.update { queue -> queue.skip { index.find(it)?.isOurs == false } }
+            }
+        }
+        scope.launch {
+            var described: String? = null
+            combine(library.checkedFiles, imported, ::Pair).conflate().collect { (checked, index) ->
+                if (index == null || checked.files.isEmpty()) return@collect
+                val files = checked.files.mapNotNull { it.file.value }
+                ledger.recordSeen(index.unrecorded(files))
+                if (checked.complete) index.describeMatches(files).takeIf { it != described }?.let {
+                    described = it
+                    log(it)
+                }
+                // The card is read file by file, and every record makes others look at all of them again.
+                delay(RECORD_EVERY)
             }
         }
         scope.launch { _queue.map { it.isActive }.distinctUntilChanged().collect(library::setImportsWaiting) }
@@ -398,6 +419,8 @@ class ImportManager(
 
         /** How long an import the user asked for waits for the screen to be served. */
         val PATIENCE = 1.seconds
+
+        val RECORD_EVERY = 1.seconds
 
         val timeSource = TimeSource.Monotonic
         val Duration?.ms get() = if (this == null) "-" else "$inWholeMilliseconds ms"

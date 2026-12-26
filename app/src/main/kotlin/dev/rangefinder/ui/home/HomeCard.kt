@@ -79,6 +79,8 @@ internal fun HomeCard(
     newPhotos: Int,
     isUpToDate: Boolean,
     checking: NewSoFar?,
+    /** Whether photos other apps brought here are known, too. */
+    seesAllPhotos: Boolean,
     onAction: (StatusAction) -> Unit,
     onImport: () -> Unit,
 ) {
@@ -134,7 +136,14 @@ internal fun HomeCard(
             }
             CardTopic.NewPhotos -> Card(
                 pluralStringResource(R.plurals.home_new_photos, last.newPhotos, last.newPhotos),
-                stringResource(if (checking == null) R.string.home_new_photos_hint else R.string.home_new_photos_so_far),
+                stringResource(
+                    when {
+                        seesAllPhotos && checking == null -> R.string.home_new_photos_hint
+                        seesAllPhotos -> R.string.home_new_photos_so_far
+                        checking == null -> R.string.home_new_photos_hint_ours
+                        else -> R.string.home_new_photos_so_far_ours
+                    },
+                ),
                 action = { Button(onImport) { Text(stringResource(R.string.library_import)) } },
             )
             CardTopic.Checking -> Card(

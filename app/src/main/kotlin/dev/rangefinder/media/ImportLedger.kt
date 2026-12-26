@@ -19,9 +19,14 @@ data class ImportHistory(
     val imported: Map<MediaKey, Long> = emptyMap(),
     /** Files the camera will not send, so "Import new" stops offering them. */
     val refused: Set<MediaKey> = emptySet(),
+    /**
+     * MediaStore id of files that another app had brought to the phone. Shows them as the camera's without a
+     * connection. Stays after the photo is deleted, like [imported].
+     */
+    val seen: Map<MediaKey, Long> = emptyMap(),
 )
 
-/** Remembers what was imported, in a text file that only ever grows by a line per import. */
+/** Remembers what was imported, in a text file that only ever grows by a line per photo. */
 class ImportLedger(private val file: File, private val dispatcher: CoroutineDispatcher = Dispatchers.IO) {
     private val writes = Mutex()
     private val _history = MutableStateFlow<ImportHistory?>(null)
@@ -32,6 +37,7 @@ class ImportLedger(private val file: File, private val dispatcher: CoroutineDisp
     suspend fun load() = withContext(dispatcher) {
         val imported = HashMap<MediaKey, Long>()
         val refused = HashSet<MediaKey>()
+        val seen = HashMap<MediaKey, Long>()
         try {
             if (file.exists()) {
                 file.forEachLine { line ->
@@ -40,13 +46,14 @@ class ImportLedger(private val file: File, private val dispatcher: CoroutineDisp
                     when (parts[0]) {
                         IMPORTED -> parts.getOrNull(2)?.toLongOrNull()?.let { imported[key] = it }
                         REFUSED -> refused += key
+                        SEEN -> parts.getOrNull(2)?.toLongOrNull()?.let { seen[key] = it }
                     }
                 }
             }
         } catch (_: IOException) {
             // Matching by name and size still finds what is on the phone.
         }
-        _history.value = ImportHistory(imported, refused)
+        _history.value = ImportHistory(imported, refused, seen)
     }
 
     suspend fun recordImported(key: MediaKey, mediaStoreId: Long) {
@@ -62,6 +69,14 @@ class ImportLedger(private val file: File, private val dispatcher: CoroutineDisp
         append("$REFUSED\t${key.value}")
     }
 
+    /** @param copies MediaStore id of the phone's copy of each file. */
+    suspend fun recordSeen(copies: Map<MediaKey, Long>) {
+        if (copies.isEmpty()) return
+        _history.filterNotNull().first()
+        _history.update { it!!.copy(seen = it.seen + copies) }
+        append(copies.entries.joinToString("\n") { (key, id) -> "$SEEN\t${key.value}\t$id" })
+    }
+
     private suspend fun append(line: String) = withContext(dispatcher) {
         writes.withLock {
             try {
@@ -75,5 +90,6 @@ class ImportLedger(private val file: File, private val dispatcher: CoroutineDisp
     private companion object {
         const val IMPORTED = "I"
         const val REFUSED = "R"
+        const val SEEN = "S"
     }
 }

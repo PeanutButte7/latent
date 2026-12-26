@@ -29,7 +29,7 @@ component already does by default, the Material default wins.
 - **Home** is one page and where the app opens. Everything else is one tap from it, and back returns to it.
   There is no navigation bar: besides the camera there are only two lists of photos, and neither is
   a place of its own next to the camera.
-- **On camera** and **Imported** are the two lists, each with all of the screen: a top app bar with a back
+- **On camera** and **On this phone** are the two lists, each with all of the screen: a top app bar with a back
   arrow, the name and the grid density. They slide in a short way over Home while it fades (Material's
   shared axis), and back out the same way.
 - **Remote** is full screen, edge to edge, screen kept on.
@@ -73,15 +73,15 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
   import under way, with Stop; what could not be imported; or new photos, with Import. If all photos are
   imported a quiet line says so. With nothing to say there is no card. Without a connection it only ever says
   what the user has to do, and the button above does it.
-- **On camera** and **Imported**, as Material list items, with how many photos there are and how many of
-  them are new. "On camera" is there only while connected.
+- **On camera** and **On this phone**, as Material list items, with how many photos there are and how many of
+  them are new. "On camera" is there only while connected. While the app may not see photos that other apps saved, a
+  quiet line below says that they are not counted, with one button; see "On this phone" below.
 - What comes and goes with the connection fades and makes its room with Material's own motion. All of it is below
   the model, which therefore never moves on the page.
 - The state is announced once per change, with its detail. After it TalkBack goes to the buttons, then to the model
   and to the rest.
 
 ## Photos
-
 
 - Grid density is 1, 2 or 3 columns. A top-bar button cycles it, and pinching the grid changes it.
   The choice persists.
@@ -124,6 +124,24 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
   the list is then where it was.
 - The camera is called by its model, "X100V", not by its Bluetooth name. Only the list of cameras to
   pair shows what they advertise.
+
+### On this phone
+
+- It means the camera's photos on this phone, whichever app brought them: our own album, every file that was once
+  recognised as one on the camera, and, so that it works before the camera was ever connected, every file with the
+  names an X100V gives by default (`DSCF` or `_DSF` and four digits). The count on Home is of what the list shows.
+- A photo that is here is never new, however it came: no "new" count, no automatic import, no Import in the viewer or
+  for a selection of nothing else, and the same badge. That holds for a reduced copy, too.
+- It is the same photo if the name is the same and the time of capture is, give or take whole time zones. If a time is
+  missing, the exact size has to be the same instead. Never by the name alone: numbers repeat. `PhotoMatching.kt` has the
+  rule and its reasons.
+- As with our own, a photo that was here and was deleted does not come back as new. It can still be imported by hand.
+- Seeing other apps' photos needs access to all photos. The app never asks by itself and works without. Until then
+  Home and the list say what is missing, with one button that asks, or opens Android's settings once Android does not
+  ask any more; and new photos are called "Not imported with Rangefinder yet". Access to selected photos is not
+  enough and has a sentence of its own.
+- Another app's photo can be viewed and shared like ours. The app deletes no photos, neither its own nor others'. Info
+  has the folder, and for a photo on the camera also the dimensions and size of the copy here, which may be smaller.
 
 ### The camera on Home
 

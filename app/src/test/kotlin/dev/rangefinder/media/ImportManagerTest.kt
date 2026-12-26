@@ -292,4 +292,43 @@ class ImportManagerTest {
         assertEquals(emptyList<String>(), media.newNames)
         assertTrue(media.store.album.value.isEmpty())
     }
+
+    private fun copyOf(file: CameraFile, id: Long) =
+        foreignItem(id, file.info.fileName, size = 1_000, taken = file.info.capturedAtMillis!! + 500 - 7_200_000)
+
+    @Test
+    fun `auto-import skips what another app brought over, also once that app has deleted it`() = runTest {
+        val ledgerFile = folder.newFile()
+        val card = MediaHarness(this, folder.newFile(), itemCount = 3)
+        card.connect()
+        val here = card.files().take(2)
+
+        val media = MediaHarness(this, ledgerFile, itemCount = 3)
+        media.elsewhere.value = here.mapIndexed { index, file -> copyOf(file, 1000L + index) }
+        media.autoImport.value = true
+        media.connect()
+        assertEquals("the same card", here.map { it.info.fileName }, media.files().take(2).map { it.info.fileName })
+        media.finishImports()
+        advanceTimeBy(10_000)
+        assertEquals(listOf(media.files()[2].info.fileName), media.store.album.value.map { it.fileName })
+        assertEquals(emptyList<String>(), media.newNames)
+
+        val restarted = ImportLedger(ledgerFile).also { it.load() }.history.value!!
+        assertEquals(setOf(1000L, 1001L), restarted.seen.values.toSet())
+        media.elsewhere.value = emptyList()
+        advanceTimeBy(10_000)
+        assertEquals(1, media.store.album.value.size)
+    }
+
+    @Test
+    fun `waiting imports are dropped once access shows that they are here`() = runTest {
+        val media = MediaHarness(this, folder.newFile(), itemCount = 5)
+        media.connect()
+        val jpegs = media.jpegs
+        media.imports.enqueue(jpegs, automatic = true)
+        media.elsewhere.value = listOf(copyOf(jpegs.last(), 1000))
+        media.finishImports()
+        assertEquals(ImportStatus.Cancelled, media.imports.queue.value[jpegs.last().key]?.status)
+        assertEquals(jpegs.dropLast(1).map { it.info.fileName }.toSet(), media.store.album.value.map { it.fileName }.toSet())
+    }
 }

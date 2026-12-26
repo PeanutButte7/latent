@@ -26,6 +26,7 @@ import java.io.OutputStream
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -38,6 +39,17 @@ internal fun mediaInfo(
     kind: MediaKind = MediaKind.Jpeg,
     handle: Int = 1,
 ) = MediaInfo(MediaHandle(handle), name, kind, size, 6240, 4160, taken)
+
+internal const val OTHER_FOLDER = "DCIM/Another app/"
+
+/** A photo another app saved, by default a reduced copy of [mediaInfo]'s. */
+internal fun foreignItem(
+    id: Long = 1000,
+    name: String = "DSCF4127.JPG",
+    size: Long = 1_200_000,
+    taken: Long? = 1_750_000_000_000,
+    folder: String = OTHER_FOLDER,
+) = ImportedItem(id, name, "image/jpeg", MediaKind.Jpeg, size, 2048, 1365, taken, folder)
 
 /** Just enough of a JPEG to have a size and an orientation. */
 internal fun jpeg(width: Int, height: Int, orientation: Int? = null): ByteArray {
@@ -205,11 +217,14 @@ internal class MediaHarness(
     )
     val store = MemoryStore()
     val ledger = ImportLedger(ledgerFile, StandardTestDispatcher(test.testScheduler))
+
+    /** What other apps brought to the phone, as far as this one may see it. */
+    val elsewhere = MutableStateFlow<List<ImportedItem>>(emptyList())
     val autoImport = MutableStateFlow(false)
     val imports = ImportManager(
         library, scheduler, store, ledger,
-        imported = kotlinx.coroutines.flow.combine(store.album, ledger.history) { items, history ->
-            history?.let { ImportedIndex(items, it) }
+        imported = combine(store.album, elsewhere, ledger.history) { album, elsewhere, history ->
+            history?.let { ImportedIndex(album + elsewhere, it) }
         },
         autoImport = autoImport,
         scope = scope,

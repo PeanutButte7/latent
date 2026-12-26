@@ -13,7 +13,9 @@ import java.time.temporal.ChronoUnit
  * phone changes time zone, so keying on it would lose the cache and the import history on a trip.
  */
 @JvmInline
-value class MediaKey(val value: String)
+value class MediaKey(val value: String) {
+    internal val fileName get() = value.substringBefore('|')
+}
 
 /** What the camera said about a file, with the key derived from it. */
 data class CameraFile(val info: MediaInfo, val key: MediaKey) {

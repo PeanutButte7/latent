@@ -38,11 +38,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.R
+import dev.rangefinder.media.CameraItem
 import dev.rangefinder.media.CameraLibrary
 import dev.rangefinder.media.LibraryPhase
 import dev.rangefinder.media.needsPreview
 import dev.rangefinder.ui.common.displayName
 import dev.rangefinder.ui.common.rememberImportStarter
+import dev.rangefinder.ui.common.rememberPhotoAccess
 import dev.rangefinder.ui.common.sharePhotos
 import dev.rangefinder.ui.nav.ViewerSource
 import kotlinx.coroutines.flow.collectLatest
@@ -94,6 +96,7 @@ fun LibraryScreen(
     val selection = remember { GridSelection() }
     val onStatusAction = rememberStatusActions(model)
     val startImport = rememberImportStarter()
+    val photoAccess = rememberPhotoAccess()
     // Without the camera no picture is on its way, and a cell may wait for hours.
     val sheen = rememberSheen(
         source == ViewerSource.Imported || library.phase == LibraryPhase.Opening || library.phase == LibraryPhase.Live,
@@ -118,12 +121,13 @@ fun LibraryScreen(
                     },
                 ) {
                     if (source == ViewerSource.Camera) {
-                        TextButton(
+                        fun isOnPhone(item: CameraItem) =
+                            item.file.value?.let { importedIndex.value?.find(it) } != null
+                        val selected = library.items.filter { it.id in selection.ids }
+                        if (!selected.all(::isOnPhone)) TextButton(
                             onClick = {
                                 // Files whose info has not arrived yet have no name to save them under.
-                                startImport(
-                                    library.items.filter { it.id in selection.ids }.mapNotNull { it.file.value },
-                                )
+                                startImport(selected.filterNot(::isOnPhone).mapNotNull { it.file.value })
                                 selection.clear()
                             },
                         ) { Text(stringResource(R.string.library_import)) }
@@ -206,8 +210,18 @@ fun LibraryScreen(
                 }
                 ViewerSource.Imported -> {
                     val items = importedItems
+                    val notice = photoAccess.notice
+                    if (!items.isNullOrEmpty()) PhotoAccessRow(photoAccess)
                     when {
                         items == null || columns == null -> Unit // Read from disk within moments.
+                        items.isEmpty() && notice != null -> MessagePage(
+                            R.drawable.ic_library_photos,
+                            stringResource(R.string.library_imported_empty_ours),
+                            stringResource(notice.text),
+                            bottom,
+                            stringResource(notice.action),
+                            photoAccess::request,
+                        )
                         items.isEmpty() -> MessagePage(
                             R.drawable.ic_library_photos,
                             stringResource(R.string.library_imported_empty),

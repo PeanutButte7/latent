@@ -59,9 +59,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.rangefinder.LocalAppGraph
 import dev.rangefinder.R
 import dev.rangefinder.media.LibraryPhase
+import dev.rangefinder.ui.common.PhotoAccess
 import dev.rangefinder.ui.common.displayName
 import dev.rangefinder.ui.common.groupedListColors
 import dev.rangefinder.ui.common.rememberImportStarter
+import dev.rangefinder.ui.common.rememberPhotoAccess
 import dev.rangefinder.ui.home.hero.CameraHero
 import dev.rangefinder.ui.home.hero.HeroPart
 import dev.rangefinder.ui.home.hero.rememberHeroMemory
@@ -98,6 +100,7 @@ fun HomeScreen(
     val cameraName = paired?.displayName.orEmpty()
     val onStatusAction = rememberStatusActions(model)
     val startImport = rememberImportStarter()
+    val photoAccess = rememberPhotoAccess()
     val memory = rememberHeroMemory(graph)
     val mayStartHero = rememberMayStartHero(graph)
     // For benchmarks, and for Android to learn what a start needs.
@@ -163,6 +166,7 @@ fun HomeScreen(
                     newPhotos = importable.size,
                     isUpToDate = library.phase == LibraryPhase.Live && soFar.complete && library.items.isNotEmpty() && soFar.files.isEmpty(),
                     checking = soFar.takeIf { library.phase == LibraryPhase.Live && !it.complete },
+                    seesAllPhotos = photoAccess.access == PhotoAccess.All,
                     onAction = onStatusAction,
                     onImport = { startImport(importable) },
                 )
@@ -201,6 +205,7 @@ fun HomeScreen(
                             else stringResource(R.string.home_on_phone, photoCount(it.size))
                         } ?: " ",
                     ) { onOpenLibrary(ViewerSource.Imported) }
+                    PhotoAccessRow(photoAccess)
                 }
             }
         }

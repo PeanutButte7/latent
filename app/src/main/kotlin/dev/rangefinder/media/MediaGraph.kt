@@ -39,7 +39,9 @@ class MediaGraph(
 
     private val ledger = ImportLedger(File(context.filesDir, "imports.txt"))
 
-    val imported = ImportedLibrary(context.contentResolver, ledger, scope)
+    val imported = ImportedLibrary(
+        context.contentResolver, ledger, File(context.filesDir, "photo-facts.txt"), scope, log,
+    )
 
     val imports = ImportManager(
         library = camera,

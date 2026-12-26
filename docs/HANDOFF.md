@@ -122,6 +122,28 @@ To see the states without a camera: the `demo-geotag-fails` switch, see `DevSwit
 - Remote while connecting: only the message, its button and the shutter, then the controls fade in without moving.
 - TalkBack on Home: status, buttons, model, card, rows, with one announcement per change.
 
+## Photos that other apps brought to the phone, 2026-12-26
+
+"On this phone" and "new" now cover the camera's photos from any app, Fujifilm's included. `docs/DESIGN.md` says what
+counts, `PhotoMatching.kt` how a file on the camera is recognised. Unit tested, compiled and linted. **Never run**, neither on an
+emulator nor on a phone. Nobody has checked what Fujifilm's app calls its files, where it puts them, or whether its reduced
+copies keep the EXIF date. Nothing depends on the folder; matching needs the camera's file name and the date.
+
+Android has no DATE_TAKEN for a photo without a time zone or location that was copied more than a day after it was
+taken. Those are opened once for their EXIF date, which is kept in `files/photo-facts.txt`. Matches are kept in `files/imports.txt`,
+in lines that begin with `S`.
+
+On the phone, press "Allow access" below "On this phone" on Home and choose all photos. Then, under the tag `media`:
+
+| Look for | It says |
+|---|---|
+| `Indexed … phone photos named like a camera's in … ms` | The time for the query, how many had to be opened, how many are outside our album and in which folders. None outside: the other app renames its files, and nothing can match |
+| `Of … camera files … are on this phone, … of them outside our album` | Comes once the whole card is read. This is the number the owner missed |
+| `… more share only their name with a photo here, for example …, … s apart` | Should be near 0. If many are apart by the same odd number of seconds, the rule for times is wrong; "without a time" means the copies have lost their date |
+
+Also check: the new count on Home before and after giving access; choosing only selected photos, then "Allow all"; refusing twice, after
+which the button opens the settings; a photo from the other app in the viewer (zoom, share, Open in Photos, Info).
+
 ## Tooling
 
 - A debug-only switch forces the demo camera on an emulator:

@@ -117,7 +117,9 @@ internal data class Photo(
             val own = copy?.widthPx?.toFloat()?.div(copy.heightPx ?: 0)?.takeIf { it > 0 && it.isFinite() }
             return own ?: aspectRatio(file, shape)
         }
-    val sizeBytes get() = file?.info?.sizeBytes ?: copy?.sizeBytes
+
+    /** Another app's copy may be reduced, and says nothing about the file on the camera. */
+    val sizeBytes get() = file?.info?.sizeBytes ?: copy?.takeIf { file == null || it.isOurs }?.sizeBytes
     val takenAtMillis get() = file?.info?.capturedAtMillis ?: copy?.takenAtMillis
 }
 

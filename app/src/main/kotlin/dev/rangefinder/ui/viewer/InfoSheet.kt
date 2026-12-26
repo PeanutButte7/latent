@@ -46,6 +46,13 @@ internal fun InfoSheet(photo: Photo, onDismiss: () -> Unit) {
                 Line(R.string.viewer_info_dimensions, stringResource(R.string.viewer_info_dimensions_value, width, height))
             }
             Line(R.string.viewer_info_size, photo.sizeBytes?.let { Formatter.formatShortFileSize(context, it) })
+            photo.copy?.let { copy ->
+                // Of a photo on the camera, the copy here may be a smaller one that another app fetched.
+                val dimensions = if (photo.file == null || copy.widthPx == null || copy.heightPx == null) null
+                else stringResource(R.string.viewer_info_dimensions_value, copy.widthPx, copy.heightPx)
+                val size = if (photo.file == null) null else Formatter.formatShortFileSize(context, copy.sizeBytes)
+                Line(R.string.viewer_info_folder, listOfNotNull(copy.folder.trimEnd('/').ifEmpty { null }, dimensions, size).joinToString("\n"))
+            }
             Line(
                 R.string.viewer_info_exposure,
                 shot?.run { listOfNotNull(shutterSpeed, aperture, iso, exposureCompensation, focalLength) }
