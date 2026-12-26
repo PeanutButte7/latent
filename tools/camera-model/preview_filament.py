@@ -142,7 +142,7 @@ def main():
     a.add_argument("--pitch", type=float)
     a.add_argument("--zoom", type=float)
     a.add_argument("--open", type=float)
-    a.add_argument("--hood", default="none", choices=["none", "round", "slotted"])
+    a.add_argument("--hood", default="none", help="as the node is called: round for hood_round")
     a.add_argument("--aim", default="0,0.034,0")
     a.add_argument("--state", choices=LIGHT)
     a.add_argument("--background", default="505256")  # the viewer's tone curve makes it the page's 0f1012
@@ -172,7 +172,7 @@ def main():
         if node.get("name", "").startswith("hood_") and node["name"] != "hood_" + args.hood:
             del node["mesh"]
     binary = add_file(tree, binary, "shadow.glb", names.index("camera"),
-                      {"name": "ground_shadow", "scale": [0.139, 1, 0.054], "translation": [0, 0, 0.007]})
+                      {"name": "ground_shadow", "scale": [0.1368, 1, 0.0584], "translation": [0, 0, 0.0075]})
     lamp = args.lamp or ("green" if args.stage in ("connecting", "connected", "found") else "off")
     if lamp != "off":
         binary = light_lamps(tree, binary, names, LAMPS[lamp], args.level, -yaw, pitch, scale)

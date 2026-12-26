@@ -81,6 +81,7 @@ internal val LensHood.node: String?
     get() = when (this) {
         LensHood.None -> null
         LensHood.Round -> "hood_round"
+        LensHood.Vented -> "hood_lhx100"
         LensHood.Slotted -> "hood_slotted"
     }
 
@@ -186,12 +187,12 @@ internal class HeroFraming(val width: Float, val height: Float, val region: Rect
         private const val PERSPECTIVE_ROOM = 1.12f
         private const val LIFT = 0.045f
 
-        /** How far past the model's footprint its shadow reaches: SHADOW_REACH in tools/camera-model/build_camera.py. */
+        /** How far past the model's footprint its shadow reaches: SHADOW_REACH in tools/camera-model/kit/gltf.py. */
         private const val SHADOW_REACH = 0.166f
         private const val CORNER = 0.12f
 
         /** Of the footprint the picture of the shadow was made for: how deep it is for its width. */
-        private const val SHADOW_DEPTH = 0.4f
+        private const val SHADOW_DEPTH = 0.427f
         private const val EDGE_POINTS = 24
         private const val SHADOW_FADE = 0.12f
 
@@ -199,7 +200,7 @@ internal class HeroFraming(val width: Float, val height: Float, val region: Rect
         private const val SHADOW_ROOM = 1.02f
 
         /** The size of an X100V, in metres, for others to be compared with. */
-        private val X100V = HeroModel(Bounds(Vec3(0f, 0.0356f, 0.0072f), Vec3(0.0673f, 0.0358f, 0.0269f)), emptyMap())
+        private val X100V = HeroModel(Bounds(Vec3(0f, 0.0373f, 0.0075f), Vec3(0.0684f, 0.0375f, 0.0292f)), emptyMap())
     }
 }
 

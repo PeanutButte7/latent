@@ -22,22 +22,23 @@ import kotlin.math.sin
 class HeroTest {
     /** Roughly what x100v.glb holds, in metres. */
     private val model = HeroModel(
-        Bounds(Vec3(0f, 0.036f, 0.007f), Vec3(0.068f, 0.036f, 0.027f)),
+        Bounds(Vec3(0f, 0.0373f, 0.0075f), Vec3(0.0684f, 0.0375f, 0.0292f)),
         mapOf(
-            HeroPart.Lens to Bounds(Vec3(0.004f, 0.033f, 0.025f), Vec3(0.029f, 0.029f, 0.009f)),
-            HeroPart.ShutterButton to Bounds(Vec3(-0.0365f, 0.067f, 0.0055f), Vec3(0.005f, 0.002f, 0.005f)),
-            HeroPart.RearScreen to Bounds(Vec3(0.017f, 0.028f, -0.018f), Vec3(0.034f, 0.022f, 0.001f)),
+            HeroPart.Lens to Bounds(Vec3(0.011f, 0.0305f, 0.026f), Vec3(0.0317f, 0.0291f, 0.0107f)),
+            HeroPart.ShutterButton to Bounds(Vec3(-0.0426f, 0.073f, 0.0115f), Vec3(0.0038f, 0.0018f, 0.0037f)),
+            HeroPart.RearScreen to Bounds(Vec3(0.0185f, 0.0287f, -0.0164f), Vec3(0.0408f, 0.0262f, 0.0003f)),
         ),
     )
     private val kit = HeroKit(
         model,
         mapOf(
-            LensHood.Round to Bounds(Vec3(0.004f, 0.033f, 0.0428f), Vec3(0.0273f, 0.0273f, 0.0126f)),
-            LensHood.Slotted to Bounds(Vec3(0.004f, 0.033f, 0.0403f), Vec3(0.0306f, 0.0272f, 0.0101f)),
+            LensHood.Round to Bounds(Vec3(0.011f, 0.0305f, 0.0464f), Vec3(0.0284f, 0.0284f, 0.0136f)),
+            LensHood.Vented to Bounds(Vec3(0.011f, 0.0305f, 0.0418f), Vec3(0.0325f, 0.0325f, 0.009f)),
+            LensHood.Slotted to Bounds(Vec3(0.011f, 0.0305f, 0.0429f), Vec3(0.0306f, 0.0276f, 0.0101f)),
         ),
     )
     private fun hooded(hood: LensHood) = kit.model(CameraLook(hood))
-    private val body = Bounds(Vec3(0f, 0.036f, -0.003f), Vec3(0.068f, 0.036f, 0.017f))
+    private val body = Bounds(Vec3(0f, 0.0373f, -0.0003f), Vec3(0.0684f, 0.0375f, 0.0214f))
     /** What CameraHero makes of Home on a phone of 411 by 915 dp. */
     private val region = Rect(WIDTH * 0.1f, 196f, WIDTH * 0.9f, HEIGHT - 252f)
     private val framing = HeroFraming(WIDTH, HEIGHT, region, model)
@@ -132,9 +133,9 @@ class HeroTest {
     fun `cameras of any shape stay in their view, with the whole of their shadow`() {
         for (model in others) {
             val framing = HeroFraming(WIDTH, HEIGHT, region, model)
-            // The picture of the shadow reaches 18 mm past a footprint of 135 by 54 mm, and is stretched to this one.
-            val across = model.bounds.half.x / 0.0673f
-            val along = model.bounds.half.z / 0.0269f
+            // The picture of the shadow reaches 18 mm past a footprint of 137 by 58 mm, and is stretched to this one.
+            val across = model.bounds.half.x / 0.0684f
+            val along = model.bounds.half.z / 0.0292f
             for (stand in HeroStand.all) for (yaw in 0..355 step 5) for (pitch in listOf(1f, stand.pitch, 24f, 62f)) {
                 val pose = HeroPose(yaw.toFloat(), pitch, stand.size)
                 assertEquals("${model.camera} at $pose", 1f, framing.shadowOpacity(pose), 0f)
@@ -211,8 +212,8 @@ class HeroTest {
     }
 
     @Test
-    fun `either hood is the lens, the square one right into its corners`() {
-        for (type in listOf(LensHood.Round, LensHood.Slotted)) {
+    fun `any hood is the lens, the square one right into its corners`() {
+        for (type in LensHood.entries - LensHood.None) {
             val model = hooded(type)
             val framing = HeroFraming(WIDTH, HEIGHT, region, model)
             val hood = checkNotNull(model.hood)
@@ -238,7 +239,7 @@ class HeroTest {
         assertEquals(model, kit.model(CameraLook()))
         val hooded = hooded(LensHood.Round)
         assertEquals("the back stays", model.bounds.center.z - model.bounds.half.z, hooded.bounds.center.z - hooded.bounds.half.z, 1e-5f)
-        assertEquals(0.0554f, hooded.bounds.center.z + hooded.bounds.half.z, 1e-5f)
+        assertEquals(0.06f, hooded.bounds.center.z + hooded.bounds.half.z, 1e-5f)
         assertEquals("as wide, so as large", model.scale, hooded.scale, 1e-3f)
         assertEquals(model, HeroKit(model, emptyMap()).model(CameraLook(LensHood.Round)))
     }
@@ -302,18 +303,19 @@ class HeroTest {
     fun `dials point to the closest mark`() {
         assertEquals(0, shutterMark(null))
         assertEquals(0, shutterMark("something else"))
-        assertEquals(1, shutterMark("1/4000"))
-        assertEquals(5, shutterMark("1/250"))
-        assertEquals(5, shutterMark("1/320"))
-        assertEquals("not 180x, which is no speed of its own", 7, shutterMark("1/125"))
+        assertEquals("one stop past A there is nothing", 2, shutterMark("1/4000"))
+        assertEquals(6, shutterMark("1/250"))
+        assertEquals(6, shutterMark("1/320"))
+        assertEquals(7, shutterMark("1/125"))
         assertEquals(14, shutterMark("1 s"))
         assertEquals(15, shutterMark("4 s"))
         assertEquals(16, shutterMark("Bulb"))
         assertEquals(0, exposureMark(null))
-        assertEquals(1, exposureMark("+0.3"))
-        assertEquals(19, exposureMark("-0.3"))
-        assertEquals(11, exposureMark("-3.0"))
-        assertEquals("beyond the dial", 10, exposureMark("+4.7"))
+        assertEquals(21, exposureMark("+0.3"))
+        assertEquals(1, exposureMark("-0.3"))
+        assertEquals(9, exposureMark("-3.0"))
+        assertEquals(13, exposureMark("+3.0"))
+        assertEquals("beyond the dial", 11, exposureMark("+4.7"))
     }
 
     @Test
@@ -321,6 +323,26 @@ class HeroTest {
         assertEquals(HeroDials(), heroDials(emptyMap()))
         val iso = RemoteSetting(SettingId.Iso, SettingOption(1, "Auto (max 6400)"), emptyList())
         assertEquals("A", heroDials(mapOf(SettingId.Iso to iso)).iso)
+    }
+
+    @Test
+    fun `the lamp at the front is in sight whenever it is lit, over any hood`() {
+        val lamp = Vec3(-0.0098f, 0.068f, 0.0167f)
+        for (hood in LensHood.entries) for (stage in listOf(HeroStage.Connecting, HeroStage.Connected, SetupStage.Searching, SetupStage.Found)) {
+            val model = hooded(hood)
+            val framing = HeroFraming(WIDTH, HEIGHT, region, model)
+            fun at(point: Vec3) = framing.project(turned((point - model.bounds.center) * model.scale, stage.yaw), stage.rest)
+            assertTrue("faces the viewer", (turned(Vec3(0f, 0f, 1f), stage.yaw) dot eyeDirection(stage.pitch)) > 0.5f)
+            // Every part of the lens and of the hood stands below it on screen, wherever it is as far to the side.
+            for (round in listOfNotNull(model.parts.getValue(HeroPart.Lens), model.hood)) for (end in listOf(-1, 1)) for (step in 0 until 72) {
+                val angle = Math.toRadians(step * 5.0)
+                val edge = round.center + Vec3(
+                    round.half.x * cos(angle).toFloat(), round.half.y * sin(angle).toFloat(), round.half.z * end,
+                )
+                val (x, y) = at(edge)
+                if (abs(x - at(lamp).x) < 12f) assertTrue("$hood, $stage", y > at(lamp).y + 12f)
+            }
+        }
     }
 
     @Test

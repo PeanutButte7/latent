@@ -452,6 +452,7 @@ private val LensHood.label: Int
     @StringRes get() = when (this) {
         LensHood.None -> R.string.settings_hood_none
         LensHood.Round -> R.string.settings_hood_round
+        LensHood.Vented -> R.string.settings_hood_vented
         LensHood.Slotted -> R.string.settings_hood_slotted
     }
 

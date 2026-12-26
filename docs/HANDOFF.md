@@ -178,7 +178,18 @@ beside the frames (`HeroRenderer.prepare`, Filament's `asyncBeginLoad`) is not c
 - "Get started" in the middle of a change, and turning the phone. A finger on the camera holds the change up.
 - `debug.rangefinder.demo-model` gives the demo camera another name: `X-T5`, `X-T30 II`, `GFX100S`. The hood is gone from Settings then.
 - "Open library" for a camera that is not the X100V: Home has to take over with the same model.
-- `tools/camera-model/build_camera.py` still writes `camera.glb`. It has to write `x100v.glb`, or the app will not see what it makes.
+
+## The X100V measured, 2026-12-26
+
+The model of the X100V was made again from measurements (`tools/camera-model/bodies/x100v.py`), and the generator split into
+bodies and a kit, so that `build_camera.py <id>` can make others. `tools/camera-model/README.md` has the sources, what is
+uncertain, and how to add a body. Looked at in Filament's viewer in every stage, **not yet in the app**. What changed for the app:
+
+- `DialMarks.kt`: both dials have 22 stops as the real ones, there is no 180x mark, and plus is to the right.
+- The lamp at the front is the real one next to the flash, no longer one next to the viewfinder. A test keeps it in sight.
+- A third hood, `LensHood.Vented`: Fujifilm's LH-X100. What Settings called that before is a SmallRig, and is now named so. What was
+  chosen stays chosen.
+- `HeroFraming` knows the new footprint of the shadow.
 
 Each model adds 2 to 3 MB to the APK. That wants a decision at about ten cameras: smaller pictures, compressed shapes, or
 models that are fetched when needed.

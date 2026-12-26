@@ -136,17 +136,18 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
   as its space allows, a three-quarter view at eye level, fully lit, with the lamp steadily green and the rear screen on, and **the
   lens opens**: nine metal leaves turn out of the way and a glint runs over the glass. They close as soon
   as the connection goes. **Failed**: shakes its head once.
-- The lamp next to the viewfinder is the camera's own way of saying this, and glows like an LED: green and steady while
-  connected, pulsing while connecting (a steady half with "remove animations" on), off otherwise. It
-  blinks amber as imported data arrives, and is red when the battery is low.
+- The camera's own lamps say this too, and glow like an LED: the one next to the flash at the front, the small one at the
+  right end of the back. They are green and steady while
+  connected, pulsing while connecting (a steady half with "remove animations" on), off otherwise. They
+  blink amber as imported data arrives, and are red when the battery is low.
 - It stands on the page itself. No edge of its view ever shows: its light leaves a soft rim on the dark body, and its
   shadow has faded to nothing before the view ends, in every pose. That limits its size (`HeroFraming`). Brought
   so close by the fingers that the shadow would reach the lower end, the shadow fades as a whole.
 - It is the user's own camera, if there is a model of it: `RosterCamera` lists them, and `hero/<id>.glb` is the model. Without
   a model of its own a camera is shown as the one that looks most like it: the nearest of its family, or else the X100V.
   It still has its own name. On Home every camera fills the same space, whatever its size in life.
-- It looks like the user's own camera also in detail: Settings has a choice of lens hoods, the short round one or the
-  square one with slots, and none to begin with. It is only there for an X100V or X100VI, which they fit. What else may be chosen later belongs in the same place
+- It looks like the user's own camera also in detail: Settings has a choice of lens hoods: the short round one by SmallRig, Fujifilm's own
+  LH-X100, the square one with slots, and none to begin with. It is only there for an X100V or X100VI, which they fit. What else may be chosen later belongs in the same place
   (`CameraLook`). A hood is part of the lens: a tap on it opens Remote.
 - It shows only what the app knows, and what it does not know stays neutral. The rear screen has the
   newest photo that is already on the phone, the dials and the ISO window have what Remote saw last,
@@ -163,7 +164,9 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
 - The first frame of `Home` comes first: the 3D engine starts after it, and the model then fades in. It is
   drawn only when something about it changes, never while out of sight, and by a thread of its own.
 - There is no model where there is no room for it, such as on a phone held sideways. If the phone cannot draw it, its space stays empty and everything else works.
-- The model, its light and the scripts that make them are in `tools/camera-model`. It carries no logo.
+- The model is measured, not drawn by feel: the outline and every part of the X100V are within about a millimetre of the maker's own
+  photographs, and its dials turn by the same stops as the real ones. What is known and what is guessed is in
+  `tools/camera-model/README.md`, with the scripts that make the model and its light. It carries no logo and no maker's name.
 
 ## Pairing
 

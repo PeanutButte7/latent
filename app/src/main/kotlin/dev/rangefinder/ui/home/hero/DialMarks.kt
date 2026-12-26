@@ -40,13 +40,13 @@ internal fun shutterMark(label: String?): Int {
     } ?: return 0
     // Longer times are only set with the dial at T.
     if (seconds > 1.2f) return TIME
-    return SPEEDS.indices.minBy { abs(ln(seconds * SPEEDS[it])) }.let { if (it < X_SYNC - 1) it + 1 else it + 2 }
+    return FIRST_SPEED + SPEEDS.indices.minBy { abs(ln(seconds * SPEEDS[it])) }
 }
 
-/** Which mark on the exposure compensation dial, counted from 0 in thirds. */
+/** Which stop of the exposure compensation dial, counted from 0 the way its minus side goes. */
 internal fun exposureMark(label: String?): Int {
     val thirds = ((label?.toFloatOrNull() ?: 0f) * 3).roundToInt()
-    return if (abs(thirds) > 9) CUSTOM else Math.floorMod(thirds, EXPOSURE_MARKS)
+    return if (abs(thirds) > 9) CUSTOM else Math.floorMod(-thirds, STOPS)
 }
 
 /** Short enough for the little window in the dial. */
@@ -56,15 +56,15 @@ private fun isoText(label: String?): String? = when {
     else -> label.substringAfterLast(' ')
 }
 
-// The marks as engraved, in tools/camera-model/build_camera.py:
-// A 4000 2000 1000 500 250 180x 125 60 30 15 8 4 2 1 T B
+// The marks as engraved, in tools/camera-model/bodies/x100v.py. Both dials stop at 22 places, counted here counter-clockwise
+// from above. The one for the shutter speed: A - 4000 2000 1000 500 250 125 60 30 15 8 4 2 1 T B - - - - -
+private const val STOPS = 22
 private val SPEEDS = floatArrayOf(4000f, 2000f, 1000f, 500f, 250f, 125f, 60f, 30f, 15f, 8f, 4f, 2f, 1f)
-private const val X_SYNC = 6
+private const val FIRST_SPEED = 2
 private const val TIME = 15
 private const val BULB = 16
-private const val SHUTTER_STEP = 360f / 17
+private const val SHUTTER_STEP = 360f / STOPS
 
-// 0 to +3 in thirds, C, then -3 back to 0.
-private const val EXPOSURE_MARKS = 20
-private const val CUSTOM = 10
-private const val EXPOSURE_STEP = 360f / EXPOSURE_MARKS
+// 0 to -3 in thirds, nothing, C, nothing, then +3 back to 0.
+private const val CUSTOM = 11
+private const val EXPOSURE_STEP = 360f / STOPS

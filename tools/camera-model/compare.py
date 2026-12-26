@@ -1,0 +1,208 @@
+"""Puts renders of a model beside and over photographs of the real camera, at the same scale.
+
+python compare.py x100v PHOTOS OUT [view ...]
+
+PHOTOS is a folder with the photographs, which are not in the repository; README.md says where they come from. For
+each view it writes OUT/<view>.png: the photograph, the render, both blended half and half, and the photograph with
+the edges of the render drawn over it in red. A photograph is only scaled and moved as VIEWS says, never warped.
+"""
+
+import math
+import os
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+from PIL import Image, ImageDraw, ImageFilter
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build_camera  # noqa: E402
+import preview  # noqa: E402
+
+# File, pixels per mm in the plane that is [plane] mm in front of the origin of the spec, the pixel of that origin,
+# which way is right and which is towards the viewer (spec: x, d, z), then how far away the camera stood and before
+# which point of the picture, in mm right of and above the origin: found from how much smaller far parts are.
+VIEWS = {
+    "x100v": {
+        "front": ("ir/ZPR-fuji-x100v-front.jpg", 7.415, (512.0, 560.0), (1, 0, 0), (0, 1, 0), -12, 2000, (0, 37)),
+        "back": ("ir/ZPR-fuji-x100v-back.jpg", 7.39, (510.5, 557.5), (-1, 0, 0), (0, -1, 0), 20, 2000, (0, 90)),
+        "top": ("ir/ZPR-fuji-x100v-top.jpg", 7.49, (510.9, 215.0), (-1, 0, 0), (0, 0, 1), 66, 2000, (0, -9)),
+        "side": ("ir/ZPR-fuji-x100v-side_ports.jpg", 12.89, (528.0, 994.0), (0, 1, 0), (-1, 0, 0), 60, 1800, (-7, 70)),
+    },
+}
+
+
+# Photographs from an angle: how wide to scale the picture, the hood on it, and points of the spec (x, d, z) with the pixel each is at.
+# The camera is fitted to all of them together, so how well single parts agree still means something.
+ANGLES = {
+    "x100v": {
+        "three-quarter": ("wm/a.jpg", 1800, "none", [
+            ((-9.8, 0, 68), (673, 352)), ((-23.1, 2.4, 60), (507, 456)), ((23.2, 0, 68), (1115, 393)),
+            ((31.6, 0, 71.7), (1233, 363)), ((53.5, 0, 71.7), (1541, 385)), ((31.6, 0, 56.6), (1230, 530)), ((53.5, 0, 56.6), (1533, 556)),
+            ((10.6, -4.9, 74.6), (956, 259)), ((-3.7, -4.9, 74.6), (763, 246)), ((25.8, -20.9, 74.6), (1201, 163)),
+            ((11, 7.75, 58.3), (929, 541)), ((-54.9, -20, 73.45), (207, 118)), ((-22.4, -14.8, 74.75), (560, 163)), ((-42.6, -4.9, 74.8), (267, 212)),
+        ]),
+        "three-quarter-back": ("wm/e.jpg", 1800, "none", [
+            ((10, -31.4, 63.5), (768, 338)), ((-16.5, -31.4, 63.5), (1112, 327)), ((-56.7, -31, 62.3), (1631, 333)),
+            ((-30.5, -33.1, 32.75), (1283, 702)), ((-30.5, -33.1, 21.6), (1279, 823)), ((-30.5, -33.1, 10.4), (1274, 946)),
+            ((-30.4, -33.7, 45.5), (1286, 552)), ((-54.9, -20, 73.45), (1580, 152)), ((-22.4, -14.8, 74.75), (1165, 122)),
+            ((10.6, -4.9, 74.6), (754, 100)), ((-3.7, -4.9, 74.6), (928, 97)), ((-42.6, -4.9, 74.8), (1397, 88)),
+        ]),
+        "hood-round": ("hood/fp/sr5849.webp", 1600, "round", [
+            ((-9.8, 0, 68), (630, 530)), ((-23.1, 2.4, 60), (505, 595)), ((23.2, 0, 68), (923, 596)),
+            ((31.6, 0, 71.7), (997, 575)), ((53.5, 0, 71.7), (1206, 610)), ((31.6, 0, 56.6), (990, 743)), ((53.5, 0, 56.6), (1200, 780)),
+            ((10.6, -4.9, 74.6), (841, 484)), ((-3.7, -4.9, 74.6), (712, 457)), ((11, 7.75, 58.3), (761, 685)),
+            ((65.3, -8.5, 57), (1365, 780)), ((-22.4, -14.8, 74.75), (610, 390)), ((-54.9, -20, 73.45), (370, 335)),
+        ]),
+    },
+}
+
+
+def fit(points):
+    """The pinhole camera that sees [points] where they are: turn (columns right, up, back), place, focal length and the
+    middle of the picture in pixels. Least squares, from a few directions to start with."""
+    world = np.array([(x, -d, z) for (x, d, z), _ in points], dtype=float)
+    pixels = np.array([p for _, p in points], dtype=float)
+    centre, size = world.mean(0), np.ptp(pixels, 0).max()
+
+    def turn(v):
+        a = np.linalg.norm(v) + 1e-12
+        k = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]]) / a
+        return np.eye(3) + math.sin(a) * k + (1 - math.cos(a)) * k @ k
+
+    def off(q, start):
+        seen = (world - centre) @ (start @ turn(q[:3])) - q[3:6] * 100
+        f = math.exp(q[6]) * 1000
+        return (np.stack([q[7] * 1000 + f * seen[:, 0] / -seen[:, 2], q[8] * 1000 - f * seen[:, 1] / -seen[:, 2]], 1) - pixels).ravel()
+
+    best = None
+    for yaw in range(0, 360, 45):
+        back = np.array(Matrix.Rotation(math.radians(yaw), 3, "Z") @ Matrix.Rotation(math.radians(60), 3, "X"))
+        q = np.array([0, 0, 0, 0, 0, 4.0, math.log(400 / 125 * size / 1000), *pixels.mean(0) / 1000])
+        damp = 1.0
+        error = off(q, back)
+        for _ in range(300):
+            j = np.stack([(off(q + e, back) - error) / 1e-6 for e in np.eye(9) * 1e-6], 1)
+            j = np.concatenate([j, np.zeros((2, 9))])  # the middle is where the pictures' middles are, if nothing speaks against it
+            j[-2, 7] = j[-1, 8] = 20
+            held = np.concatenate([error, 20 * (q[7:] - pixels.mean(0) / 1000)])
+            step = np.linalg.solve(j.T @ j + damp * np.diag(np.diag(j.T @ j) + 1e-9), -j.T @ held)
+            new = off(q + step, back)
+            if np.isfinite(new).all() and new @ new < error @ error:
+                q, error, damp = q + step, new, max(damp / 3, 1e-9)
+            else:
+                damp *= 4
+        if best is None or error @ error < best[0]:
+            best = error @ error, q, back
+    _, q, start = best
+    t = start @ turn(q[:3])
+    off_by = np.linalg.norm(off(q, start).reshape(-1, 2), axis=1)
+    return t, centre + t @ (q[3:6] * 100), math.exp(q[6]) * 1000, q[7:] * 1000, off_by
+
+
+def shoot_angle(c, view):
+    file, width, hood, points = ANGLES[c.name][view]
+    preview.hoods(hood)
+    photo = Image.open(os.path.join(sys.argv[2], file)).convert("RGB")
+    photo = photo.resize((width, round(photo.height * width / photo.width)), Image.LANCZOS)
+    t, place, f, middle, off_by = fit(points)
+    wide = max(photo.size)
+    lens = preview.camera((Vector(place) + Vector((0, c.depth / 2, 0)) * -1) / 1000, Matrix(t).to_euler(), 2 * math.atan(wide / 2 / f)).data
+    lens.shift_x, lens.shift_y = (photo.width / 2 - middle[0]) / wide, (middle[1] - photo.height / 2) / wide
+    preview.light(math.atan2(t[1][2], t[0][2]) + math.pi / 2, strength=0.55)
+    made, plain = pictures(view, *photo.size)
+    where = np.linalg.norm(place - np.array([0, 0, 35]))
+    note = (f"Camera fitted to {len(points)} points: {where:.0f} mm away; they are {off_by.mean():.1f} pixels off on average, "
+            f"{off_by.max():.1f} at most; 1 mm is about {f / where:.1f} pixels")
+    print(note, np.round(off_by, 1))
+    return photo, made, plain, note
+
+
+def pictures(view, width, height):
+    """The render, and one without the relief of the leather and the grips, only for the edges."""
+    path = os.path.join(sys.argv[3], f".{view}.png")
+    out = []
+    for relief, samples in ((1, 32), (0, 6)):
+        for m in bpy.data.materials:
+            for n in m.node_tree.nodes if m.node_tree else ():
+                if n.type == "NORMAL_MAP":
+                    n.inputs["Strength"].default_value = relief
+        preview.render(path, width, height, samples)
+        out.append(Image.open(path).copy())
+    os.remove(path)
+    return out
+
+
+def shoot(c, view, scale=2.0):
+    """The render from where the photograph was taken, [scale] times as large."""
+    photos = sys.argv[2]
+    preview.hoods("none")
+    file, per_mm, origin, right, ahead, plane, distance, eye = VIEWS[c.name][view]
+    photo = Image.open(os.path.join(photos, file)).convert("RGB")
+    w, h = photo.size
+    place = lambda v: Vector((v[0], -v[1], v[2]))
+    right, ahead = place(right), place(ahead)
+    up = ahead.cross(right)
+    zero = Vector((0, -c.depth / 2, 0))
+    middle = ((w / 2 - origin[0]) / per_mm, (origin[1] - h / 2) / per_mm)
+    turn = Matrix((right, up, ahead)).transposed()
+    wide = max(w, h) / per_mm
+    lens = preview.camera((zero + right * eye[0] + up * eye[1] + ahead * (plane + distance)) / 1000, turn.to_euler(), 2 * math.atan(wide / 2 / distance)).data
+    lens.shift_x, lens.shift_y = (middle[0] - eye[0]) / wide, (middle[1] - eye[1]) / wide
+    # The studio stands before whichever side is looked at.
+    preview.light(strength=0.42)
+    nodes = bpy.context.scene.world.node_tree.nodes
+    camera_to_studio = Matrix(((1, 0, 0), (0, 0, -1), (0, 1, 0)))  # right, up, towards -> right, -Y, up
+    m = Matrix.Rotation(math.pi / 2, 3, "Z") @ camera_to_studio @ turn.transposed()
+    nodes["Mapping"].inputs["Rotation"].default_value = m.to_euler()
+    made, plain = pictures(view, round(w * scale), round(h * scale))
+    return photo.resize(made.size, Image.LANCZOS), made, plain, ""
+
+
+def sheet(name, photo, made, plain, crop, note=""):
+    ground = Image.new("RGB", made.size, "white")
+    ground.paste(made, mask=made.getchannel("A"))
+    smooth = Image.new("RGB", made.size, "white")
+    smooth.paste(plain, mask=plain.getchannel("A"))
+    grey = np.asarray(smooth.convert("L").filter(ImageFilter.GaussianBlur(1.2)), dtype=float)
+    gy, gx = np.gradient(grey)
+    edge = np.clip(np.hypot(gx, gy) / 14, 0, 1)
+    alpha = np.asarray(made.getchannel("A"), dtype=float)
+    ay, ax = np.gradient(alpha)
+    edge = np.maximum(edge, np.clip(np.hypot(ax, ay) / 60, 0, 1))[..., None]
+    pale = np.asarray(photo, dtype=float) * 0.75 + 64
+    lines = Image.fromarray((pale * (1 - edge) + np.array([225, 0, 0]) * edge).astype("uint8"))
+    tiles = [("Photograph", photo), ("Model", ground), ("Blended half and half", Image.blend(photo, ground, 0.5)),
+             ("Edges of the model over the photograph", lines)]
+    tiles = [(t, i.crop(crop)) for t, i in tiles]
+    w, h = tiles[0][1].size
+    page = Image.new("RGB", (w * 2 + 30, (h + 40) * 2 + 40), "white")
+    d = ImageDraw.Draw(page)
+    for k, (t, i) in enumerate(tiles):
+        x, y = 10 + (k % 2) * (w + 10), 10 + (k // 2) * (h + 40)
+        d.text((x, y), t, fill="black", font_size=22)
+        page.paste(i, (x, y + 30))
+    d.text((10, page.height - 34), note, fill="black", font_size=20)
+    page.save(os.path.join(sys.argv[3], name + ".png"))
+
+
+def main():
+    name = sys.argv[1]
+    c = build_camera.build(name)
+    for o in bpy.data.objects:  # the lens is open, as in the photographs
+        if o.name.startswith("iris_"):
+            o.hide_render = True
+    for view in sys.argv[4:] or [*VIEWS[name], *ANGLES[name]]:
+        photo, made, plain, note = (shoot if view in VIEWS[name] else shoot_angle)(c, view)
+        crop = (0, 0, *made.size)
+        if view in VIEWS[name]:
+            box = made.getchannel("A").getbbox()
+            dark = np.argwhere(np.asarray(photo.convert("L")) < 235)
+            crop = (max(min(box[0], dark[:, 1].min()) - 30, 0), max(min(box[1], dark[:, 0].min()) - 30, 0),
+                    min(max(box[2], dark[:, 1].max()) + 30, made.width), min(max(box[3], dark[:, 0].max()) + 30, made.height))
+        sheet(view, photo, made, plain, [int(v) for v in crop], note)
+
+
+if __name__ == "__main__":
+    main()

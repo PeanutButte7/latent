@@ -10,6 +10,7 @@ class CameraLookTest {
         assertEquals(LensHood.Slotted, lensHood(null, true))
         assertEquals(LensHood.None, lensHood("None", true))
         assertEquals(LensHood.Round, lensHood("Round", false))
+        assertEquals(LensHood.Vented, lensHood("Vented", null))
         assertEquals("from a later version", LensHood.None, lensHood("Something", null))
     }
 }

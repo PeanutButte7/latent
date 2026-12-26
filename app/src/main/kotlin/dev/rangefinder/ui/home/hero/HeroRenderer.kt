@@ -800,7 +800,7 @@ private class Studio(assets: AssetManager, first: RosterCamera) {
         const val SCREEN_WAY = 0.006f
         const val SHUTTER_WAY = 0.011f
 
-        /** What closes the lens: how far each turns around its pivot to be out of the way; see build_camera.py. */
+        /** What closes the lens: how far each turns around its pivot to be out of the way; see leaf() in tools/camera-model/kit/parts.py. */
         const val IRIS_TURN = -30f
         val LEAVES = Array(9) { "iris_$it" }
 
