@@ -65,6 +65,9 @@
     <string name="library_page_open_failed">Check the camera, then try again</string>
     <string name="library_page_open_failed_hint">Leave its menus and playback, and wait until it has finished writing photos</string>
     <string name="library_page_remote_in_use">Photos appear here once Remote is closed</string>
+    <string name="library_error_phone_blocked">This phone is blocking the camera\'s Wi-Fi</string>
+    <string name="library_page_phone_blocked">Turn off your VPN</string>
+    <string name="library_page_phone_blocked_hint">This phone joined the camera\'s Wi-Fi but lets nothing through. A VPN set to block other connections does that. Turn it off, then try again.</string>
     <string name="library_page_closer">Move the phone closer to the camera</string>
     <string name="library_page_closer_hint">Check that the camera is on, then try again</string>
     <string name="library_page_busy">Wait until the camera has finished writing photos</string>

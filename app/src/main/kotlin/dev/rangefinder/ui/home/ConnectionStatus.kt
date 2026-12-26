@@ -186,6 +186,7 @@ private fun failed(error: LinkError) = ConnectionStatus(
         LinkError.CameraBusy -> R.string.library_error_busy
         LinkError.WifiJoinDeclined -> R.string.library_error_join_declined
         LinkError.WifiJoinFailed -> R.string.library_error_join_failed
+        LinkError.PhoneBlockedWifi -> R.string.library_error_phone_blocked
         LinkError.PhoneWifiOff -> R.string.library_error_wifi_off
         LinkError.CameraRefused -> R.string.library_error_refused
         LinkError.Timeout -> R.string.library_error_timeout
@@ -198,6 +199,7 @@ private fun failed(error: LinkError) = ConnectionStatus(
         LinkError.CameraBusy -> R.string.library_page_busy
         LinkError.WifiJoinDeclined -> R.string.library_page_join_declined
         LinkError.PhoneWifiOff -> R.string.library_page_wifi_off
+        LinkError.PhoneBlockedWifi -> R.string.library_page_phone_blocked
         LinkError.Timeout -> R.string.library_page_timeout
         LinkError.CameraRefused,
         LinkError.PairingRejected, LinkError.CameraNotInPairingMode, LinkError.Unknown ->
@@ -208,6 +210,7 @@ private fun failed(error: LinkError) = ConnectionStatus(
         LinkError.WifiJoinDeclined -> R.string.library_page_join_declined_hint
         LinkError.BluetoothLost, LinkError.WifiJoinFailed -> R.string.library_page_closer_hint
         LinkError.PhoneWifiOff -> R.string.library_page_wifi_off_hint
+        LinkError.PhoneBlockedWifi -> R.string.library_page_phone_blocked_hint
         else -> R.string.library_page_retry_hint
     },
     action = if (error == LinkError.PhoneWifiOff) StatusAction.TurnOnWifi else StatusAction.Retry,

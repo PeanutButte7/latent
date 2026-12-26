@@ -994,7 +994,14 @@ internal fun Throwable.toLinkException(): LinkException = when (this) {
         this,
     )
     is CameraException.Refused, is CameraException.Rejected -> LinkException(LinkError.CameraRefused, this)
-    is CameraException.Io -> LinkException(LinkError.WifiJoinFailed, this)
+    is CameraException.Io -> LinkException(if (isRefusedByPhone()) LinkError.PhoneBlockedWifi else LinkError.WifiJoinFailed, this)
     is TimeoutCancellationException -> LinkException(LinkError.Timeout, this)
     else -> LinkException(LinkError.Unknown, this)
 }
+
+/**
+ * Android itself refused to open a connection on the camera's network: "Binding socket to network 164 failed: EPERM".
+ * Seen with an always-on VPN set to block connections without it. Moving closer or asking again does not help.
+ */
+internal fun Throwable.isRefusedByPhone(): Boolean =
+    generateSequence(this) { it.cause }.take(8).any { it.message?.contains("EPERM") == true }

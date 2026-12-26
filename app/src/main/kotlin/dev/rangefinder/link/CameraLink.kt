@@ -123,6 +123,9 @@ enum class LinkError {
     WifiJoinDeclined,
     WifiJoinFailed,
 
+    /** The phone joined the camera's Wi-Fi, and Android let nothing through. A VPN that blocks all other traffic does that. */
+    PhoneBlockedWifi,
+
     /** The Wi-Fi of the phone, not the camera's. */
     PhoneWifiOff,
     CameraRefused,

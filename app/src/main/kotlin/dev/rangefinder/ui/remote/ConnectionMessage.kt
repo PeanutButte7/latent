@@ -137,6 +137,7 @@ private val LinkError.message: Int
         LinkError.CameraBusy -> R.string.remote_error_busy
         LinkError.WifiJoinDeclined -> R.string.remote_error_wifi_declined
         LinkError.WifiJoinFailed -> R.string.remote_error_wifi_failed
+        LinkError.PhoneBlockedWifi -> R.string.remote_error_phone_blocked
         LinkError.PhoneWifiOff -> R.string.remote_error_wifi_off
         LinkError.CameraRefused -> R.string.remote_error_refused
         LinkError.Timeout -> R.string.remote_error_timeout

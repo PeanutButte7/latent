@@ -89,6 +89,7 @@
     <string name="remote_error_bluetooth_lost">The camera is off or out of range</string>
     <string name="remote_error_busy">The camera is busy</string>
     <string name="remote_error_wifi_declined">This phone did not join the camera’s Wi-Fi</string>
+    <string name="remote_error_phone_blocked">This phone is blocking the camera’s Wi-Fi. Turn off your VPN</string>
     <string name="remote_error_wifi_failed">Could not join the camera’s Wi-Fi</string>
     <string name="remote_error_wifi_off">Wi-Fi is off on this phone</string>
     <string name="remote_error_refused">The camera refused the connection</string>
