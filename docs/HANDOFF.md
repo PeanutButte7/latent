@@ -214,7 +214,14 @@ bottom, focus selector and the LH-X100 were improved for both. The dials have th
 for both. The unit tests know its size. Looked at in Filament's viewer in every stage, **not yet in the app**: see that the intro really
 changes between two cameras that look so much alike without it seeming a mistake.
 
-Bodies made so far: X100V, X100VI. In the roster without a file: X-T5, X-T4, X-T3, X-T30, X-S10, X-E4, GFX100S, GFX 50S II.
+## The X-T5, 2026-12-26
+
+`xt5.glb` is the third body and the first with a finder in the middle and an interchangeable lens, the XF18-55mm. What the X-T4, X-T3, X-T30 and X-S10
+need as well is in `kit/ilc.py` and `kit/lenses.py`. With the lens it is more than twice as deep as an X100V, and the shared shadow stretched to that looked wrong: the file has its
+own, `ground_shadow`, which `HeroRenderer` shows instead, and `HeroFraming` knows of (`HeroModel.hasOwnShadow`). Its dials stand still.
+Looked at in Filament's viewer in every stage, **not yet in the app**.
+
+Bodies made so far: X100V, X100VI, X-T5. In the roster without a file: X-T4, X-T3, X-T30, X-S10, X-E4, GFX100S, GFX 50S II.
 
 Each model adds 2 to 3 MB to the APK. That wants a decision at about ten cameras: smaller pictures, compressed shapes, or
 models that are fetched when needed.

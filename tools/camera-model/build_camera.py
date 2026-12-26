@@ -21,7 +21,7 @@ from kit.parts import body_shell, dial, lens_node  # noqa: E402
 from kit.shapes import node  # noqa: E402
 
 ASSETS = os.path.abspath(os.path.join(HERE, "../../app/src/main/assets/hero"))
-SHADOW_OF = "x100v"  # all cameras share the shadow made for this one: the app stretches it
+SHADOW_OF = "x100v"  # the cameras share the shadow made for this one, which the app stretches, if they do not have their own
 
 
 def build(name="x100v"):
@@ -66,7 +66,7 @@ def main():
     if args.camera == SHADOW_OF:
         gltf.contact_shadow(os.path.join(args.out, "shadow.glb"), c)
         gltf.lamp_glow(os.path.join(args.out, "glow.glb"))
-    gltf.export(os.path.join(args.out, args.camera + ".glb"))
+    gltf.export(os.path.join(args.out, args.camera + ".glb"), c if c.own_shadow else None)
     if args.save:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(materials.WORK, args.camera + ".blend"))
 

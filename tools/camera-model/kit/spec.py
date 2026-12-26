@@ -32,6 +32,8 @@ class Shell:
     seam_step: tuple = (-14.0, -12.0)  # d where it goes from one to the other
     bevel: float = 0.5  # of the upper edge
     foot: list = field(default_factory=list)  # (inset, z) of the bottom plate's edge
+    grip: tuple = ()  # what front_left turns into further down, and [(z, how much of it)] from top to bottom
+    corner_left: int = 11  # points round the corner at -x; more of them for a grip
 
 
 @dataclass
@@ -54,6 +56,10 @@ class Dial:
     text_stretch: float = 1.0
     tick_radius: float = 0.0
     line_radius: float = 0.0  # of a fine line near the edge
+    outward: bool = False  # the marks run from the middle to the edge
+    lock: tuple = ()  # radius, height above the face, of the button in the middle that locks it
+    tick_size: tuple = (0.6, 0.44)
+    pitch: float = 1.05  # mm that one repeat of the grip covers: two rows of its pyramids
 
 
 @dataclass
@@ -61,13 +67,14 @@ class Lens:
     x: float
     z: float
     outside: list  # of the barrel, back to front: (material, [(radius, d), ...]) or ("knurl", radius, from, to)
+    # or ("ribs", radius, from, to, mm from rib to rib, material)
     inside: list  # the same, from the front ring inwards
     leaf_reach: float  # the leaves that close it; see LEAVES in parts.py
     leaf_pivot: float
     leaf_d: float
     glass: tuple  # radius, d, bulge of what is seen behind the leaves
     front_glass: tuple
-    lettering: list  # (text, radius, d, size, middle of it in degrees, feet towards the middle?, length along the circle)
+    lettering: list  # (text, radius, d, size, middle of it in degrees, feet towards the middle?, length along the circle, and its material if not white)
 
 
 @dataclass
@@ -81,6 +88,8 @@ class Button:
     ring_mat: str = "silver_bright"
     label: str = ""
     label_size: float = 1.2
+    ink: str = "ink_white"
+    stretch: float = 0.82
 
 
 @dataclass
@@ -97,3 +106,4 @@ class Camera:
     release: object = None  # () -> where the shutter button moves from, and its parts
     dial_extras: object = None  # (dial, root) -> more parts for it, and what to do with its node or None
     hoods: list = field(default_factory=list)
+    own_shadow: bool = False  # whether the one the X100V has, stretched to the footprint, would not do

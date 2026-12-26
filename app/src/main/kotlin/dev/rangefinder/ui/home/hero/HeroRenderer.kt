@@ -497,6 +497,9 @@ private class Studio(assets: AssetManager, first: HeroFigure, private val hasRow
             private set
         val kit: HeroKit
         val shadowPlace = FloatArray(16)
+
+        /** Of the shadow in its own file, below a camera that the shared one does not fit. Null if it has none. */
+        val ownShadow: MaterialInstance?
         val parts: Map<String, Node>
         val lamps: List<MaterialInstance>
         val frontLamp: Vec3?
@@ -505,14 +508,16 @@ private class Studio(assets: AssetManager, first: HeroFigure, private val hasRow
         val textures = HashMap<HeroPicture, Texture>()
 
         init {
-            // The box of the whole file has every hood in it, whether it is on or not.
-            val bounds = boundsOf(asset.root, except = hoods.values) ?: throw IOException("Nothing in ${camera.file}")
+            val shadow = find("ground_shadow")
+            ownShadow = shadow?.let(::pictureOf)
+            // The box of the whole file has every hood in it, whether it is on or not, and the shadow.
+            val bounds = boundsOf(asset.root, except = hoods.values + listOfNotNull(shadow)) ?: throw IOException("Nothing in ${camera.file}")
             val partBounds = HeroPart.entries.mapNotNull { part ->
                 val entity = part.node?.let(::find) ?: return@mapNotNull null
                 boundsOf(entity, except = hoods.values)?.let { part to it }
             }.toMap()
             kit = HeroKit(
-                HeroModel(bounds, partBounds, camera = camera),
+                HeroModel(bounds, partBounds, camera = camera, hasOwnShadow = ownShadow != null),
                 hoods.mapNotNull { (hood, entity) -> boundsOf(entity)?.let { hood to it } }.toMap(),
             )
             // Of the camera alone: a hood is too far from the ground for a shadow of its own.
@@ -697,9 +702,11 @@ private class Studio(assets: AssetManager, first: HeroFigure, private val hasRow
     }
 
     /** What shadow.glb and glow.glb are drawn with: a picture whose colour and opacity can be set. They cast no shadow. */
-    private fun pictureOf(asset: FilamentAsset): MaterialInstance? {
+    private fun pictureOf(asset: FilamentAsset): MaterialInstance? = asset.renderableEntities.firstOrNull()?.let(::pictureOf)
+
+    private fun pictureOf(entity: Int): MaterialInstance? {
         val renderables = engine.renderableManager
-        val instance = asset.renderableEntities.firstOrNull()?.let(renderables::getInstance) ?: return null
+        val instance = renderables.getInstance(entity)
         if (instance == 0) return null
         renderables.setCastShadows(instance, false)
         renderables.setReceiveShadows(instance, false)
@@ -823,7 +830,9 @@ private class Studio(assets: AssetManager, first: HeroFigure, private val hasRow
         engine.transformManager.let { it.setTransform(it.getInstance(body.asset.root), rootMatrix) }
         Matrix.multiplyMM(shadowMatrix, 0, rootMatrix, 0, body.shadowPlace, 0)
         engine.transformManager.let { it.setTransform(it.getInstance(shadow.asset.root), shadowMatrix) }
-        shadow.look?.setParameter("baseColorFactor", 1f, 1f, 1f, opacity)
+        // Of the two only one shows. The other is not taken out of the scene, as it is there with the camera or for the next one.
+        body.ownShadow?.setParameter("baseColorFactor", 1f, 1f, 1f, opacity)
+        shadow.look?.setParameter("baseColorFactor", 1f, 1f, 1f, if (body.ownShadow == null) opacity else 0f)
     }
 
     private fun moveParts(body: Body, model: HeroModel, frame: HeroFrame) {

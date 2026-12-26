@@ -2,8 +2,8 @@
 
 `app/src/main/assets/hero/` holds what the hero shows, all of it made by the scripts here:
 
-- `x100v.glb`, `x100vi.glb`: the models of the X100V and the X100VI, by `build_camera.py`. They are named after their `id` in `RosterCamera`
-- `shadow.glb`: the soft shadow on the ground, by the same script along with the X100V; all cameras share it. It ends 18 mm past
+- `x100v.glb`, `x100vi.glb`, `xt5.glb`: the models of the X100V, the X100VI and the X-T5, by `build_camera.py`. They are named after their `id` in `RosterCamera`
+- `shadow.glb`: the soft shadow on the ground, by the same script along with the X100V; all cameras share it that do not bring their own (`ground_shadow`, below). It ends 18 mm past
   the camera (`SHADOW_REACH` in `kit/gltf.py`), which `HeroFraming` in the app has to know for the shadow to stay inside its view
 - `glow.glb`: the light around a lamp that is on, by the same script
 - `studio_ibl.ktx`: the light of the studio around it, by `studio.py` and Filament's `cmgen`
@@ -16,6 +16,7 @@ No model, photograph, texture or logo from elsewhere is in them. The lettering i
 uv venv -p 3.13 venv && uv pip install -p venv bpy numpy pillow
 venv/bin/python tools/camera-model/build_camera.py x100v
 venv/bin/python tools/camera-model/build_camera.py x100vi
+venv/bin/python tools/camera-model/build_camera.py xt5
 
 # FILAMENT: the unpacked desktop release of the version in gradle/libs.versions.toml
 venv/bin/python tools/camera-model/studio.py /tmp/studio.hdr
@@ -39,6 +40,10 @@ What a camera is stands apart from how its parts are made:
 - `kit/`: for all bodies. `spec.py` says what can be measured, `parts.py` makes the shell, dials, buttons, windows, eyelets, lens,
   leaves, screen and lamps from it, `hoods.py` the lens hoods, `shapes.py` turned, skinned and cut shapes and the lettering,
   `materials.py` the materials with the reliefs of leather and knurling, `gltf.py` writes the files.
+- `kit/ilc.py`: what cameras with a finder in the middle and a mount have more: `hump`, `hot_shoe`, `mount`, `ring_dial` below a dial, `collar`
+  for the power switch, `eyecup`, `rear_corner` with the thumb rest, `selector_pad`, `focus_stick`, `focus_switch`, and small things. All take
+  their measurements as arguments. In `spec.py`, `Shell.grip` gives the shell a second outline further down, `Dial.lock` the button in a dial.
+- `kit/lenses.py`: interchangeable lenses, placed by the axis and the flange of a body. So far `xf18_55`.
 - `build_camera.py <id>` builds one, `compare.py <id> PHOTOS OUT` holds it against photographs.
 
 Coordinates in a spec: x to the right for who looks at the lens, 0 in the middle of the body; d forwards, 0 at the flat front of the
@@ -51,8 +56,8 @@ body; z up, 0 at the bottom plate.
 2. Scale each photograph by a published dimension, and read off the outline, then the position of every part. Mind that a
    photograph is taken from a metre or two: what is 30 mm behind the plane that sets the scale looks 1 to 2 % too small.
 3. Copy `bodies/_x100.py` to `bodies/<id>.py` with the `id` from `RosterCamera`, put in the numbers, and in `build()` keep, move or
-   leave out parts. What a body needs that the kit has not, such as a hump over the lens, is made in its own file; it moves to
-   `kit/parts.py` when a second body needs it. Dials with other marks get other node names (below).
+   leave out parts. What a body needs that the kit has not is made in its own file; it moves to
+   the kit when a second body needs it. For one with a mount start from `bodies/xt5.py`. Dials with other marks get other node names (below).
 4. Add the photographs to `VIEWS` and `ANGLES` in `compare.py` (a view from below is possible as well), run it, correct the spec, and again until the red edges lie on
    those of the photograph.
    The fitted camera of an angled photograph is only as good as its points: take some near and far, high and low, and look whether the
@@ -110,6 +115,30 @@ which of the rings on the lens have moved by how much (the control ring begins 0
 square-on pictures of it have no perspective, and in them the lens is 1.6 % wider than here, 0.45 mm all round; in a photograph of both
 cameras side by side it is as large as the X100V's, which was kept.
 
+## Where the X-T5 comes from
+
+It is silver, with the black XF18-55mm F2.8-4 R LM OIS, which is on it in all of Fujifilm's pictures of the silver one with a lens that were found.
+The letters are those in `bodies/xt5.py`.
+
+| | Source | What was taken |
+| --- | --- | --- |
+| A | [Specifications](https://www.fujifilm-x.com/global/products/cameras/x-t5/specifications/) | 129.5 x 91.0 x 63.8 mm, 37.9 mm at the thinnest |
+| B | Fujifilm's photographs of the black one without a lens, [front](https://media.imaging-resource.com/legacy/PRODS/fuji-x-t5/ZPR-fuji-xt5-Front.jpg), [back](https://media.imaging-resource.com/legacy/PRODS/fuji-x-t5/ZPR-fuji-xt5-back.jpg) and [top](https://media.imaging-resource.com/legacy/PRODS/fuji-x-t5/ZPR-fuji-xt5-Top.jpg), as shown by [Imaging Resource](https://www.imaging-resource.com/cameras/fujifilm-x-t5-review/) | the outline and where everything is |
+| C | Fujifilm's photographs of the silver one with the lens, from [above](https://cdn.mos.cms.futurecdn.net/3ubWrp6paeCVGuXAFwvkqJ.jpg) and the [side](https://cdn.mos.cms.futurecdn.net/uRZwPPwaayh8vbHEih2eQF.jpg), as shown by [Tom's Guide](https://www.tomsguide.com/reviews/fujifilm-xt5) | depths, and the outside of the lens |
+| D | Photographs in the same reviews and on [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Fujifilm_X-T5) | bevels, curves, materials |
+| E | [Owner's manual](https://fujifilm-dsc.com/en/manual/x-t5/x-t5_manual_en_s_f.pdf), drawings on pages 2 and 3 | the bottom and the side with the cards, to 2 mm or so |
+| | Two angled pictures of Fujifilm's at Tom's Guide and one from Wikimedia Commons | a check |
+| | [Specifications of the lens](https://www.fujifilm-x.com/global/products/lenses/xf18-55mmf28-4-r-lm-ois/specifications/), and its photographs at [Imaging Resource](https://www.imaging-resource.com/lenses/fujinon-xf-18-55mm-f-2-8-4-r-lm-ois/) | 65.0 x 70.4 mm, the rings, switches and front |
+
+`compare.py` expects them below the folder it is given as `VIEWS` and `ANGLES` in it say. `top-body` is without the lens, `top` with it.
+
+Its dials have other marks than the X100V's, so they are called `dial_sensitivity`, `dial_time` and `dial_exposure`, and stand at A, A and 0.
+
+Different on purpose: no maker's name on the finder or the lens, whose lettering is spread over the place; the signs for Bluetooth and the
+aperture are left out or an O; the monitor does not tilt. Not certain: the bottom; the side with the cards; the inside of the lens; that
+the published 65.0 mm of the lens include its switches, its rings being 64 in the photographs. Simpler than the real one: no bayonet for a hood, the doors
+are only lines, and the edges of the recess around the monitor are straight.
+
 ## Using another model
 
 Put it at `app/src/main/assets/hero/<id>.glb`, with the `id` its camera has in `RosterCamera`
@@ -119,7 +148,8 @@ app looks which files are there when it starts. For any other camera, add an ent
 It has to be one self-contained binary glTF, with its pictures as PNG or JPEG inside. In metres, as in life: the app scales each model to
 fit, but the intro compares their sizes. The lens has to face +Z and the top +Y, as is usual in glTF. The origin of the file
 does not matter, as the app goes by the box around everything but the hoods; no node may stick out of the camera unseen. Its lowest
-point is where the ground is. The shadow is stretched to the footprint, so a lens that is much longer than the X100V's stretches it as well. A node the model does not have is left alone. These are used:
+point is where the ground is. The shadow is stretched to the footprint, so a lens that is much longer than the X100V's stretches it as well, and the darkest of it
+is then in the wrong place. Such a camera brings its own: `own_shadow=True` in its `CAMERA`, with its `footprint`. A node the model does not have is left alone. These are used:
 
 | Node | What the app does with it |
 | --- | --- |
@@ -131,6 +161,7 @@ point is where the ground is. The shadow is stretched to the footprint, so a len
 | `dial_shutter` | turned around its own Y axis: `A` at rest, 360/22 degrees for each of its stops; the marks begin at the second, as on the camera |
 | `iso_window` | its material `iso` shows the ISO through the emissive texture |
 | `dial_ev` | turned likewise: 0 at rest, 360/22 degrees for each third, plus to the right |
+| `ground_shadow` | optional: a flat picture on the ground, shown instead of `shadow.glb`. It does not count for the size of the camera. It has to end within 0.13 of the camera's width past its footprint, as `kit/gltf.py` makes it |
 | `lamp`, `lamp_front` | their material `lamp` lights up through its emissive colour, with `glow.glb` in front of it |
 
 The origin of a node is what it turns around. A dial with other marks than those of the X100V needs another name, or it would point

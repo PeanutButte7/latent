@@ -98,6 +98,12 @@ def knurl_normals(size=64, slope=0.62):
     return normals(np.minimum(height, 0.92) * size / 2 * slope)
 
 
+def rib_normals(size=32):
+    """A grip of parallel ribs, one to the picture, flat on top. Repeats."""
+    x = np.abs((np.mgrid[0:size, 0:size][1] + 0.5) / size - 0.5) * 2
+    return normals(np.clip((x - 0.35) / 0.4, 0, 1) * size * 0.16)
+
+
 def make():
     """All of them; the exporter leaves out those that a body does not use."""
     M.clear()
@@ -106,6 +112,8 @@ def make():
         "silver": material("silver", (0.74, 0.735, 0.72), 1.0, 0.36),
         "silver_bright": material("silver_bright", (0.82, 0.815, 0.80), 1.0, 0.22),
         "knurl": material("knurl", (0.72, 0.715, 0.70), 1.0, 0.34),
+        "ribs": material("ribs", (0.72, 0.715, 0.70), 1.0, 0.34),
+        "ribs_black": material("ribs_black", (0.022, 0.022, 0.023), 0.5, 0.42),
         "leather": material("leather", (0.018, 0.018, 0.019), 0.0, 0.5),
         "black": material("black", (0.014, 0.014, 0.015), 0.0, 0.42),
         "black_metal": material("black_metal", (0.045, 0.045, 0.048), 0.8, 0.38),
@@ -127,10 +135,10 @@ def make():
         dark = glow.node_tree.nodes.new("ShaderNodeTexImage")
         dark.image = image(name + "_dark", np.full((8, 8, 3), 0.0), "sRGB")
         glow.node_tree.links.new(dark.outputs["Color"], glow.node_tree.nodes["Principled BSDF"].inputs["Emission Color"])
-    for name, pixels in (("leather", leather_normals()), ("knurl", knurl_normals())):
+    for name, pixels in (("leather", leather_normals()), ("knurl", knurl_normals()), ("ribs", rib_normals()), ("ribs_black", None)):
         tree = M[name].node_tree
         relief = tree.nodes.new("ShaderNodeTexImage")
-        relief.image = image(name + "_normal", pixels)
+        relief.image = image(name + "_normal", pixels) if pixels is not None else bpy.data.images["ribs_normal"]
         bump = tree.nodes.new("ShaderNodeNormalMap")
         bump.inputs["Strength"].default_value = 1.0
         tree.links.new(relief.outputs["Color"], bump.inputs["Color"])

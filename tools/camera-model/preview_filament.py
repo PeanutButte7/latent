@@ -63,12 +63,12 @@ def write_glb(path, tree, binary):
 
 
 def footprint(tree, names):
-    """The scale and place of the shadow under the camera without a hood, as the app stretches it. No node is turned at rest."""
+    """The scale and place of the shadow under the camera without a hood, as the app stretches it, and its height. No node is turned at rest."""
     low, high = [1e9] * 3, [-1e9] * 3
 
     def visit(k, at):
         node = tree["nodes"][k]
-        if (node.get("name") or "").startswith("hood_"):
+        if (node.get("name") or "").startswith(("hood_", "ground_shadow")):
             return
         at = [a + b for a, b in zip(at, node.get("translation", (0, 0, 0)))]
         for p in tree["meshes"][node["mesh"]]["primitives"] if "mesh" in node else ():
@@ -78,7 +78,7 @@ def footprint(tree, names):
         for child in node.get("children", ()):
             visit(child, at)
     visit(names.index("camera"), (0, 0, 0))
-    return [high[0] - low[0], 1, high[2] - low[2]], [(low[0] + high[0]) / 2, low[1], (low[2] + high[2]) / 2]
+    return [high[0] - low[0], 1, high[2] - low[2]], [(low[0] + high[0]) / 2, low[1], (low[2] + high[2]) / 2], high[1] - low[1]
 
 
 def add_file(tree, binary, name, parent, node, color=None):
@@ -113,7 +113,7 @@ def add_file(tree, binary, name, parent, node, color=None):
     return binary + more
 
 
-def light_lamps(tree, binary, names, color, level, turn, pitch, scale):
+def light_lamps(tree, binary, names, color, level, turn, pitch, scale, root):
     """Lights both lamps, and puts the glow in front of each that looks at the viewer, as the app does."""
     material = next(m for m in tree["materials"] if m["name"] == "lamp")
     core = [c * level for c in color[0]]
@@ -126,6 +126,7 @@ def light_lamps(tree, binary, names, color, level, turn, pitch, scale):
     for name, side in (("lamp_front", 1), ("lamp", -1)):
         x, y, z = (v * scale for v in tree["nodes"][names.index(name)]["translation"])
         x, z = x * math.cos(turn) + z * math.sin(turn), -x * math.sin(turn) + z * math.cos(turn)
+        x, z = x + root[0], z + root[2]
         facing = side * math.cos(turn) * eye[2]
         if facing <= 0:
             continue
@@ -162,7 +163,7 @@ def main():
     a.add_argument("--zoom", type=float)
     a.add_argument("--open", type=float)
     a.add_argument("--hood", default="none", help="as the node is called: round for hood_round")
-    a.add_argument("--aim", default="0,0.034,0")
+    a.add_argument("--aim", help="in metres; the middle of the camera without a hood, around which it turns, if not given")
     a.add_argument("--state", choices=LIGHT)
     a.add_argument("--background", default="505256")  # the viewer's tone curve makes it the page's 0f1012
     a.add_argument("--size", default="1000x760")
@@ -177,14 +178,20 @@ def main():
         if getattr(args, name) is None:
             setattr(args, name, value)
 
-    scale = 10.0
     tree, binary = read_glb(args.model)
     names = [n.get("name") for n in tree["nodes"]]
-    shadow = footprint(tree, names)
+    *shadow, tall = footprint(tree, names)
+    # As the app does: all as wide as an X100V, and one that is deeper for that further away, to have room to turn.
+    (wide, _, deep), (_, ground, ahead) = shadow
+    scale = 10.0 * 0.1367 / wide
+    args.zoom *= math.hypot(1, 0.427) / max(math.hypot(1, 0.427), math.hypot(1, deep / wide))
     root = tree["nodes"][names.index("camera")]
     yaw, pitch = math.radians(args.yaw), math.radians(args.pitch)
     root["rotation"] = [0, math.sin(-yaw / 2), 0, math.cos(yaw / 2)]
     root["scale"] = [scale] * 3
+    if args.aim is None:
+        args.aim = f"0,{ground + tall / 2},0"
+        root["translation"] = [ahead * scale * math.sin(yaw), 0, -ahead * scale * math.cos(yaw)]
     half = math.radians(IRIS_TURN * args.open) / 2
     for node in tree["nodes"]:
         if node.get("name", "").startswith("iris_"):
@@ -192,10 +199,11 @@ def main():
         if node.get("name", "").startswith("hood_") and node["name"] != "hood_" + args.hood:
             del node["mesh"]
     size, place = shadow
-    binary = add_file(tree, binary, "shadow.glb", names.index("camera"), {"name": "ground_shadow", "scale": size, "translation": place})
+    if "ground_shadow" not in names:  # a camera may bring its own
+        binary = add_file(tree, binary, "shadow.glb", names.index("camera"), {"name": "ground_shadow", "scale": size, "translation": place})
     lamp = args.lamp or ("green" if args.stage in ("connecting", "connected", "found") else "off")
     if lamp != "off":
-        binary = light_lamps(tree, binary, names, LAMPS[lamp], args.level, -yaw, pitch, scale)
+        binary = light_lamps(tree, binary, names, LAMPS[lamp], args.level, -yaw, pitch, scale, root.get("translation", (0, 0, 0)))
     for name, path, glow in (("screen", args.screen, 1.0), ("iso", args.iso, 0.7)):
         if path:
             binary = add_picture(tree, binary, name, path, glow)
