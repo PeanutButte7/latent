@@ -11,6 +11,10 @@ import android.os.Process
 import android.view.Choreographer
 import android.view.Surface
 import android.view.TextureView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.google.android.filament.Box
 import com.google.android.filament.Camera
 import com.google.android.filament.ColorGrading
@@ -89,6 +93,7 @@ internal class HeroRenderer(
     private var shown = false
 
     init {
+        running++
         handler.post {
             val studio = try {
                 Studio(assets)
@@ -103,12 +108,18 @@ internal class HeroRenderer(
             timing("hero: model loaded after ${created.elapsedNow().inWholeMilliseconds} ms")
             surface?.let { swapChain = studio.engine.createSwapChain(it, SwapChainFlags.CONFIG_TRANSPARENT) }
             Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
-            main.post { if (!released) onModel(studio.kit) }
+            main.post {
+                isUnavailable = false
+                if (!released) onModel(studio.kit)
+            }
         }
     }
 
-    /** Home works without the model, so there is nothing to tell the user. */
-    private fun failed(e: Throwable) = timing("hero: no model: $e")
+    /** Everything works without the model, so there is nothing to tell the user. */
+    private fun failed(e: Throwable) {
+        timing("hero: no model: $e")
+        main.post { isUnavailable = true }
+    }
 
     fun frame(framing: HeroFraming) = post {
         this.framing = framing
@@ -134,6 +145,7 @@ internal class HeroRenderer(
             detach()
             studio?.destroy()
             studio = null
+            main.post { running-- }
         }
         thread.quitSafely()
     }
@@ -240,6 +252,19 @@ internal class HeroRenderer(
             handler.removeCallbacks(report)
             handler.postDelayed(report, 500)
         }
+    }
+
+    companion object {
+        /**
+         * How many there are, with those that are still being taken down on their thread. A screen waits for 0 before it
+         * makes one: two engines at once take twice the memory, and slow each other down.
+         */
+        var running by mutableIntStateOf(0)
+            private set
+
+        /** The engine did not start the last time somebody tried. */
+        var isUnavailable by mutableStateOf(false)
+            private set
     }
 }
 

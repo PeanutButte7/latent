@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Pictures of the camera model on Home in every state, and what it costs, from one emulator.
+# Pictures of the camera model while pairing and on Home in every state, and what it costs, from one emulator.
 #
 #   tools/hero-shots.sh <apk> <directory for the pictures>
 #
 # Needs a build with dev switches (debug or benchmarkRelease) and ANDROID_SERIAL if several devices are
-# connected. Deletes the app's data. Takes about three minutes. Ends with the log lines about the model.
+# connected. Deletes the app's data. Takes about four minutes. Ends with the log lines about the model.
 set -euo pipefail
 
 apk=$1 out=$2
@@ -23,7 +23,7 @@ trap cleanup EXIT
 read -r width height < <("$adb" shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+' | tr x ' ')
 x() { echo $((width * $1 / 100)); }
 y() { echo $((height * $1 / 100)); }
-# The middle of what says $1 on Home. Its place depends on the size of the screen and on what the card says.
+# The middle of what says $1. Its place depends on the size of the screen and on what the card says.
 place() {
     "$adb" shell uiautomator dump /sdcard/window.xml >/dev/null
     "$adb" shell cat /sdcard/window.xml | tr '>' '\n' | grep -F "text=\"$1\"" | head -1 |
@@ -44,8 +44,17 @@ shot() {
 
 "$adb" uninstall $app >/dev/null || true
 "$adb" install -g "$apk" >/dev/null
-switch demo 1; switch demo-paired 1; switch demo-away 1
+switch demo 1; switch demo-paired 0; switch demo-away 0
 "$adb" logcat -c
+
+start; sleep 6; shot 0a-intro
+tap "Get started"; sleep 4; shot 0b-prepare
+tap "Find camera"; sleep 6; shot 0c-found
+tap "X100V"; sleep 7; shot 0d-paired
+tap "Open library"; sleep 1; shot 0e-home-at-once
+sleep 5; shot 0f-home
+
+switch demo-paired 1; switch demo-away 1
 
 start; sleep 6; shot 1-away
 switch demo-away 0

@@ -144,6 +144,23 @@ On the phone, press "Allow access" below "On this phone" on Home and choose all 
 Also check: the new count on Home before and after giving access; choosing only selected photos, then "Allow all"; refusing twice, after
 which the button opens the settings; a photo from the other app in the viewer (zoom, share, Open in Photos, Info).
 
+## The camera while pairing, 2026-12-26
+
+The intro and all steps of pairing show the model from Home, with a pose for each step (`SetupStage`); `docs/DESIGN.md` has the
+table. `SetupHero` is the one model behind the pages, `HeroView` what Home and pairing share. Unit tested (poses, framing and
+shadow in every pose and in between, following the page), compiled and linted, and the poses were looked at in Filament's desktop viewer.
+**Never run**, neither on an emulator nor on a phone. To look at, best with the `demo` switch and no camera paired:
+
+- The first page: text and button at once, the model about a second later, nothing moves. Then each step forward and back.
+- "Open library": the model should stay exactly where it is while Home fades in around it, stand still for about as long as an engine
+  needs to stop and another to start, and then move on by itself. If it jumps up or down, `homeHeroTop()` is wrong. Somebody
+  who presses the button before the camera has arrived in its last pose gets the model fading in instead, on purpose.
+- The log has one `hero: model loaded` for pairing and one for Home, and never two engines at the same time.
+- Settings, forget the camera: back to the intro, with its model.
+- Scrolled pages (steps for pairing mode, a small phone, font size 200%): the model scrolls along and disappears behind the top bar.
+- `debug.rangefinder.no-hero`: the pages as they were before.
+- `EveryScreen` taps the same texts as before. The baseline profile does not know the new code yet.
+
 ## Tooling
 
 - A debug-only switch forces the demo camera on an emulator:

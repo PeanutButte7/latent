@@ -1,6 +1,6 @@
-# The camera on Home
+# The camera on Home and while pairing
 
-`app/src/main/assets/hero/` holds what the hero on Home shows, all of it made by the scripts here:
+`app/src/main/assets/hero/` holds what the hero shows, all of it made by the scripts here:
 
 - `camera.glb`: the model, by `build_camera.py`
 - `shadow.glb`: the soft shadow on the ground, by the same script. It ends 18 mm past the camera (`SHADOW_REACH`), which
@@ -23,7 +23,7 @@ cp /tmp/ibl/studio/studio_ibl.ktx app/src/main/assets/hero/
 ```
 
 `preview_filament.py` renders the model with Filament's own viewer, in the app's light, without a phone:
-`--stage away`, `nearby`, `connecting` or `connected` for how it stands in each state, `--open 0.5` for the lens, `--hood round` or `slotted` for a hood,
+`--stage away`, `nearby`, `connecting` or `connected` for how it stands in each state, `intro`, `prepare` or `found` for the steps of pairing that have a pose of their own, `--open 0.5` for the lens, `--hood round` or `slotted` for a hood,
 `--lamp` and `--level` for the lamp and how far its pulse is. The numbers for light and poses are copies of those in `HeroLight.kt` and `HeroStage.kt`.
 `preview.py` does so with Blender. `tools/hero-shots.sh` takes pictures of the app itself on an emulator.
 

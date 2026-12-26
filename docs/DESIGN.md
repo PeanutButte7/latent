@@ -13,7 +13,7 @@ component already does by default, the Material default wins.
    only for: the live-view surface and its overlays, the shutter button, the settings dial, the
    photo viewer's zoom and swipe-to-dismiss, the last shot's way to its button,
    pinch-to-change-columns in the grid, the grid's masonry layout (the stock one moves photos
-   to other columns when a size changes), the 3D model of the camera on Home, the battery
+   to other columns when a size changes), the 3D model of the camera on Home and while pairing, the battery
    next to its status (Material has none that shows a level), and the sheen over photos that are still loading.
 3. **The remote screen should feel like the phone's own camera app.** Someone who has used the
    Pixel camera should need no instruction. Same layout logic, same gestures, same vocabulary.
@@ -34,7 +34,7 @@ component already does by default, the Material default wins.
   shared axis), and back out the same way.
 - **Remote** is full screen, edge to edge, screen kept on.
 - **Viewer** is full screen over the library.
-- **Pairing** is a short guided flow shown when no camera is paired.
+- **Pairing** is a short guided flow shown when no camera is paired, with the camera itself on every page; see "Pairing".
 - **Settings** is a plain Material list.
 
 Navigation uses predictive back everywhere.
@@ -176,9 +176,34 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
   its new pose, with the lens open or closed. The finger still turns it.
 - The first frame of `Home` comes first: the 3D engine starts after it, and the model then fades in. It is
   drawn only when something about it changes, never while out of sight, and by a thread of its own.
-- There is no model where there is no room for it, such as on a phone held sideways, and none
-  while pairing. If the phone cannot draw it, its space stays empty and everything else works.
+- There is no model where there is no room for it, such as on a phone held sideways. If the phone cannot draw it, its space stays empty and everything else works.
 - The model, its light and the scripts that make them are in `tools/camera-model`. It carries no logo.
+
+## Pairing
+
+- Every page shows the same camera as Home, in the same size and on the bare page: a back arrow, the camera, the title,
+  the text, and the buttons pinned at the bottom. The page scrolls if it has to, and the camera with it.
+- There is one model for the whole flow. The pages slide a short way over it (Material's shared axis) while it turns
+  and comes closer or goes away, with the motion it has on Home between two states. Back goes back the same way.
+- It shows what the step talks about. The numbers are in `SetupStage`, next to those for Home.
+
+| Step | The camera | Lamp |
+|---|---|---|
+| Intro | A little far away, three-quarters from the front; drifts 12 degrees to the side and back in 16 s | off |
+| Permission missing, Bluetooth off, search or pairing failed | As out of reach on Home: far off, from behind, dim | off |
+| Put the camera in pairing mode | Close, its back almost straight on: the screen and the buttons next to it | off |
+| Searching | As connecting on Home | pulsing green |
+| A camera to pair is found, pairing | Closer, almost face to face | pulsing green |
+| Paired | Exactly as connected on Home, the lens open, and where on the screen Home has it | steady green |
+
+- Home takes over from the last step without a jump: it shows the picture of the model that pairing left until its own
+  model is drawn, and only then does the camera go to where the link has it.
+- It can be turned and pinched as on Home, but a tap does nothing. Its rear screen stays dark. It says nothing that the
+  page does not, so TalkBack skips it.
+- The text and the button are there at once, and do not move when the model fades in. With "remove animations" on the camera
+  does not drift and is simply in its next pose.
+- Without the model (no room, or the phone cannot draw it) the pages have a large title at the top and no gap.
+- Never two 3D engines at once: a screen waits with its own until the one before is gone (`HeroRenderer.running`).
 
 ## Remote
 

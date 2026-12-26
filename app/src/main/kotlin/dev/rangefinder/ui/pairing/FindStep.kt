@@ -43,6 +43,7 @@ internal fun FindStep(
         is PairingState.Searching -> SearchingPage(state, onPair, onBack)
         is PairingState.Pairing -> SetupPage(
             title = stringResource(R.string.setup_pairing_title, state.camera.name),
+            stage = setupStage(state),
             onBack = onBack,
             actions = { SecondaryAction(R.string.setup_pairing_cancel, onSearchAgain) },
         ) {
@@ -52,6 +53,7 @@ internal fun FindStep(
         is PairingState.Failed -> FailedPage(state, onPair, onSearchAgain, onBack)
         is PairingState.Paired -> SetupPage(
             title = stringResource(R.string.setup_paired_title, state.cameraName),
+            stage = setupStage(state),
             actions = { PrimaryAction(R.string.setup_paired_continue, onPaired) },
         ) {
             StatusIcon(R.drawable.ic_setup_check_circle, MaterialTheme.colorScheme.primary)
@@ -69,6 +71,7 @@ private fun SearchingPage(
 ) {
     SetupPage(
         title = stringResource(R.string.setup_find_title),
+        stage = setupStage(state),
         onBack = onBack,
         actions = { if (state.slow) SecondaryAction(R.string.setup_show_steps, onBack) },
     ) {
@@ -135,6 +138,7 @@ private fun FailedPage(
     val camera = state.camera
     SetupPage(
         title = stringResource(if (camera != null) R.string.setup_failed_title else R.string.setup_failed_search_title),
+        stage = setupStage(state),
         onBack = onBack,
         actions = {
             when {

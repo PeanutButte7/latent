@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 class HeroMotionTest {
     private val clock = BroadcastFrameClock()
@@ -34,7 +35,7 @@ class HeroMotionTest {
         each()
     }
 
-    private fun CoroutineScope.motion(stage: HeroStage, reduceMotion: Boolean = false) =
+    private fun CoroutineScope.motion(stage: HeroStand, reduceMotion: Boolean = false) =
         HeroMotion(stage).also { it.attach(this, HeroSpecs(spring(1f, 200f), spring(1f, 50f), spring(1f, 800f), spring(1f, 3800f)), reduceMotion) }
 
     @Test
@@ -239,5 +240,71 @@ class HeroMotionTest {
         assertEquals(200.dp, heroHeight(500.dp))
         assertEquals(420.dp, heroHeight(1400.dp))
         assertEquals(0.dp, heroHeight(411.dp))
+    }
+
+    @Test
+    fun `goes through the steps of pairing and back the short way`() = run {
+        val motion = motion(SetupStage.Intro)
+        val way = SetupStage.entries + SetupStage.entries.reversed()
+        for (stage in way) {
+            val before = motion.pose.yaw
+            motion.enter(stage)
+            frames(200) { assertTrue("$stage from $before by ${motion.pose}", abs(motion.pose.yaw - before) <= 180.5f) }
+            delay(260)
+            frames(200)
+            delay(210)
+            frames(200)
+            assertTrue("$stage: ${motion.pose}", motion.isSettled)
+        }
+    }
+
+    @Test
+    fun `drifts by itself, until a finger takes it from where it is`() = run {
+        val motion = motion(SetupStage.Intro)
+        motion.drift(true)
+        var last = motion.pose.yaw
+        frames(300) {
+            assertTrue("slowly", abs(motion.pose.yaw - last) < 0.1f)
+            last = motion.pose.yaw
+        }
+        assertTrue("$last", last > SetupStage.Intro.yaw + 3)
+        motion.spinBy(0f, 0f)
+        assertEquals("without a jump", last, motion.pose.yaw, 0.01f)
+        frames(60)
+        assertEquals(last, motion.pose.yaw, 0.01f)
+        motion.letGo(0f, 0f)
+        motion.returnToRest()
+        frames(400)
+        assertTrue("again", motion.pose.yaw > SetupStage.Intro.yaw + 1)
+        motion.enter(SetupStage.Prepare)
+        motion.drift(false)
+        frames(300)
+        assertEquals(SetupStage.Prepare.yaw, motion.pose.yaw, 0.1f)
+    }
+
+    @Test
+    fun `without motion it does not drift, and is in the next pose at once`() = run {
+        val motion = motion(SetupStage.Intro, reduceMotion = true)
+        motion.drift(true)
+        frames(100)
+        assertEquals(SetupStage.Intro.yaw, motion.pose.yaw, 0f)
+        motion.enter(SetupStage.Prepare)
+        assertEquals(HeroPose(-164f, SetupStage.Prepare.pitch, SetupStage.Prepare.size), motion.pose.copy(yaw = nearestTurn(-164f, motion.pose.yaw)))
+    }
+
+    @Test
+    fun `is not settled while on its way or turned by hand`() = run {
+        val motion = motion(SetupStage.Paired)
+        assertTrue(motion.isSettled)
+        motion.spinBy(30f, 0f)
+        motion.letGo(0f, 0f)
+        frames(30)
+        assertFalse(motion.isSettled)
+        motion.returnToRest()
+        frames(200)
+        assertTrue(motion.isSettled)
+        motion.enter(SetupStage.Blocked)
+        frames(5)
+        assertFalse(motion.isSettled)
     }
 }

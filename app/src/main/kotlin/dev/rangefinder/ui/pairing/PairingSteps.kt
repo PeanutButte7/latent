@@ -9,8 +9,10 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -27,18 +29,24 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.rangefinder.R
 import dev.rangefinder.link.LinkPermissions
@@ -46,6 +54,9 @@ import dev.rangefinder.ui.common.PermissionState
 import dev.rangefinder.ui.common.PermissionStatus
 import dev.rangefinder.ui.common.groupedListColors
 import dev.rangefinder.ui.common.rememberPermissionState
+import dev.rangefinder.ui.home.hero.SetupStage
+import dev.rangefinder.ui.home.hero.turnsHero
+import dev.rangefinder.ui.home.homeHeroTop
 
 /** What must be in place before the link may scan and pair. */
 internal class SetupAccess(
@@ -74,6 +85,7 @@ internal fun rememberSetupAccess(): SetupAccess {
 internal fun WelcomeStep(onStart: () -> Unit) {
     SetupPage(
         title = stringResource(R.string.setup_welcome_title),
+        stage = SetupStage.Intro,
         actions = { PrimaryAction(R.string.setup_welcome_start, onStart) },
     ) {
         BodyText(stringResource(R.string.setup_welcome_body))
@@ -92,6 +104,7 @@ internal fun AccessStep(access: SetupAccess, onBack: () -> Unit) {
             val blocked = permissions.status == PermissionStatus.PermanentlyDenied
             SetupPage(
                 title = stringResource(R.string.setup_access_title),
+                stage = SetupStage.Blocked,
                 onBack = onBack,
                 actions = {
                     if (blocked) {
@@ -111,6 +124,7 @@ internal fun AccessStep(access: SetupAccess, onBack: () -> Unit) {
         }
         else -> SetupPage(
             title = stringResource(R.string.setup_bluetooth_off_title),
+            stage = SetupStage.Blocked,
             onBack = onBack,
             actions = { PrimaryAction(R.string.setup_bluetooth_turn_on, access.turnOnBluetooth) },
         ) {
@@ -147,6 +161,7 @@ private fun AccessReasons() {
 internal fun PrepareStep(onBack: () -> Unit, onNext: () -> Unit) {
     SetupPage(
         title = stringResource(R.string.setup_prepare_title),
+        stage = SetupStage.Prepare,
         onBack = onBack,
         actions = { PrimaryAction(R.string.setup_prepare_next, onNext) },
     ) {
@@ -170,13 +185,76 @@ internal fun PrepareStep(onBack: () -> Unit, onNext: () -> Unit) {
     }
 }
 
-/** One page of the flow: large title, scrolling content, actions pinned at the bottom. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+/**
+ * One page of the flow: the camera as [stage] has it, the title, scrolling content, and actions pinned at the bottom.
+ * Without the model it has a large title at the top instead.
+ */
 @Composable
 internal fun SetupPage(
     title: String,
+    stage: SetupStage,
     onBack: (() -> Unit)? = null,
     actions: @Composable ColumnScope.() -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val hero = LocalSetupHero.current
+    if (hero != null) HeroPage(hero, title, stage, onBack, actions, content) else TitlePage(title, onBack, actions, content)
+}
+
+/** The page has no background: the model is behind it, and scrolls along. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun HeroPage(
+    hero: SetupHero,
+    title: String,
+    stage: SetupStage,
+    onBack: (() -> Unit)?,
+    actions: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val background = MaterialTheme.colorScheme.surface
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = { if (onBack != null) BackButton(onBack) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    // The view of the model begins behind the bar. What scrolls there disappears.
+                    containerColor = background.copy(alpha = 0f),
+                    scrolledContainerColor = background,
+                ),
+                scrollBehavior = scrollBehavior,
+            )
+        },
+        bottomBar = { Actions(actions) },
+    ) { padding ->
+        // The last step has it where Home will have it.
+        val lower = if (stage == SetupStage.Paired) homeHeroTop() - TopAppBarDefaults.TopAppBarExpandedHeight else 0.dp
+        val scroll = rememberScrollState()
+        if (LocalIsCurrentStep.current) {
+            val place = SetupPlace(with(LocalDensity.current) { (padding.calculateTopPadding() + lower).roundToPx() }, scroll)
+            LaunchedEffect(hero, stage, place) { hero.show(stage, place) }
+        }
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(scroll)) {
+            Spacer(Modifier.fillMaxWidth().height(lower + hero.room).turnsHero(hero.motion, hero.view))
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+                content()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun TitlePage(
+    title: String,
+    onBack: (() -> Unit)?,
+    actions: @Composable ColumnScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
@@ -187,16 +265,7 @@ internal fun SetupPage(
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text(title) },
-                navigationIcon = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                painterResource(R.drawable.ic_setup_arrow_back),
-                                contentDescription = stringResource(R.string.setup_back),
-                            )
-                        }
-                    }
-                },
+                navigationIcon = { if (onBack != null) BackButton(onBack) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = background,
                     scrolledContainerColor = background,
@@ -204,16 +273,7 @@ internal fun SetupPage(
                 scrollBehavior = scrollBehavior,
             )
         },
-        bottomBar = {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                content = actions,
-            )
-        },
+        bottomBar = { Actions(actions) },
     ) { padding ->
         Column(
             Modifier
@@ -225,6 +285,25 @@ internal fun SetupPage(
             content = content,
         )
     }
+}
+
+@Composable
+private fun BackButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(painterResource(R.drawable.ic_setup_arrow_back), contentDescription = stringResource(R.string.setup_back))
+    }
+}
+
+@Composable
+private fun Actions(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
+    )
 }
 
 @Composable

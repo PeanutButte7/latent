@@ -2,6 +2,7 @@ package dev.rangefinder.ui.home.hero
 
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.DecayAnimationSpec
+import androidx.compose.animation.core.EaseInOutSine
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.RepeatMode
@@ -128,7 +129,7 @@ internal class MovingValue(initial: Float) {
 /** How the model stands, turns and looks. All calls come from the main thread. */
 @Stable
 internal class HeroMotion(
-    stage: HeroStage,
+    stage: HeroStand,
     /** Its zoom is only what the fingers did. */
     pose: HeroPose? = null,
     size: Float = stage.size,
@@ -148,6 +149,10 @@ internal class HeroMotion(
     private val zoom = MovingValue(pose?.zoom ?: 1f)
     private val size = MovingValue(size)
     private val shake = MovingValue(0f)
+
+    /** How far it has drifted to the side by itself. */
+    private val sway = MovingValue(0f)
+    private var isDrifting = false
     private val lightLevel = MovingValue(stage.light)
     private val press = MovingValue(0f)
     private val shutter = MovingValue(0f)
@@ -171,7 +176,7 @@ internal class HeroMotion(
     /** For [HeroLight.at]. */
     val light get() = lightLevel.value
 
-    val pose get() = HeroPose(yaw.value + shake.value, pitch.value, zoom.value * size.value)
+    val pose get() = HeroPose(yaw.value + shake.value + sway.value, pitch.value, zoom.value * size.value)
 
     /** Read this in a `snapshotFlow`: it emits once for each frame in which something moved. */
     val frame
@@ -193,8 +198,14 @@ internal class HeroMotion(
     val isDisplaced
         get() = held && (abs(yaw.value - nearestTurn(yaw.value, restYaw)) > 2 || abs(pitch.value - restPitch) > 2 || abs(zoom.value - 1) > 0.02f)
 
-    /** The link has changed. The model travels to its new rest pose, whatever anybody did with it. */
-    fun enter(new: HeroStage) {
+    /** Whether it has arrived where it stands by itself, and nobody holds it otherwise. */
+    val isSettled
+        get() = abs(pose.yaw - nearestTurn(pose.yaw, restYaw)) < 0.5f && abs(pose.pitch - restPitch) < 0.5f &&
+            abs(pose.zoom - stage.size) < 0.005f && abs(light - stage.light) < 0.02f &&
+            abs(opening.value - (if (stage.isOpen) 1f else 0f)) < 0.02f && glint.value < 0.02f
+
+    /** The link or the step has changed. The model travels to its new rest pose, whatever anybody did with it. */
+    fun enter(new: HeroStand) {
         if (new == stage) return
         val wasOpen = stage.isOpen
         stage = new
@@ -247,6 +258,7 @@ internal class HeroMotion(
         move(yaw, nearestTurn(yaw.value, restYaw), spec)
         move(pitch, restPitch, spec)
         move(zoom, 1f, spec)
+        if (isDrifting && !reduceMotion && !sway.isMoving) sway.animateTo(scope, DRIFT, DRIFTING, initialVelocity = 0f)
     }
 
     private fun move(what: MovingValue, target: Float, spec: FiniteAnimationSpec<Float> = specs.turn) {
@@ -256,6 +268,21 @@ internal class HeroMotion(
     /** Shakes its head, once: connecting has failed. */
     fun refuse() {
         if (!reduceMotion) shake.animateTo(scope, 0f, SHAKE, SHAKE_SPEED)
+    }
+
+    /**
+     * While [on], turns a little to one side and back again, very slowly. Whoever turns it by hand ends that, until it
+     * goes back to where it stands by itself.
+     */
+    fun drift(on: Boolean) {
+        val still = !on || reduceMotion
+        if (isDrifting == !still) return
+        isDrifting = !still
+        when {
+            reduceMotion -> sway.set(0f)
+            !on -> sway.animateTo(scope, 0f, specs.travel)
+            !held -> sway.animateTo(scope, DRIFT, DRIFTING, initialVelocity = 0f)
+        }
     }
 
     // --- Under a finger ---
@@ -270,7 +297,9 @@ internal class HeroMotion(
 
     fun spinBy(yawDegrees: Float, pitchDegrees: Float) {
         held = true
-        yaw.set(yaw.value + yawDegrees)
+        // Where it has drifted to is where the finger found it.
+        yaw.set(yaw.value + sway.value + yawDegrees)
+        sway.set(0f)
         pitch.set(rubberBandDrag(pitch.value, pitchDegrees, PITCH_RANGE.start, PITCH_RANGE.endInclusive))
     }
 
@@ -356,7 +385,7 @@ internal class HeroMotion(
             restore = { saved ->
                 val (yaw, pitch, zoom) = saved.drop(3).map { it as Float }
                 HeroMotion(
-                    HeroStage.valueOf(saved[0] as String),
+                    HeroStand.all.first { it.name == saved[0] },
                     HeroPose(yaw, pitch.coerceIn(PITCH_RANGE), zoom.coerceIn(ZOOM_RANGE)),
                     size = saved[2] as Float,
                     held = saved[1] as Boolean,
@@ -384,6 +413,10 @@ internal class HeroMotion(
         /** From bright to dim and back in 2.2 seconds, as slow as calm breathing. */
         private const val PULSE_LOW = 0.12f
         private val PULSE = infiniteRepeatable<Float>(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse)
+
+        /** In degrees, and there and back in 16 seconds. */
+        private const val DRIFT = 12f
+        private val DRIFTING = infiniteRepeatable<Float>(tween(8000, easing = EaseInOutSine), RepeatMode.Reverse)
 
         /** Two turns of the head to either side, 6 degrees at most. */
         private val SHAKE = spring<Float>(0.22f, 700f)

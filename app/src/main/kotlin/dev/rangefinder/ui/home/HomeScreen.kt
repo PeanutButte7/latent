@@ -237,10 +237,19 @@ private fun HomeBar(title: String, onOpenSettings: () -> Unit) {
             }
         },
         // The title is larger than the bar is made for, and larger still with large text.
-        expandedHeight = with(LocalDensity.current) { style.lineHeight.toDp() + 16.dp }
-            .coerceAtLeast(TopAppBarDefaults.TopAppBarExpandedHeight),
+        expandedHeight = homeBarHeight(),
     )
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun homeBarHeight(): Dp =
+    with(LocalDensity.current) { MaterialTheme.typography.headlineLarge.lineHeight.toDp() + 16.dp }
+        .coerceAtLeast(TopAppBarDefaults.TopAppBarExpandedHeight)
+
+/** How far the space for the model is below the system's status bar, for the last step of pairing to show it in the same place. */
+@Composable
+internal fun homeHeroTop(): Dp = homeBarHeight() + homeStatusHeight()
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
