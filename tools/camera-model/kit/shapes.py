@@ -118,10 +118,11 @@ def knurled(name, r, low, high, at, way="up", segments=64):
     return place(loft(name, rings, "knurl", False, False, uv=uv), at, way)
 
 
-def text(body, size, at, way="up", mat="black", turn=0.0, bold=0.035, align="CENTER", stretch=1.0,
+def text(body, size, at, way="up", mat="black", turn=0.0, bold=0.015, align="CENTER", stretch=1.0,
          length=None, width=None):
-    """Blender's own font, made heavier by [bold] of its size. [size] is the height of a capital. [length] is reached by more space between the letters,
-    [width] by wider letters."""
+    """Blender's own font, whose upright strokes are 0.14 of [size], the height of a capital, and wider on both sides by
+    [bold] of it. [length] is reached by more space between the letters, [width] by wider letters: those much wider than
+    the font's keep strokes of its weight, which would become as much wider as the letters."""
     curve = bpy.data.curves.new("text", "FONT")
     curve.body = body
     curve.size = size / 0.7
@@ -134,9 +135,15 @@ def text(body, size, at, way="up", mat="black", turn=0.0, bold=0.035, align="CEN
     if length:
         first = _wide(obj)
         curve.space_character = 2
-        curve.space_character = 1 + (length - first) / (_wide(obj) - first)
+        curve.space_character = 1 + (length / stretch - first) / (_wide(obj) - first)
     if width:
         stretch = width / _wide(obj)
+    if stretch > 1.3:
+        curve.offset = -0.05 * size
+        thin = bpy.data.meshes.new_from_object(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        bpy.data.objects.remove(obj)
+        obj = _thicker(thin, stretch, (0.05 + bold) * size)
+        stretch = 1.0
     data = bpy.data.meshes.new_from_object(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
     bpy.data.objects.remove(obj)
     data.materials.clear()
@@ -145,6 +152,37 @@ def text(body, size, at, way="up", mat="black", turn=0.0, bold=0.035, align="CEN
     bpy.context.collection.objects.link(flat)
     data.transform(Matrix.Rotation(math.radians(turn), 4, "Z") @ Matrix.Scale(stretch, 4, (1, 0, 0)))
     return place(flat, at, way)
+
+
+def _thicker(flat, stretch, by):
+    """The outlines of the [flat] letters, [stretch]ed along x and then moved outwards [by] the same everywhere."""
+    b = bmesh.new()
+    b.from_mesh(flat)
+    bmesh.ops.remove_doubles(b, verts=b.verts, dist=1e-5)
+    after = {}  # along the outline, with the letter on the left
+    for f in b.faces:
+        f.normal_update()
+        for l in f.loops:
+            if len(l.edge.link_faces) == 1:
+                a, z = l.vert, l.link_loop_next.vert
+                after[a] = z
+    curve = bpy.data.curves.new("text", "CURVE")
+    curve.dimensions, curve.fill_mode, curve.offset = "2D", "BOTH", by
+    while after:
+        first, p = after.popitem()
+        ring = [first]
+        while p in after:
+            ring.append(p)
+            p = after.pop(p)
+        spline = curve.splines.new("POLY")
+        spline.points.add(len(ring) - 1)
+        for point, v in zip(spline.points, ring):
+            point.co = (v.co.x * stretch, v.co.y, 0, 1)
+        spline.use_cyclic_u = True
+    b.free()
+    obj = bpy.data.objects.new("text", curve)
+    bpy.context.collection.objects.link(obj)
+    return obj
 
 
 def _wide(obj):

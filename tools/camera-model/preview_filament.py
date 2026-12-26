@@ -62,6 +62,25 @@ def write_glb(path, tree, binary):
         f.write(text + struct.pack("<II", len(binary), 0x004E4942) + binary)
 
 
+def footprint(tree, names):
+    """The scale and place of the shadow under the camera without a hood, as the app stretches it. No node is turned at rest."""
+    low, high = [1e9] * 3, [-1e9] * 3
+
+    def visit(k, at):
+        node = tree["nodes"][k]
+        if (node.get("name") or "").startswith("hood_"):
+            return
+        at = [a + b for a, b in zip(at, node.get("translation", (0, 0, 0)))]
+        for p in tree["meshes"][node["mesh"]]["primitives"] if "mesh" in node else ():
+            box = tree["accessors"][p["attributes"]["POSITION"]]
+            for i in range(3):
+                low[i], high[i] = min(low[i], at[i] + box["min"][i]), max(high[i], at[i] + box["max"][i])
+        for child in node.get("children", ()):
+            visit(child, at)
+    visit(names.index("camera"), (0, 0, 0))
+    return [high[0] - low[0], 1, high[2] - low[2]], [(low[0] + high[0]) / 2, low[1], (low[2] + high[2]) / 2]
+
+
 def add_file(tree, binary, name, parent, node, color=None):
     """Puts shadow.glb or glow.glb below the node [parent], or beside the model, placed as [node] says."""
     other, more = read_glb(os.path.join(ASSETS, name))
@@ -161,6 +180,7 @@ def main():
     scale = 10.0
     tree, binary = read_glb(args.model)
     names = [n.get("name") for n in tree["nodes"]]
+    shadow = footprint(tree, names)
     root = tree["nodes"][names.index("camera")]
     yaw, pitch = math.radians(args.yaw), math.radians(args.pitch)
     root["rotation"] = [0, math.sin(-yaw / 2), 0, math.cos(yaw / 2)]
@@ -171,8 +191,8 @@ def main():
             node["rotation"] = [0, 0, math.sin(half), math.cos(half)]
         if node.get("name", "").startswith("hood_") and node["name"] != "hood_" + args.hood:
             del node["mesh"]
-    binary = add_file(tree, binary, "shadow.glb", names.index("camera"),
-                      {"name": "ground_shadow", "scale": [0.1368, 1, 0.0584], "translation": [0, 0, 0.0075]})
+    size, place = shadow
+    binary = add_file(tree, binary, "shadow.glb", names.index("camera"), {"name": "ground_shadow", "scale": size, "translation": place})
     lamp = args.lamp or ("green" if args.stage in ("connecting", "connected", "found") else "off")
     if lamp != "off":
         binary = light_lamps(tree, binary, names, LAMPS[lamp], args.level, -yaw, pitch, scale)

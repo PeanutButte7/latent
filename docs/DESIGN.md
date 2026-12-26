@@ -164,8 +164,8 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
 - The first frame of `Home` comes first: the 3D engine starts after it, and the model then fades in. It is
   drawn only when something about it changes, never while out of sight, and by a thread of its own.
 - There is no model where there is no room for it, such as on a phone held sideways. If the phone cannot draw it, its space stays empty and everything else works.
-- The model is measured, not drawn by feel: the outline and every part of the X100V are within about a millimetre of the maker's own
-  photographs, and its dials turn by the same stops as the real ones. What is known and what is guessed is in
+- The model is measured, not drawn by feel: the outline and nearly every part of the X100V and X100VI are within about a millimetre of the maker's own
+  photographs, and their dials turn by the same stops as the real ones. What is known and what is guessed is in
   `tools/camera-model/README.md`, with the scripts that make the model and its light. It carries no logo and no maker's name.
 
 ## Pairing

@@ -56,7 +56,7 @@ private fun isoText(label: String?): String? = when {
     else -> label.substringAfterLast(' ')
 }
 
-// The marks as engraved, in tools/camera-model/bodies/x100v.py. Both dials stop at 22 places, counted here counter-clockwise
+// The marks as engraved, in tools/camera-model/bodies/_x100.py. Both dials stop at 22 places, counted here counter-clockwise
 // from above. The one for the shutter speed: A - 4000 2000 1000 500 250 125 60 30 15 8 4 2 1 T B - - - - -
 private const val STOPS = 22
 private val SPEEDS = floatArrayOf(4000f, 2000f, 1000f, 500f, 250f, 125f, 60f, 30f, 15f, 8f, 4f, 2f, 1f)

@@ -50,7 +50,7 @@ def camera(location, rotation, angle):
     c = bpy.data.objects.new("view", bpy.data.cameras.new("view"))
     bpy.context.collection.objects.link(c)
     c.location, c.rotation_euler = location, rotation
-    c.data.angle, c.data.clip_start, c.data.clip_end = angle, 0.01, 10
+    c.data.angle, c.data.clip_start, c.data.clip_end = angle, 0.01, 100
     bpy.context.scene.camera = c
     return c
 

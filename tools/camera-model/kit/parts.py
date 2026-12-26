@@ -238,10 +238,10 @@ def ring_stack(at, parts, segments=112):
     return out
 
 
-def arc_text(body, r, d, size, middle, inwards, length, at, mat="ink_white"):
+def arc_text(body, r, d, size, middle, inwards, length, at, mat="ink_white", stretch=0.82):
     """Lettering on a circle around the lens. [middle]: degrees from +x. [inwards]: its feet towards the middle, as at
     the top; otherwise away from it, as at the bottom. [length]: of the whole along the circle."""
-    flat = text(body, size, (0, 0, 0), mat=mat, length=length)
+    flat = text(body, size, (0, 0, 0), mat=mat, length=length, stretch=stretch, bold=0.02)
     m = math.radians(middle)
     if inwards:
         change = lambda x, y: ((r + y) * math.cos(m - x / r), (r + y) * math.sin(m - x / r), d)
@@ -265,6 +265,26 @@ def dome(name, r, base, bulge, mat, at, segments=48, steps=6):
                for s in range(steps)]
     profile.append((0.05, base + bulge))
     return lathe(name, profile, mat, at, "front", segments)
+
+
+def elements(r, d, bulge, at):
+    """What one sees of the glass in a lens from the front: the rim of a large element, the ring that holds the next one,
+    and that one, small and round, with a hollow one in its middle. Returns the glass, and the ring for the barrel.
+    [r], [d], [bulge] are those of the large one, whose last tenth the bezel hides; the rest is as in the X100V in proportion."""
+    ball = lambda r, bulge: (r * r + bulge * bulge) / (2 * bulge)
+    up = lambda x, r, bulge: bulge - ball(r, bulge) + math.sqrt(ball(r, bulge) ** 2 - x * x)
+    wide, small, last = 0.74 * r, 0.54 * r, 0.27 * r
+    edge = d + up(wide, r, bulge)
+    low = edge - 0.3 * bulge
+    rim = lathe("glass", [(x, d + up(x, r, bulge)) for x in np.linspace(r, wide, 5)], "lens_glass_edge", at, "front", 56)
+    ring = lathe("ring", [(wide + 0.02, edge + 0.02), (wide - 0.25, edge + 0.05), (wide - 0.4, low), (0.65 * r, low - 0.05), (0.63 * r, low - 0.25),
+                          (small + 0.35, low - 0.45), (small + 0.2, low - 0.2), (small, low - 0.25), (small, low - 0.8)], "black_metal", at, "front", 56)
+    # Round towards the viewer it shows the light above, and hollow in the middle the one below.
+    inner, height = small + 0.02, 0.75 * bulge
+    deep = low - 0.75 + up(last, inner, height)
+    shown = [lathe("glass", [(x, low - 0.75 + up(x, inner, height)) for x in np.linspace(inner, last, 6)], "lens_glass", at, "front", 56),
+             lathe("glass", [(x, deep - 0.35 * bulge * (1 - (x / last) ** 2)) for x in (*np.linspace(last, 0, 6, endpoint=False), 0.05)], "lens_glass_inner", at, "front", 56)]
+    return merge([rim, *shown]), ring
 
 
 def leaf(k, lens, at, parent):
@@ -303,14 +323,8 @@ def lens_node(c, root, extra, hoods):
     barrel = ring_stack(at, l.outside) + ring_stack(at, l.inside, 80) + extra(at)
     for body, r, d, size, middle, inwards, length in l.lettering:
         barrel.append(arc_text(body, r, d, size, middle, inwards, length, at))
-    node("lens_barrel", barrel, at, empty)
-    r, d, bulge = l.glass
-    glass = dome("glass", r, d, bulge, "lens_glass", at)
-    for other in ("lens_glass_edge", "lens_glass_inner"):  # rings of different tint, as the coatings of elements behind each other
-        glass.data.materials.append(M[other])
-    for f in glass.data.polygons:
-        ring = f.index // 48
-        f.material_index = 1 if ring < 2 else 0 if ring < 5 else 2
+    glass, ring = elements(*l.glass, at)
+    node("lens_barrel", [*barrel, ring], at, empty)
     node("lens_glass", [glass], at, empty)
     r, d, bulge = l.front_glass
     node("lens_front", [dome("front", r, d, bulge, "lens_front", at)], at, empty)

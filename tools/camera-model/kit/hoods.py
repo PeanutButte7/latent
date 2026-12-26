@@ -67,28 +67,25 @@ def faceted(back, radius=28.4, length=27.2):
     return parts
 
 
-def vented(back, radius=32.5, length=18.0, neck=28.6, slots=6):
-    """Fujifilm LH-X100 on its adapter ring AR-X100: a round hood in two steps. The slots are in the step."""
+def vented(back, radius=32.5, length=18.0, neck=28.6, slots=3):
+    """Fujifilm LH-X100 on its adapter ring AR-X100: a round hood in two steps. The slots are in the step: one
+    below and two above, as in Fujifilm's photograph of it on an X100VI."""
     step, front = back + 0.47 * length, back + length
     wide = radius - 0.7  # it opens a little towards the front
     segments = 120
     parts = [lathe("adapter", [(26.6, 0.0), (27.6, 0.25), (27.6, 2.2), (27.3, 2.5), (26.8, 2.5), (26.8, 3.1)], "silver", (0, 0, back), segments=96),
              lathe("neck", [(neck - 1.6, back + 2.9), (neck - 0.25, back + 2.9), (neck, back + 3.2), (neck, step)], "silver", segments=segments),
              lathe("outside", [(wide - 0.2, step), (wide, step + 0.25), (radius, front - 0.25), (radius - 0.25, front), (radius - 0.95, front)], "silver", segments=segments)]
-    # Fine threads against reflections, inside.
     inside = [(radius - 0.95, front), (radius - 1.15, front - 0.2)]
-    for i in range(5):
-        z = front - 0.9 - i * 1.3
-        inside += [(radius - 1.15 - 0.03 * i, z), (radius - 0.95 - 0.03 * i, z - 0.3)]
-    inside += [(wide - 0.9, step + 1.2)]
+    inside += [(wide - 0.7, step + 1.2)]
     parts.append(lathe("inside", inside, "black", segments=segments))
     parts.append(lathe("inside_neck", [(neck - 1.0, step + 1.2), (neck - 1.2, step), (neck - 1.6, back + 5.2), (24.6, back + 5.0), (24.4, back + 4.6)], "black", segments=segments))
     # The step: silver behind and black in front, with slots right through it.
     share = segments // slots
-    open_ = lambda i: share * 0.2 <= i % share < share * 0.8
-    r_in, r_out = neck + 0.25, wide - 0.95
+    open_ = lambda i: share * 0.12 <= (i + share // 4) % share < share * 0.88
+    r_in, r_out = neck + 0.05, wide - 0.75
     for name, z, mat, down in (("step", step, "silver", True), ("step_in", step + 1.2, "black", False)):
-        lines = [neck - (0 if down else 1.0), r_in, r_out, wide - (0.2 if down else 0.9)]
+        lines = [neck - (0 if down else 1.0), r_in, r_out, wide - (0.2 if down else 0.7)]
         profile = [(r, z) for r in (lines if down else lines[::-1])]
         parts.append(lathe(name, profile, mat, segments=segments, skip=lambda k, i: k == 1 and open_(i)))
     walls_v, walls_f = [], []
