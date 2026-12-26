@@ -92,7 +92,7 @@ fun HomeScreen(
     val imported by media.imported.items.collectAsStateWithLifecycle()
     val status by model.status.collectAsStateWithLifecycle()
     val importable by model.importable.collectAsStateWithLifecycle()
-    val newFiles by media.imports.newFiles.collectAsStateWithLifecycle()
+    val soFar by media.imports.newSoFar.collectAsStateWithLifecycle()
     val paired by graph.link.paired.collectAsStateWithLifecycle()
     val shotsRemaining by graph.shotsRemaining.collectAsStateWithLifecycle()
     val cameraName = paired?.displayName.orEmpty()
@@ -161,7 +161,8 @@ fun HomeScreen(
                     status = current,
                     imports = media.imports,
                     newPhotos = importable.size,
-                    isUpToDate = library.phase == LibraryPhase.Live && library.indexed && library.items.isNotEmpty() && newFiles.isEmpty(),
+                    isUpToDate = library.phase == LibraryPhase.Live && soFar.complete && library.items.isNotEmpty() && soFar.files.isEmpty(),
+                    checking = soFar.takeIf { library.phase == LibraryPhase.Live && !it.complete },
                     onAction = onStatusAction,
                     onImport = { startImport(importable) },
                 )
@@ -183,8 +184,8 @@ fun HomeScreen(
                                 title = stringResource(R.string.library_on_camera),
                                 supporting = when {
                                     onCamera == 0 && !library.indexed -> stringResource(R.string.library_status_reading)
-                                    newFiles.isEmpty() -> photoCount(onCamera)
-                                    else -> stringResource(R.string.home_photos_with_new, photoCount(onCamera), newFiles.size)
+                                    soFar.files.isEmpty() -> photoCount(onCamera)
+                                    else -> stringResource(R.string.home_photos_with_new, photoCount(onCamera), soFar.files.size)
                                 },
                             ) { onOpenLibrary(ViewerSource.Camera) }
                         }
@@ -195,7 +196,10 @@ fun HomeScreen(
                         icon = R.drawable.ic_library_photos,
                         title = stringResource(R.string.library_imported),
                         // Blank for the moment it takes to read, rather than a row that grows.
-                        supporting = imported?.let { photoCount(it.size) } ?: " ",
+                        supporting = imported?.let {
+                            if (it.isEmpty()) stringResource(R.string.home_on_phone_none)
+                            else stringResource(R.string.home_on_phone, photoCount(it.size))
+                        } ?: " ",
                     ) { onOpenLibrary(ViewerSource.Imported) }
                 }
             }

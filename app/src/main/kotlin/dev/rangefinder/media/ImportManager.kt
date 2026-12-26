@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -56,6 +57,14 @@ data class ImportProgress(val key: MediaKey, val fraction: Float)
  * sent, the phone finishes the one before and gets ready for the one after, since both take MediaStore
  * a while in which the camera would have nothing to do.
  */
+/** @param checked how many of the card's [total] files have been looked at. */
+class NewSoFar(
+    val files: List<CameraFile> = emptyList(),
+    val checked: Int = 0,
+    val total: Int = 0,
+    val complete: Boolean = false,
+)
+
 class ImportManager(
     private val library: CameraLibrary,
     private val scheduler: CameraRequestScheduler,
@@ -88,6 +97,16 @@ class ImportManager(
     val newFiles: StateFlow<List<CameraFile>> = combine(library.confirmedFiles, imported) { items, index ->
         if (index == null) emptyList() else items.mapNotNull { it.file.value }.filter(index::isNew)
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** The same while the card is still being read: what was found so far, for somebody who does not want to wait. */
+    val newSoFar: StateFlow<NewSoFar> = combine(library.checkedFiles.conflate(), imported) { checked, index ->
+        NewSoFar(
+            files = if (index == null) emptyList() else checked.files.mapNotNull { it.file.value }.filter(index::isNew),
+            checked = checked.files.size,
+            total = checked.total,
+            complete = checked.complete && index != null,
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, NewSoFar())
 
     @Volatile
     private var transfer: Job? = null

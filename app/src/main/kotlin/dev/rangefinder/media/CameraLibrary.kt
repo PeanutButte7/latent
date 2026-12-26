@@ -39,6 +39,9 @@ import kotlin.time.TimeSource
  * One file on the card. The object stays the same while its [file] info arrives, so the list
  * does not change, and the grid does not recompose, each time one more file is described.
  */
+/** @param total how many files the card holds. @param complete whether all of them have been checked. */
+class CheckedFiles(val files: List<CameraItem> = emptyList(), val total: Int = 0, val complete: Boolean = false)
+
 class CameraItem internal constructor(val handle: MediaHandle, known: CameraFile? = null) {
     /** Stable within the list, and what the viewer route carries. */
     val id: Long get() = handle.value.toLong()
@@ -149,6 +152,16 @@ class CameraLibrary(
         combine(_state, confirmations, scheduler.session) { state, _, session ->
             if (!state.indexed || session == null) emptyList()
             else state.items.filter { it.confirmedIn === session }
+        }
+
+    /**
+     * The files confirmed so far in the current session, newest first. Reading a full card takes minutes, and
+     * the newest files, which are the ones not imported yet, are read first: there is no need to wait.
+     */
+    val checkedFiles: Flow<CheckedFiles> =
+        combine(_state, confirmations, scheduler.session) { state, _, session ->
+            if (session == null) CheckedFiles()
+            else CheckedFiles(state.items.filter { it.confirmedIn === session }, state.items.size, state.indexed)
         }
 
     private val _layoutChanges = MutableStateFlow(0)

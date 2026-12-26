@@ -76,6 +76,8 @@ class HomeStatusTest {
         assertEquals(CardTopic.NewPhotos, topic(connected, queue(ImportStatus.Done), new = 3))
         assertEquals(CardTopic.UpToDate, topic(connected, queue(ImportStatus.Done)))
         assertEquals(CardTopic.None, cardTopic(connected, ImportQueue(), ImportPhase.Idle, 0, isUpToDate = false))
+        assertEquals(CardTopic.Checking, cardTopic(connected, ImportQueue(), ImportPhase.Idle, 0, isUpToDate = false, isChecking = true))
+        assertEquals("what was found is offered at once", CardTopic.NewPhotos, cardTopic(connected, ImportQueue(), ImportPhase.Idle, 2, isUpToDate = false, isChecking = true))
         assertEquals("nothing can be imported", CardTopic.None, topic(status(LinkState.Bluetooth(80)), queue(ImportStatus.Queued), ImportPhase.Waiting, 3))
         assertEquals(CardTopic.None, topic(null, new = 3))
     }

@@ -41,15 +41,19 @@ import dev.rangefinder.media.ImportManager
 import dev.rangefinder.media.ImportPhase
 import dev.rangefinder.media.ImportQueue
 import dev.rangefinder.media.ImportStatus
+import dev.rangefinder.media.NewSoFar
 import dev.rangefinder.media.fraction
 import dev.rangefinder.media.position
 import dev.rangefinder.media.resultLines
 import dev.rangefinder.ui.theme.connected
 
 /** What the card on Home is about. Only one thing at a time, the most pressing. */
-internal enum class CardTopic { None, Help, Importing, ImportPaused, ImportProblems, NewPhotos, UpToDate }
+internal enum class CardTopic { None, Help, Importing, ImportPaused, ImportProblems, NewPhotos, Checking, UpToDate }
 
-internal fun cardTopic(status: ConnectionStatus?, queue: ImportQueue, phase: ImportPhase, newPhotos: Int, isUpToDate: Boolean): CardTopic = when {
+internal fun cardTopic(
+    status: ConnectionStatus?, queue: ImportQueue, phase: ImportPhase, newPhotos: Int, isUpToDate: Boolean,
+    isChecking: Boolean = false,
+): CardTopic = when {
     status?.needsUser == true -> CardTopic.Help
     // Nothing about photos on the camera, nor an import, can be acted on without it.
     status?.canUseCamera != true -> CardTopic.None
@@ -57,6 +61,8 @@ internal fun cardTopic(status: ConnectionStatus?, queue: ImportQueue, phase: Imp
     queue.isActive -> CardTopic.ImportPaused
     queue.count(ImportStatus.Failed) + queue.count(ImportStatus.Refused) > 0 -> CardTopic.ImportProblems
     newPhotos > 0 -> CardTopic.NewPhotos
+    // A full card takes minutes to read. Saying so beats a page that looks as if nothing were new.
+    isChecking -> CardTopic.Checking
     isUpToDate -> CardTopic.UpToDate
     else -> CardTopic.None
 }
@@ -72,6 +78,7 @@ internal fun HomeCard(
     imports: ImportManager,
     newPhotos: Int,
     isUpToDate: Boolean,
+    checking: NewSoFar?,
     onAction: (StatusAction) -> Unit,
     onImport: () -> Unit,
 ) {
@@ -80,7 +87,7 @@ internal fun HomeCard(
     val progress = imports.progress.collectAsState()
     val motion = MaterialTheme.motionScheme
     AnimatedContent(
-        cardTopic(status, queue, phase, newPhotos, isUpToDate),
+        cardTopic(status, queue, phase, newPhotos, isUpToDate, checking != null),
         Modifier.fillMaxWidth(),
         transitionSpec = {
             fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) using
@@ -90,7 +97,7 @@ internal fun HomeCard(
     ) { topic ->
         // What it said last stays while it leaves, instead of counting down to zero.
         val last = remember { Last(status, queue, newPhotos) }
-        if (topic == cardTopic(status, queue, phase, newPhotos, isUpToDate)) last.set(status, queue, newPhotos)
+        if (topic == cardTopic(status, queue, phase, newPhotos, isUpToDate, checking != null)) last.set(status, queue, newPhotos)
         when (topic) {
             CardTopic.None -> Box(Modifier.fillMaxWidth())
             CardTopic.Help -> last.status?.let { shown ->
@@ -127,8 +134,13 @@ internal fun HomeCard(
             }
             CardTopic.NewPhotos -> Card(
                 pluralStringResource(R.plurals.home_new_photos, last.newPhotos, last.newPhotos),
-                stringResource(R.string.home_new_photos_hint),
+                stringResource(if (checking == null) R.string.home_new_photos_hint else R.string.home_new_photos_so_far),
                 action = { Button(onImport) { Text(stringResource(R.string.library_import)) } },
+            )
+            CardTopic.Checking -> Card(
+                stringResource(R.string.home_checking),
+                checking?.takeIf { it.total > 0 }?.let { stringResource(R.string.home_checked, it.checked, it.total) },
+                isNews = false,
             )
             CardTopic.UpToDate -> Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp),

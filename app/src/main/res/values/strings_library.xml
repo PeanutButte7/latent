@@ -2,7 +2,7 @@
 <resources>
     <!-- Home -->
     <string name="library_on_camera">On camera</string>
-    <string name="library_imported">Imported</string>
+    <string name="library_imported">On this phone</string>
     <string name="library_back">Back</string>
     <string name="library_open_remote">Open remote</string>
     <string name="library_open_settings">Settings</string>
@@ -81,7 +81,7 @@
     <string name="library_connect_hint">Connect over Wi-Fi to see the photos on the camera</string>
     <string name="library_camera_empty">No photos on the memory card</string>
     <string name="library_camera_empty_hint">New photos appear here as you take them</string>
-    <string name="library_imported_empty">No imported photos</string>
+    <string name="library_imported_empty">Nothing on this phone yet</string>
     <string name="library_imported_empty_hint">Photos you import from the camera appear here</string>
     <string name="library_action_browse_camera">Show photos on camera</string>
 
@@ -170,7 +170,13 @@
         <item quantity="other">%1$d new photos</item>
     </plurals>
     <string name="home_new_photos_hint">Not on this phone yet</string>
-    <string name="home_up_to_date">All photos are imported</string>
+    <string name="home_new_photos_so_far">Not on this phone yet. Still checking the card</string>
+    <!-- For example "320 of 1631 photos checked" -->
+    <string name="home_checked">%1$d of %2$d photos checked</string>
+    <!-- Under "On this phone". For example "86 photos, imported from the camera" -->
+    <string name="home_on_phone">%1$s, imported from the camera</string>
+    <string name="home_on_phone_none">Photos you import from the camera are kept here</string>
+    <string name="home_up_to_date">All photos are on this phone</string>
     <string name="home_stop">Stop</string>
     <string name="home_import_problems">Some photos were not imported</string>
     <string name="home_no_photos">No photos</string>

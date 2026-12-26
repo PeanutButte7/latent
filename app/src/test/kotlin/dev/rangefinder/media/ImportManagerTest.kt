@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -32,6 +33,19 @@ class ImportManagerTest {
     private val MediaHarness.newNames get() = imports.newFiles.value.map { it.info.fileName }
 
     private suspend fun MediaHarness.finishImports() = imports.queue.first { it.entries.isNotEmpty() && !it.isActive }
+
+    @Test
+    fun `new photos are reported while the card is still being read`() = runTest {
+        val media = MediaHarness(this, folder.newFile())
+        val seen = ArrayList<NewSoFar>()
+        val watching = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { media.imports.newSoFar.collect(seen::add) }
+        media.connect()
+        val whole = media.imports.newSoFar.first { it.complete }
+        watching.cancel()
+        assertTrue("found before the whole card was read", seen.any { it.files.isNotEmpty() && !it.complete && it.checked < it.total })
+        assertEquals(whole.total, whole.checked)
+        assertEquals(media.imports.newFiles.first { it.isNotEmpty() }.map { it.key }, whole.files.map { it.key })
+    }
 
     @Test
     fun `imports what is new, and reports RAW as refused for good`() = runTest {

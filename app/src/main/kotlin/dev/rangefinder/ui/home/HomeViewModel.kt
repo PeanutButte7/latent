@@ -39,7 +39,8 @@ internal class HomeViewModel(private val graph: AppGraph) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** New photos that are not already on their way to the phone. */
-    val importable: StateFlow<List<CameraFile>> = combine(media.imports.newFiles, media.imports.queue) { new, queue ->
+    val importable: StateFlow<List<CameraFile>> = combine(media.imports.newSoFar, media.imports.queue) { soFar, queue ->
+        val new = soFar.files
         val queued = queue.entries.filter { it.status.isActive }.mapTo(HashSet()) { it.key }
         new.filter { it.key !in queued }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
