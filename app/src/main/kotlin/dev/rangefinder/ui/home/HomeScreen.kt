@@ -100,11 +100,10 @@ fun HomeScreen(
     ReportDrawnWhen { status != null }
 
     val scroll = rememberScrollState()
-    // Laid out like the pages of pairing: the model first, its name and state under it, what can be done at the lower edge.
+    // Laid out like the pages of pairing: the model first, its name and state under it, then what can be done.
     Scaffold(topBar = { HomeBar(onOpenSettings) }) { insets ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(top = insets.calculateTopPadding())) {
         Column(
-            // At least as high as the screen, for the buttons and the row to stand at its lower edge, where a thumb is.
             // The end of the page scrolls behind the system's navigation bar, and clear of it.
             Modifier.fillMaxWidth().verticalScroll(scroll).heightIn(min = maxHeight)
                 .padding(bottom = insets.calculateBottomPadding() + 16.dp)
@@ -161,8 +160,7 @@ fun HomeScreen(
                 )
                 HomeStatus(current, cameraName, memory.battery, shotsRemaining)
             }
-            // Takes what the screen has left over, so what follows is at its lower edge.
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(8.dp))
             Section { QuickActions(current, onOpenRemote, onStatusAction) }
             Section(traversal = 2f) { HomeCard(current, media.imports, onStatusAction) }
             Section(traversal = 2f) {
