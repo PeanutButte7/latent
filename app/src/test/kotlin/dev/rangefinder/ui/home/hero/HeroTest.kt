@@ -43,7 +43,7 @@ class HeroTest {
     private val rest = HeroStage.Connected.rest
     private val reach = 84f
 
-    private val HeroStage.rest get() = HeroPose(yaw, pitch, size)
+    private val HeroStand.rest get() = HeroPose(yaw, pitch, size)
 
     private fun screen(part: HeroPart, pose: HeroPose): Offset =
         framing.project(turned((model.parts.getValue(part).center - model.bounds.center) * model.scale, pose.yaw), pose)
@@ -65,7 +65,7 @@ class HeroTest {
                 assertTrue("$point at $pose", point.x in region.left - room..region.right + room)
                 assertTrue("$point at $pose", point.y in region.top - room..region.bottom + room)
             }
-            for (stage in HeroStage.entries) {
+            for (stage in HeroStand.all) {
                 check(stage.rest, 30f)
                 // A corner that sweeps past the line of text below is fine, one that stays there is not.
                 for (yaw in 0..360 step 15) check(stage.rest.copy(yaw = yaw.toFloat()), 60f)
@@ -74,6 +74,12 @@ class HeroTest {
             for ((from, to) in HeroStage.entries.zipWithNext()) for (step in 0..10) {
                 val t = step / 10f
                 check(HeroPose(lerp(from.yaw, to.yaw, t), lerp(from.pitch, to.pitch, t), lerp(from.size, to.size, t)), 30f)
+            }
+            // Between the steps of pairing, and back: any may follow any other, as each of them can fail.
+            for (from in SetupStage.entries) for (to in SetupStage.entries) for (step in 0..10) {
+                val t = step / 10f
+                val yaw = lerp(from.yaw, nearestTurn(from.yaw, to.yaw), t)
+                check(HeroPose(yaw, lerp(from.pitch, to.pitch, t), lerp(from.size, to.size, t)), 60f)
             }
         }
     }
@@ -100,7 +106,7 @@ class HeroTest {
             val model = hooded(hood)
             val space = Rect(width * 0.1f, 196f, width * 0.9f, height - 252f)
             val framing = HeroFraming(width, height, space, model)
-            for (size in HeroStage.entries.map { it.size }) for (yaw in 0..355 step 5) for (pitch in listOf(1, 4, 7, 12, 17, 24, 40, 62)) {
+            for (size in HeroStand.all.map { it.size }.distinct()) for (yaw in 0..355 step 5) for (pitch in listOf(1, 4, 7, 12, 17, 24, 40, 62)) {
                 val pose = HeroPose(yaw.toFloat(), pitch.toFloat(), size)
                 val where = "$hood in $width x $height at $pose"
                 val end = shadowEnd(model, framing, pose)
@@ -131,6 +137,30 @@ class HeroTest {
         assertEquals(HeroStage.entries.map { it.size }, HeroStage.entries.map { it.size }.sorted())
         assertEquals("none larger than its region", 1f, HeroStage.entries.maxOf { it.size }, 0f)
         for (stage in HeroStage.entries) assertTrue(stage.pitch in PITCH_RANGE)
+    }
+
+    @Test
+    fun `each step of pairing shows what it talks about`() {
+        fun faces(stage: SetupStage, way: Float) = turned(Vec3(0f, 0f, way), stage.yaw) dot eyeDirection(stage.pitch)
+        assertTrue("the rear screen, almost straight on", faces(SetupStage.Prepare, -1f) > 0.9f)
+        for (stage in listOf(SetupStage.Intro, SetupStage.Searching, SetupStage.Found, SetupStage.Paired)) {
+            assertTrue("$stage from the front", faces(stage, 1f) > 0.65f)
+        }
+        assertTrue(SetupStage.Intro.size < SetupStage.Prepare.size)
+        assertTrue(SetupStage.Searching.size < SetupStage.Found.size && SetupStage.Found.size < SetupStage.Paired.size)
+        assertEquals("none larger than its space", 1f, SetupStage.entries.maxOf { it.size }, 0f)
+        for (stage in SetupStage.entries) assertTrue(stage.pitch in PITCH_RANGE)
+    }
+
+    @Test
+    fun `the last step of pairing looks like Home when connected, and a blocked one like out of reach`() {
+        fun look(stand: HeroStand) = listOf(stand.yaw, stand.pitch, stand.size, stand.light, stand.isOpen)
+        assertEquals(look(HeroStage.Connected), look(SetupStage.Paired))
+        assertEquals(heroLamp(HeroStage.Connected, null, transferring = false, blink = true), SetupStage.Paired.lamp)
+        assertFalse(SetupStage.Paired.pulses)
+        assertEquals(look(HeroStage.Away), look(SetupStage.Blocked))
+        assertEquals(HeroLamp.Off, SetupStage.Blocked.lamp)
+        assertEquals("saved by name", HeroStand.all.size, HeroStand.all.map { it.name }.toSet().size)
     }
 
     @Test

@@ -1,16 +1,8 @@
 package dev.rangefinder.ui.home.hero
 
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.Paint
-import android.view.TextureView
-import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -26,17 +18,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -49,13 +35,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.rangefinder.AppGraph
 import dev.rangefinder.LocalAppGraph
@@ -80,15 +63,33 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.time.Duration.Companion.milliseconds
 
-/** What the hero has to know for longer than it is on screen. */
-internal class HeroMemory : ViewModel() {
+/**
+ * What the hero has to know for longer than it is on screen.
+ *
+ * @param picture of the model as the last step of pairing left it, for Home to carry on from.
+ */
+internal class HeroMemory(picture: HeroSnapshot? = null) : ViewModel() {
     val photos = NewPhotoWatch()
 
     /** As the camera last said over Bluetooth. Over Wi-Fi it does not say, but it is still the same battery. */
     var battery by mutableStateOf<Int?>(null)
 
     /** The model as it last looked, to stand in for it until it is drawn again. */
-    var picture: HeroSnapshot? = null
+    var picture = picture
+
+    /** Until the model itself has taken the place of the picture that was handed over. */
+    var isHandedOver = picture != null
+}
+
+/** Takes the look of the model from the last step of pairing to Home. Whoever takes it leaves nothing behind. */
+internal object HeroHandover {
+    private var picture: HeroSnapshot? = null
+
+    fun leave(picture: HeroSnapshot) {
+        this.picture = picture
+    }
+
+    fun take(): HeroSnapshot? = picture.also { picture = null }
 }
 
 /** A picture of the model, and what it only fits. */
@@ -96,14 +97,14 @@ internal class HeroSnapshot(val bitmap: ImageBitmap, val size: IntSize, val stag
 
 @Composable
 internal fun rememberHeroMemory(graph: AppGraph): HeroMemory {
-    val memory = viewModel { HeroMemory() }
+    val memory = viewModel { HeroMemory(HeroHandover.take()) }
     LaunchedEffect(memory, graph) { graph.battery.collect { memory.battery = it } }
     return memory
 }
 
 /**
- * Becomes true when the model may be loaded: after the first frames of Home, so that it takes nothing
- * away from them.
+ * Becomes true when the model may be loaded: after the first frames of the screen, so that it
+ * takes nothing away from them.
  */
 @Composable
 internal fun rememberMayStartHero(graph: AppGraph): Boolean {
@@ -120,9 +121,9 @@ internal fun rememberMayStartHero(graph: AppGraph): Boolean {
  * The camera itself, to turn around, and to touch. What it shows comes from the link, the library, the
  * imports and the settings Remote saw last; see docs/DESIGN.md.
  *
- * @param mayStart false while there is something more urgent to load than a 3D engine.
  * An upright drag is left to the page around it.
  *
+ * @param mayStart false while there is something more urgent to load than a 3D engine.
  * @param top how far the view goes on above and [bottom] below the space that is meant for the model, in pixels.
  * @param isInSight false while the page is scrolled so far that nothing of it shows.
  */
@@ -148,57 +149,41 @@ internal fun CameraHero(
     val scheme = MaterialTheme.motionScheme
     val specs = remember(scheme) { HeroSpecs.from(scheme.slowSpatialSpec(), scheme.slowEffectsSpec(), scheme.fastEffectsSpec()) }
     val link by graph.link.state.collectAsStateWithLifecycle()
-    val stage = heroStage(link)
+    val linkStage = heroStage(link)
+    // Handed over by pairing it looks connected, and only leaves for where the link has it once it can be seen to move.
+    var isArriving by remember { mutableStateOf(memory.isHandedOver) }
+    val stage = if (isArriving) HeroStage.Connected else linkStage
     val motion = rememberSaveable(saver = HeroMotion.Saver) { HeroMotion(stage) }
     motion.attach(scope, specs, reduceMotion)
 
-    var renderer by remember { mutableStateOf<HeroRenderer?>(null) }
-    var surface by remember { mutableStateOf<TextureView?>(null) }
-    var kit by remember { mutableStateOf<HeroKit?>(null) }
-    // Null for the first few milliseconds, and until then there is no model: it would change before one's eyes.
-    val look by remember(graph) { graph.settings.cameraLook }.collectAsStateWithLifecycle(null)
-    val model = remember(kit, look) { look?.let { kit?.model(it) } }
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    val framing = remember(model, size, top, bottom) {
-        model?.takeIf { size.width > 0 }?.let {
-            // Narrower than the screen, so that it floats with air on both sides, and its shadow has room.
-            val side = size.width * 0.1f
-            val region = Rect(side, top.toFloat(), size.width - side, (size.height - bottom).toFloat())
-            HeroFraming(size.width.toFloat(), size.height.toFloat(), region, it)
+    val view = rememberHeroViewState(top, bottom)
+    if (isArriving && (view.isShown || HeroRenderer.isUnavailable)) {
+        LaunchedEffect(memory) {
+            memory.isHandedOver = false
+            isArriving = false
         }
     }
-    val appearance = remember { Animatable(0f) }
-    var isShown by remember { mutableStateOf(false) }
 
     // The engine needs up to a second for its first frame, every time Home comes back. Until then the
     // model is seen as it was left.
-    val standIn = remember(size, look) {
-        memory.picture?.takeIf { it.size == size && it.stage == stage && (look == null || it.look == look) }?.bitmap
+    val standIn = remember(view.size, view.look) {
+        memory.picture?.takeIf { it.size == view.size && it.stage == stage && (view.look == null || it.look == view.look) }?.bitmap
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
-        val view = surface
-        if (view != null && isShown && size.width > 0 && size.height > 0) {
-            view.getBitmap(size.width, size.height)?.let {
-                memory.picture = HeroSnapshot(it.asImageBitmap(), size, stage, look ?: CameraLook())
-            }
-        }
-    }
-    if (isShown) LaunchedEffect(appearance) { appearance.animateTo(1f, specs.light) }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { view.picture(stage)?.let { memory.picture = it } }
 
     val imports by graph.media.imports.phase.collectAsStateWithLifecycle()
     val transferring = imports == ImportPhase.Running
     LaunchedEffect(motion, stage) { motion.enter(stage) }
     FollowConnecting(graph, motion, stage)
-    FollowCamera(graph, motion, memory, stage, transferring, reduceMotion) { isShown }
+    FollowCamera(graph, motion, memory, stage, transferring, reduceMotion) { view.isShown }
 
-    val current = renderer
+    val current = view.renderer
     if (current != null) {
-        LaunchedEffect(current, framing) { framing?.let(current::frame) }
-        LaunchedEffect(current, model) { if (model != null) showPictures(graph, motion, current) }
+        LaunchedEffect(current, view.model) { if (view.model != null) showPictures(graph, motion, current) }
     }
 
     val status = stringResource(
-        when (stage) {
+        when (linkStage) {
             HeroStage.Away -> R.string.hero_away
             HeroStage.Nearby -> R.string.hero_nearby
             HeroStage.Connecting -> R.string.hero_connecting
@@ -215,29 +200,25 @@ internal fun CameraHero(
     val openNewest = stringResource(R.string.hero_open_newest)
     val faceFront = stringResource(R.string.hero_face_front)
     val currentOnPart by rememberUpdatedState(onPart)
-    val currentFraming by rememberUpdatedState(framing)
-    val currentModel by rememberUpdatedState(model)
     val reach = with(LocalDensity.current) { 24.dp.toPx() }
 
-    Box(
+    HeroView(
+        view, motion, mayStart, standIn.takeUnless { HeroRenderer.isUnavailable }, isInSight,
         modifier
-            .onSizeChanged { size = it }
-            // Outside of the layer: that moves along with the finger, which would then seem to stand still.
-            .pointerInput(motion) {
+            .pointerInput(motion, view) {
                 awaitEachGesture {
                     touch(
                         motion,
-                        degreesPerPixel = { currentFraming?.degreesPerPixel(motion.pose.zoom) ?: 0f },
+                        degreesPerPixel = { view.degreesPerPixel(motion) },
                         partAt = { position ->
-                            val frame = currentFraming
-                            val shape = currentModel
+                            val frame = view.framing
+                            val shape = view.model
                             if (frame == null || shape == null) null else partAt(position, shape, frame, motion.pose, reach)
                         },
                         onPart = { currentOnPart(it) },
                     )
                 }
             }
-            .graphicsLayer { alpha = if (standIn != null) 1f else appearance.value }
             .semantics(mergeDescendants = true) {
                 contentDescription = description
                 if (bodyAction != null) {
@@ -250,55 +231,7 @@ internal fun CameraHero(
                     CustomAccessibilityAction(faceFront) { motion.returnToRest(); true },
                 )
             },
-    ) {
-        if (standIn != null && !isShown) {
-            val warmth = HeroLight.at(motion.light).warmth
-            Image(standIn, null, Modifier.fillMaxSize(), colorFilter = ColorFilter.colorMatrix(warmthMatrix(warmth)))
-        }
-        if (mayStart || standIn != null || renderer != null) {
-            val assets = LocalContext.current.assets
-            AndroidView(
-                factory = { context ->
-                    val new = HeroRenderer(
-                        assets,
-                        onModel = { kit = it },
-                        onFirstFrame = { isShown = true },
-                        timing = { graph.diagnostics.log("timing", it) },
-                    )
-                    renderer = new
-                    TextureView(context).apply {
-                        isOpaque = false
-                        surfaceTextureListener = new
-                        tag = new
-                        surface = this
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-                onRelease = { (it.tag as HeroRenderer).release() },
-            )
-            if (current != null) DrawWhileVisible(current, motion, isInSight)
-            surface?.let { view -> LaunchedEffect(view) { snapshotFlow { HeroLight.at(motion.light).warmth }.collect(view::tint) } }
-        }
-    }
-}
-
-/** Hands on each frame in which something moves, and none while Home is not in front or the model is out of sight. */
-@Composable
-private fun DrawWhileVisible(renderer: HeroRenderer, motion: HeroMotion, isInSight: () -> Boolean) {
-    val inSight by rememberUpdatedState(isInSight)
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(renderer, motion, lifecycle) {
-        // Not only when resumed: Home is not, while it slides back in.
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            snapshotFlow { if (inSight()) motion.frame else null }.filterNotNull().collect(renderer::submit)
-        }
-    }
-}
-
-/** Colours the finished picture: see [HeroLight.warmth]. */
-private fun TextureView.tint(warmth: Float) {
-    val matrix = ColorMatrix(warmthMatrix(warmth).values)
-    setLayerPaint(Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) })
+    )
 }
 
 @Composable
@@ -392,6 +325,11 @@ private suspend fun showPictures(graph: AppGraph, motion: HeroMotion, renderer: 
 
 private enum class Touch { Undecided, Spin, Scroll, Zoom, Over }
 
+/** For a model that is only to be turned: what [touch] does without anything to press. */
+internal fun Modifier.turnsHero(motion: HeroMotion, view: HeroViewState): Modifier = pointerInput(motion, view) {
+    awaitEachGesture { touch(motion, { view.degreesPerPixel(motion) }, partAt = { null }, onPart = {}) }
+}
+
 /**
  * One gesture, from the first finger down to the last one up. A sideways drag turns the model. An upright one
  * is left alone, for the page to scroll; which of them it is is decided once. A second finger zooms instead.
@@ -472,7 +410,3 @@ private suspend fun AwaitPointerEventScope.touch(
 
 private val PROGRESS_TICK = 200.milliseconds
 private val BLINK = 400.milliseconds
-
-private fun warmthMatrix(warmth: Float) = androidx.compose.ui.graphics.ColorMatrix().apply {
-    setToScale(warmth, (1 + 2 * warmth) / 3, 1f, 1f)
-}

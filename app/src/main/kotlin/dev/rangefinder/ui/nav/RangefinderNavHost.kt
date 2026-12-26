@@ -1,16 +1,12 @@
 package dev.rangefinder.ui.nav
 
-import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
@@ -38,11 +34,15 @@ fun RangefinderNavHost(
     val library = LocalAppGraph.current.media.camera
     val startDestination: Any = remember { if (link.paired.value == null) Pairing else Home }
 
-    val scheme = MaterialTheme.motionScheme
-    val motion = remember(scheme) { SharedAxis(scheme.defaultSpatialSpec(), scheme.defaultEffectsSpec()) }
+    val motion = rememberSharedAxis()
+    val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
 
     NavHost(navController, startDestination) {
-        composable<Pairing> {
+        composable<Pairing>(
+            // It stays as it is while Home fades in over it: both show the same camera in the same place, which would
+            // dim for a moment if one faded out.
+            exitTransition = { if (targetState.destination.hasRoute<Home>()) ExitTransition.KeepUntilTransitionsFinished else null },
+        ) {
             PairingScreen(
                 // Not dropUnlessResumed: a system bonding dialog may have paused the activity.
                 onPaired = {
@@ -54,6 +54,7 @@ fun RangefinderNavHost(
             )
         }
         composable<Home>(
+            enterTransition = { if (initialState.destination.hasRoute<Pairing>()) fadeIn(fade) else null },
             exitTransition = { if (targetState.destination.hasRoute<Library>()) motion.exit(-1) else null },
             popEnterTransition = { if (initialState.destination.hasRoute<Library>()) motion.enter(-1) else null },
         ) {
@@ -127,10 +128,4 @@ fun RangefinderNavHost(
             }
         }
     }
-}
-
-/** Material's shared axis: both screens move the same short way while one fades into the other. 1 is towards the end. */
-private class SharedAxis(private val move: FiniteAnimationSpec<IntOffset>, private val fade: FiniteAnimationSpec<Float>) {
-    fun enter(side: Int) = slideInHorizontally(move) { side * it / 8 } + fadeIn(fade)
-    fun exit(side: Int) = slideOutHorizontally(move) { side * it / 8 } + fadeOut(fade)
 }

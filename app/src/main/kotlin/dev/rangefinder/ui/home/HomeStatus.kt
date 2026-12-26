@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -29,6 +30,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.rangefinder.R
 import dev.rangefinder.ui.common.ConnectIndicator
@@ -73,10 +75,10 @@ internal fun HomeStatus(status: ConnectionStatus?, cameraName: String, battery: 
                 shotsRemaining != null -> pluralStringResource(R.plurals.home_shots_remaining, shotsRemaining, shotsRemaining)
                 else -> ""
             },
-            Modifier.padding(top = 2.dp).then(if (detail != null) Modifier.clearAndSetSemantics {} else Modifier),
+            Modifier.padding(top = DETAIL_GAP).then(if (detail != null) Modifier.clearAndSetSemantics {} else Modifier),
             color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, minLines = 1,
         )
-        Box(Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(PROGRESS_HEIGHT), contentAlignment = Alignment.Center) {
             if (status?.busy == true) {
                 ConnectIndicator(
                     indeterminate = { LinearWavyProgressIndicator(Modifier.fillMaxWidth(), color = progressColor) },
@@ -86,6 +88,16 @@ internal fun HomeStatus(status: ConnectionStatus?, cameraName: String, battery: 
         }
     }
 }
+
+/** What the three lines of [HomeStatus] take, as long as none of them wraps. */
+@Composable
+internal fun homeStatusHeight(): Dp = with(LocalDensity.current) {
+    val type = MaterialTheme.typography
+    type.titleMedium.lineHeight.toDp() + DETAIL_GAP + type.bodyMedium.lineHeight.toDp() + PROGRESS_HEIGHT
+}
+
+private val DETAIL_GAP = 2.dp
+private val PROGRESS_HEIGHT = 20.dp
 
 /** A battery as full as the camera's, and the number. */
 @Composable

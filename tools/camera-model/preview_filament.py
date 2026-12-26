@@ -23,6 +23,7 @@ ASSETS = os.path.join(HERE, "../../app/src/main/assets/hero")
 
 LIGHT = {  # environment and key light in lux, colour of the key light
     "connected": (13500, 38000, (1.0, 0.96, 0.90)),
+    "setup": (10200, 26600, (0.958, 0.96, 0.96)),
     "nearby": (8000, 19000, (0.93, 0.96, 1.0)),
     "away": (5800, 11000, (0.76, 0.86, 1.0)),
 }
@@ -31,6 +32,10 @@ STAGES = {  # yaw (to the other side than here), pitch, size, light, how far the
     "nearby": (-58, 17, 0.78, "nearby", 0),
     "connecting": (-46, 12, 0.86, "nearby", 0),
     "connected": (-28, 7, 1.0, "connected", 1),
+    # While pairing. The other steps stand as one of those above.
+    "intro": (-36, 9, 0.76, "setup", 0),
+    "prepare": (-164, 10, 0.94, "setup", 0),
+    "found": (-18, 7, 0.95, "setup", 0),
 }
 IRIS_TURN = -30
 SIDEBAR = 440  # what the viewer keeps for its settings, also when nobody sees them
@@ -168,7 +173,7 @@ def main():
             del node["mesh"]
     binary = add_file(tree, binary, "shadow.glb", names.index("camera"),
                       {"name": "ground_shadow", "scale": [0.139, 1, 0.054], "translation": [0, 0, 0.007]})
-    lamp = args.lamp or ("green" if args.stage in ("connecting", "connected") else "off")
+    lamp = args.lamp or ("green" if args.stage in ("connecting", "connected", "found") else "off")
     if lamp != "off":
         binary = light_lamps(tree, binary, names, LAMPS[lamp], args.level, -yaw, pitch, scale)
     for name, path, glow in (("screen", args.screen, 1.0), ("iso", args.iso, 0.7)):

@@ -3,6 +3,27 @@ package dev.rangefinder.ui.home.hero
 import dev.rangefinder.link.LinkState
 import dev.rangefinder.link.WifiStep
 
+/** How the model stands by itself: on Home as the link has it ([HeroStage]), while pairing as the step has it ([SetupStage]). */
+internal sealed interface HeroStand {
+    /** No two of all stands have the same. */
+    val name: String
+    val yaw: Float
+    val pitch: Float
+
+    /** How large it is, of what the space for it allows: smaller is further away. */
+    val size: Float
+
+    /** For [HeroLight.at]. */
+    val light: Float
+
+    /** Whether the leaves in the lens are open. */
+    val isOpen: Boolean
+
+    companion object {
+        val all: List<HeroStand> get() = HeroStage.entries + SetupStage.entries
+    }
+}
+
 /**
  * What the link means for the model. Changing from one to another moves it to a new pose: the more of a
  * connection there is, the closer it comes, the more it faces the viewer and the lower it is looked at.
@@ -10,13 +31,11 @@ import dev.rangefinder.link.WifiStep
  * The same numbers are in tools/camera-model/preview_filament.py, which shows them without a phone.
  */
 internal enum class HeroStage(
-    val yaw: Float,
-    val pitch: Float,
-    /** How large it is, of what the space for it allows: smaller is further away. */
-    val size: Float,
-    /** For [HeroLight.at]. */
-    val light: Float,
-) {
+    override val yaw: Float,
+    override val pitch: Float,
+    override val size: Float,
+    override val light: Float,
+) : HeroStand {
     /** Off, out of range, or Bluetooth is not available. Seen from behind, as something put down. */
     Away(-142f, 24f, 0.62f, 0f),
     Nearby(-58f, 17f, 0.78f, HeroLight.NEARBY),
@@ -29,8 +48,47 @@ internal enum class HeroStage(
     Connected(-28f, 7f, 1f, 1f),
     ;
 
-    /** Whether the leaves in the lens are open. */
-    val isOpen get() = this == Connected
+    override val isOpen get() = this == Connected
+}
+
+/**
+ * How the model stands in each step of pairing: from the side, and as close, as what the step talks about needs.
+ * Where a step means the same as a state of the link, it stands as on Home.
+ *
+ * @param lamp what the lamp shows, and [pulses] whether it swells and fades, as it does while connecting.
+ */
+internal enum class SetupStage(
+    override val yaw: Float,
+    override val pitch: Float,
+    override val size: Float,
+    override val light: Float,
+    val lamp: HeroLamp = HeroLamp.Off,
+    val pulses: Boolean = false,
+    override val isOpen: Boolean = false,
+) : HeroStand {
+    /** The first look at it: whole, three-quarters from the front, with room left to come closer. It drifts a little. */
+    Intro(-36f, 9f, 0.76f, 0.7f),
+
+    /** Bluetooth is off, a permission is missing, or something went wrong: out of reach, as on Home. */
+    Blocked(HeroStage.Away),
+
+    /** What to do in the camera's menu: its screen and the buttons next to it, almost straight on and close enough to find them. */
+    Prepare(-164f, 10f, 0.94f, 0.7f),
+
+    /** Looks for the camera: as on Home while connecting, with the lamp at the front in sight. */
+    Searching(HeroStage.Connecting, HeroLamp.Ready, pulses = true),
+
+    /** There it is, and pairing goes on: face to face, and almost as close as it gets. */
+    Found(-18f, 7f, 0.95f, 0.7f, HeroLamp.Ready, pulses = true),
+
+    /** Exactly what Home shows once connected, so that Home can take over from here. */
+    Paired(HeroStage.Connected, HeroLamp.Ready),
+    ;
+
+    constructor(home: HeroStage, lamp: HeroLamp = HeroLamp.Off, pulses: Boolean = false) :
+        this(home.yaw, home.pitch, home.size, home.light, lamp, pulses, home.isOpen)
+
+    val drifts get() = this == Intro
 }
 
 internal fun heroStage(link: LinkState): HeroStage = when (link) {
