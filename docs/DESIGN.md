@@ -8,14 +8,13 @@ component already does by default, the Material default wins.
 
 1. **Native first.** Use Material 3 Expressive components, tokens, shapes, typography and the
    Material motion scheme as they ship. Do not restyle, re-time or wrap a Material component to
-   make it "nicer". No custom colours: everything comes from `MaterialTheme.colorScheme`, with
-   dynamic colour from the wallpaper. No custom fonts.
+   make it "nicer". Everything takes its colours from `MaterialTheme.colorScheme`. No custom fonts.
 2. **Custom only where Material has nothing.** Custom drawing, gestures and motion are allowed
    only for: the live-view surface and its overlays, the shutter button, the settings dial, the
    photo viewer's zoom and swipe-to-dismiss, the last shot's way to its button,
    pinch-to-change-columns in the grid, the grid's masonry layout (the stock one moves photos
-   to other columns when a size changes), and the 3D model of the camera on Home with the way it makes
-   room for the photos, and the sheen over photos that are still loading.
+   to other columns when a size changes), the 3D model of the camera on Home, the battery
+   next to its status (Material has none that shows a level), and the sheen over photos that are still loading.
 3. **The remote screen should feel like the phone's own camera app.** Someone who has used the
    Pixel camera should need no instruction. Same layout logic, same gestures, same vocabulary.
 4. **Status is always honest and visible.** The user always knows whether the camera is connected,
@@ -25,25 +24,54 @@ component already does by default, the Material default wins.
 
 ## Structure
 
-- **Home** has a navigation bar with three destinations, one of which is always selected:
-  - `Home` is the camera alone. A 3D model of it floats over the connection status row, on one surface
-    without a line or a band between them. This is where the app opens.
-  - `On camera` and `Imported` are the photos. The model leaves, and the grid has everything between the
-    status row, now right under the top app bar, and the navigation bar. Back returns to `Home`.
-
-  The top app bar has the camera's name, its battery when known, grid density while there are photos to
-  see, and Settings. A medium floating action button above the navigation bar opens Remote.
-- The navigation bar is Material's short one (`ShortNavigationBar`), in its own colours. Every item has an
-  icon and a label, and the icon is filled while selected. From a width of 600 dp on, the labels stand
-  beside the icons. It stays during a selection; going to another destination ends the selection.
-- **Remote** is full screen, always in the dark theme, edge to edge, screen kept on.
+- **Home** is one page and where the app opens. Everything else is one tap from it, and back returns to it.
+  There is no navigation bar: besides the camera there are only two lists of photos, and neither is
+  a place of its own next to the camera.
+- **On camera** and **Imported** are the two lists, each with all of the screen: a top app bar with a back
+  arrow, the name and the grid density. They slide in a short way over Home while it fades (Material's
+  shared axis), and back out the same way.
+- **Remote** is full screen, edge to edge, screen kept on.
 - **Viewer** is full screen over the library.
 - **Pairing** is a short guided flow shown when no camera is paired.
 - **Settings** is a plain Material list.
 
 Navigation uses predictive back everywhere.
 
-## Home / library
+## Colour
+
+- The app is always dark, whatever the system says, and has one scheme: `RangefinderTheme`. No light theme and
+  no colours from the wallpaper. The page is `surface`, a neutral near-black (#0F1012), for the photos and the
+  camera to stand out, and what lies on it is a step or two lighter: `surfaceContainer` for cards and
+  list items. `window_background` in `themes.xml` is the same colour, so nothing flashes at the start.
+- One accent, `primary`, warm like light on metal. It is for what can be pressed first, and for progress.
+- `colorScheme.connected` is green and means that the camera is connected: the status and battery on
+  Home, progress over the connection, and the lamp on the model. Nothing else is green, and
+  the state is always there in words as well.
+- Text has at least 4.5:1 against what it lies on. No other colours in screens; the pictures behind the controls
+  of Remote and the viewer are the exception, see there.
+
+## Home
+
+From top to bottom, on one surface without lines or bands. The page scrolls if it has to; its top bar stays.
+
+- **The camera's name**, large, and Settings at the other end.
+- **Status**: a battery as full as the camera's, its level, and the link in a word or two: "Connected",
+  "Connecting…", "Nearby", "Off or out of range", or "Not connected" if something is wrong. A quieter line below
+  says more: the step of connecting, what went wrong, or how many shots are left on the card once Remote has seen
+  that. Then a thin progress indicator while connecting. All three lines keep their space when
+  they are empty, so that the camera never moves.
+- **The model of the camera**, as wide as the screen; see below.
+- **Two buttons**, a Material button group: Remote, filled, and Connect, tonal, which is Cancel while connecting
+  and Disconnect while connected. It is disabled when there is nothing to connect to. With large text they
+  stand below each other.
+- **A card about one thing**, the most pressing: what the user has to do for the camera to connect; the
+  import under way, with Stop; what could not be imported; or new photos, with Import. If all photos are
+  imported a quiet line says so. With nothing to say there is no card.
+- **On camera** and **Imported**, as Material list items, with how many photos there are and how many of
+  them are new.
+
+## Photos
+
 
 - Grid density is 1, 2 or 3 columns. A top-bar button cycles it, and pinching the grid changes it.
   The choice persists.
@@ -72,15 +100,14 @@ Navigation uses predictive back everywhere.
 - Badges on a cell: imported (check), RAW, movie. Nothing else.
 - Long-press starts selection; dragging after a long-press extends it. In selection mode the top
   bar shows the count and an Import action.
-- `Import new` is a single prominent action when the camera holds photos this phone has not
-  imported yet. It shows the count.
-- Import progress is a Material progress indicator in the status row and an ongoing notification;
+- Importing everything new is one tap, on the card on Home. The grids only import what is selected.
+- Import progress is a Material progress indicator on Home and over the photos on the camera, and an ongoing notification;
   the grid stays usable during import. What is on screen comes first, and an import carries on where it
   stopped, so its progress never goes back.
-- Imports pause while Remote is open, and both the status row and the notification say so. They carry on
+- Imports pause while Remote is open, and the card on Home, the status row and the notification say so. They carry on
   by themselves the moment it is closed.
-- The status row says how the link is, and offers one action. If there are no photos to show, a message
-  below it, on `Home` and on `On camera`, says what the user can do and has that action instead. It never repeats
+- `On camera` has a status row that says how the link is and offers one action. If there are no photos to show, a message
+  below it says what the user can do and has that action instead. It never repeats
   the row.
 - The camera is called by its model, "X100V", not by its Bluetooth name. Only the list of cameras to
   pair shows what they advertise.
@@ -91,31 +118,32 @@ Navigation uses predictive back everywhere.
   light all change, so that a glance is enough. **Out of reach**: far off, seen from behind and above,
   dim and cool, with everything dark. **In reach over Bluetooth**: closer, its front turned
   part of the way to the viewer, half lit, the lens still closed. **Connecting**: comes closer, lower and
-  round to the front as far as connecting has come. **Connected**: as large as its space allows, a
-  three-quarter view at eye level, fully lit, with the lamp and the rear screen on, and **the lens opens**:
-  nine metal leaves turn out of the way and a glint runs over the glass. They close as soon as the
-  connection goes. **Failed**: shakes its head once.
+  round to the front as far as connecting has come, and its lamp pulses slowly in green. **Connected**: as large
+  as its space allows, a three-quarter view at eye level, fully lit, with the lamp steadily green and the rear screen on, and **the
+  lens opens**: nine metal leaves turn out of the way and a glint runs over the glass. They close as soon
+  as the connection goes. **Failed**: shakes its head once.
+- The lamp next to the viewfinder is the camera's own way of saying this, and glows like an LED: green and steady while
+  connected, pulsing while connecting (a steady half with "remove animations" on), off otherwise. It
+  blinks amber as imported data arrives, and is red when the battery is low.
+- It stands on the page itself. No edge of its view ever shows: its light leaves a soft rim on the dark body, and its
+  shadow has faded to nothing before the view ends, in every pose. That limits its size (`HeroFraming`). Brought
+  so close by the fingers that the shadow would reach the lower end, the shadow fades as a whole.
 - It looks like the user's own camera: Settings has a choice of lens hoods, the short round one or the
   square one with slots, and none to begin with. What else may be chosen later belongs in the same place
   (`CameraLook`). A hood is part of the lens: a tap on it opens Remote.
 - It shows only what the app knows, and what it does not know stays neutral. The rear screen has the
-  newest photo that is already on the phone, the dials and the ISO window have what Remote saw last, the
-  lamp blinks as imported data arrives and is red when the battery is low, and a photo taken presses the
-  shutter button.
+  newest photo that is already on the phone, the dials and the ISO window have what Remote saw last,
+  and a photo taken presses the shutter button.
 - A sideways drag turns it 1:1, all the way round. Let go it runs on, and a finger catches it. It stays
   where it was left until a double tap or a change of the link takes it back, the short way round. A pinch
-  brings it closer. An upright drag does nothing on `Home`.
+  brings it closer. An upright drag scrolls the page.
 - Its parts are buttons: lens and shutter button open Remote, the rear screen opens the newest photo, and
-  the body does what the status row offers. **Nothing on it ever takes a photo.** Each part gives way under
+  the body connects, or does what else is needed for that, and opens Remote while connected. **Nothing on it ever takes a photo.** Each part gives way under
   the finger at once. All of them are actions for TalkBack as well.
 - Turning by itself is slower than other motion, as it is a large thing, and has no bounce. From one state
   to another it is slower still, and a tap does not stop it. With "remove animations" on it is simply in
   its new pose, with the lens open or closed. The finger still turns it.
-- Only the navigation bar and back move it out of the way and bring it back, in one movement without bounce:
-  it leaves upwards, getting smaller, and the status row and the photos follow. Scrolling the photos never
-  brings it back.
-- The first frame of `Home` comes first: the 3D engine starts after it, and the model then fades in. If the
-  app returns straight to the photos, they come before the model. It is
+- The first frame of `Home` comes first: the 3D engine starts after it, and the model then fades in. It is
   drawn only when something about it changes, never while out of sight, and by a thread of its own.
 - There is no model where there is no room for it, such as on a phone held sideways, and none
   while pairing. If the phone cannot draw it, its space stays empty and everything else works.

@@ -3,7 +3,9 @@
 `app/src/main/assets/hero/` holds what the hero on Home shows, all of it made by the scripts here:
 
 - `camera.glb`: the model, by `build_camera.py`
-- `shadow.glb`: the soft shadow on the ground, by the same script
+- `shadow.glb`: the soft shadow on the ground, by the same script. It ends 18 mm past the camera (`SHADOW_REACH`), which
+  `HeroFraming` in the app has to know for the shadow to stay inside its view
+- `glow.glb`: the light around a lamp that is on, by the same script
 - `studio_ibl.ktx`: the light of the studio around it, by `studio.py` and Filament's `cmgen`
 
 No model, photograph, texture or logo from elsewhere is in them. The lettering is Blender's built-in font.
@@ -21,7 +23,8 @@ cp /tmp/ibl/studio/studio_ibl.ktx app/src/main/assets/hero/
 ```
 
 `preview_filament.py` renders the model with Filament's own viewer, in the app's light, without a phone:
-`--stage away`, `nearby` or `connected` for how it stands in each state, `--open 0.5` for the lens, `--hood round` or `slotted` for a hood.
+`--stage away`, `nearby`, `connecting` or `connected` for how it stands in each state, `--open 0.5` for the lens, `--hood round` or `slotted` for a hood,
+`--lamp` and `--level` for the lamp and how far its pulse is. The numbers for light and poses are copies of those in `HeroLight.kt` and `HeroStage.kt`.
 `preview.py` does so with Blender. `tools/hero-shots.sh` takes pictures of the app itself on an emulator.
 
 ## Using another model
@@ -39,6 +42,6 @@ to face +Z and the top +Y, as is usual in glTF. A node the model does not have i
 | `dial_shutter` | turned around its own Y axis: `A` at rest, then a step of 360/17 degrees for each mark |
 | `iso_window` | its material `iso` shows the ISO through the emissive texture |
 | `dial_ev` | turned likewise: 0 at rest, a step of 18 degrees for each third |
-| `lamp`, `lamp_front` | their material `lamp` lights up through its emissive colour |
+| `lamp`, `lamp_front` | their material `lamp` lights up through its emissive colour, with `glow.glb` in front of it |
 
 The origin of a node is what it turns around. The marks are in `DialMarks.kt` and `build_camera.py`.
