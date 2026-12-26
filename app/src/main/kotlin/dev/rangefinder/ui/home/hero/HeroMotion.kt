@@ -50,6 +50,8 @@ internal data class HeroFrame(
     /** How bright the lamp is, 0 to 1. */
     val lampLevel: Float,
     val screen: Float,
+    /** The cameras around it on the first page of pairing. Null while it is alone. */
+    val row: HeroRowFrame? = null,
 )
 
 /** The motion of the theme, made fit for something as large as the model. */
@@ -157,9 +159,6 @@ internal class HeroMotion(
     /** Where it is in passing: 0 on stage, on the way to 1 as it leaves, and from -1 as the next one comes. */
     private val passing = MovingValue(0f)
 
-    /** Of the [HeroStand.isLifeSize] stands: see [HeroFraming.lifeSize]. */
-    private var lifeSize = 1f
-    private val restSize get() = if (stage.isLifeSize) (stage.size * lifeSize).coerceAtMost(1f) else stage.size
     private val lightLevel = MovingValue(stage.light)
     private val press = MovingValue(0f)
     private val shutter = MovingValue(0f)
@@ -196,10 +195,6 @@ internal class HeroMotion(
     /** How much of it is to be seen in passing, 0 to 1. */
     val presence get() = (1 - (abs(passing.value) - PASSING_CLEAR) / (PASSING_GONE - PASSING_CLEAR)).coerceIn(0f, 1f)
 
-    /** Goes up whenever a finger does something with it. */
-    var touches = 0
-        private set
-
     /** Read this in a `snapshotFlow`: it emits once for each frame in which something moved. */
     val frame
         get() = HeroFrame(
@@ -223,7 +218,7 @@ internal class HeroMotion(
     /** Whether it has arrived where it stands by itself, and nobody holds it otherwise. */
     val isSettled
         get() = abs(pose.yaw - nearestTurn(pose.yaw, restYaw)) < 0.5f && abs(pose.pitch - restPitch) < 0.5f &&
-            abs(pose.zoom - restSize) < 0.005f && abs(light - stage.light) < 0.02f &&
+            abs(pose.zoom - stage.size) < 0.005f && abs(light - stage.light) < 0.02f &&
             abs(opening.value - (if (stage.isOpen) 1f else 0f)) < 0.02f && glint.value < 0.02f
 
     /** The link or the step has changed. The model travels to its new rest pose, whatever anybody did with it. */
@@ -235,7 +230,7 @@ internal class HeroMotion(
         restPitch = new.pitch
         lightLevel.animateTo(scope, new.light, specs.light)
         goToRest(specs.travel)
-        move(size, restSize, specs.travel)
+        move(size, stage.size, specs.travel)
         if (new.isOpen != wasOpen) open(new.isOpen)
     }
 
@@ -332,19 +327,10 @@ internal class HeroMotion(
         if (passing.value != 0f || passing.isMoving) passing.animateTo(scope, 0f, if (reduceMotion) specs.light else specs.travel)
     }
 
-    /** What [HeroFraming.lifeSize] says of the model that is there now. */
-    fun standAt(lifeSize: Float) {
-        if (lifeSize == this.lifeSize) return
-        this.lifeSize = lifeSize
-        if (!stage.isLifeSize) return
-        if (size.isMoving) move(size, restSize, specs.travel) else size.set(restSize)
-    }
-
     // --- Under a finger ---
 
     /** Only what somebody threw: on its own way to a new pose it does not stop for a tap. */
     fun catchSpin() {
-        touches++
         if (!held) return
         yaw.stop()
         pitch.stop()
@@ -352,7 +338,6 @@ internal class HeroMotion(
     }
 
     fun spinBy(yawDegrees: Float, pitchDegrees: Float) {
-        touches++
         held = true
         // Where it has drifted to is where the finger found it.
         yaw.set(yaw.value + sway.value + yawDegrees)
@@ -375,7 +360,6 @@ internal class HeroMotion(
     }
 
     fun zoomBy(factor: Float) {
-        touches++
         held = true
         zoom.set(rubberBandZoom(zoom.value, factor, ZOOM_RANGE.start, ZOOM_RANGE.endInclusive))
     }

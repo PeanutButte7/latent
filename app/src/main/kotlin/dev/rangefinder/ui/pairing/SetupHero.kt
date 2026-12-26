@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -19,11 +18,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -41,11 +40,13 @@ import dev.rangefinder.ui.home.hero.HeroHandover
 import dev.rangefinder.ui.home.hero.HeroMotion
 import dev.rangefinder.ui.home.hero.HeroPicture
 import dev.rangefinder.ui.home.hero.HeroRenderer
+import dev.rangefinder.ui.home.hero.HeroRow
 import dev.rangefinder.ui.home.hero.HeroSpecs
 import dev.rangefinder.ui.home.hero.HeroStage
 import dev.rangefinder.ui.home.hero.HeroView
 import dev.rangefinder.ui.home.hero.HeroViewState
 import dev.rangefinder.ui.home.hero.MovingValue
+import dev.rangefinder.ui.home.hero.RowLayout
 import dev.rangefinder.ui.home.hero.SetupStage
 import dev.rangefinder.ui.home.hero.isoPicture
 import dev.rangefinder.ui.home.hero.rememberHeroViewState
@@ -72,12 +73,16 @@ internal data class SetupPlace(val top: Int, val scroll: ScrollState)
 @Stable
 internal class SetupHero(val motion: HeroMotion, val view: HeroViewState, val room: Dp) {
     private lateinit var scope: CoroutineScope
-    private lateinit var specs: HeroSpecs
+    lateinit var specs: HeroSpecs
+        private set
     private var reduceMotion = false
     private var place by mutableStateOf<SetupPlace?>(null)
     val changes = HeroChanges(motion, view)
 
-    /** On the first page, where all cameras there are come by. */
+    /** All cameras there are, for the first page. Null if there is only one, which then simply stands there. */
+    val row: HeroRow? get() = view.row
+
+    /** On the first page. */
     var isIntro by mutableStateOf(false)
         private set
 
@@ -118,7 +123,7 @@ internal class SetupHero(val motion: HeroMotion, val view: HeroViewState, val ro
         isIntro = stage == SetupStage.Intro
         if (isIntro) picked = null
         motion.enter(stage)
-        motion.drift(stage.drifts)
+        motion.drift(stage.drifts && row == null)
         motion.pulse(stage.pulses)
         motion.lamp = stage.lamp
     }
@@ -154,32 +159,6 @@ internal fun rememberSetupHero(): SetupHero? {
         .also { it.attach(rememberCoroutineScope(), specs, rememberReduceMotion()) }
 }
 
-/**
- * The cameras that come by on the first page, in turn. None if there is only one, or without motion: then the first one
- * simply stands there.
- */
-@Composable
-internal fun rememberIntroCast(): List<RosterCamera> {
-    val models by LocalAppGraph.current.heroCameras.collectAsStateWithLifecycle()
-    val reduceMotion = rememberReduceMotion()
-    return models.orEmpty().takeIf { it.size > 1 && !reduceMotion }.orEmpty()
-}
-
-/**
- * Which camera it is that comes by. It fades with the camera itself. Not for TalkBack: it would talk every few seconds, over
- * a page that somebody listens to.
- */
-@Composable
-internal fun ShownCameraName(hero: SetupHero, modifier: Modifier = Modifier) {
-    Text(
-        hero.view.shown?.displayName.orEmpty(),
-        modifier.fillMaxWidth().graphicsLayer { alpha = hero.view.appearance.value * hero.motion.presence }.clearAndSetSemantics {},
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelLarge,
-        textAlign = TextAlign.Center,
-    )
-}
-
 /** Behind the pages, which take the touches: see [SetupPage]. For TalkBack it is not there, as it says nothing the page does not. */
 @Composable
 internal fun SetupHeroView(hero: SetupHero) {
@@ -188,8 +167,8 @@ internal fun SetupHeroView(hero: SetupHero) {
     val end = with(density) { (hero.room + BELOW_HERO).roundToPx() }
     val view = hero.view
     val renderer = view.renderer
-    // As on Home before Remote has seen the camera, and for each camera anew. The rear screen stays dark.
-    if (renderer != null) LaunchedEffect(renderer, view.kit) { renderer.show(HeroPicture.Iso, isoPicture(null)) }
+    // As on Home before Remote has seen the camera. The rear screen stays dark.
+    if (renderer != null) LaunchedEffect(renderer) { renderer.show(HeroPicture.Iso, isoPicture(null)) }
 
     val models = LocalAppGraph.current.heroCameras.collectAsStateWithLifecycle().value.orEmpty()
     val picked = hero.picked
@@ -200,29 +179,47 @@ internal fun SetupHeroView(hero: SetupHero) {
     }
     // For when the phone is turned: the same camera again, and not the first one.
     var last by rememberSaveable { mutableStateOf<RosterCamera?>(null) }
-    view.shown?.let { SideEffect { last = it } }
-    view.lifeSize?.let { LaunchedEffect(hero, it) { hero.motion.standAt(it) } }
+    (view.row?.middle ?: view.shown)?.let { SideEffect { last = it } }
 
-    val cast = rememberIntroCast()
+    val row = remember(view, models) { if (models.size > 1) HeroRow(models, view) else null }
+    val reduceMotion = rememberReduceMotion()
+    val specs = hero.specs
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val framing = view.framing
+    SideEffect {
+        view.row = row
+        row?.attach(scope, specs, reduceMotion)
+        row?.onTick = { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) }
+        framing?.let {
+            row?.halfWidth = it.halfOfRow
+            row?.pixelsPerCamera = RowLayout.STEP * it.pixelsPerUnitOfRow
+        }
+    }
     val isIntro = hero.isIntro
+    val isInSight = { hero.top + end > 0 }
     if (view.isShown) {
-        LaunchedEffect(hero, wanted, isIntro, cast, models) {
-            when {
-                wanted != null -> hero.changes.to(wanted)
-                // Whichever it was stays for the steps in between.
-                !isIntro -> Unit
-                cast.isNotEmpty() -> hero.changes.cycle(cast)
-                else -> models.firstOrNull()?.let { hero.changes.to(it) }
+        LaunchedEffect(hero, wanted, isIntro, row) {
+            if (isIntro && row != null) {
+                hero.changes.finish()
+                hero.motion.drift(false)
+                row.play(isInSight)
+            } else {
+                // Whichever is in the middle stays for the steps in between.
+                row?.leave()
+                val next = wanted ?: models.firstOrNull().takeIf { isIntro }
+                if (next != null) hero.changes.to(next)
             }
         }
     }
     HeroView(
         view = view,
         motion = hero.motion,
+        cameras = models.size,
         camera = wanted ?: last?.takeIf { it in models } ?: models.firstOrNull(),
         mayStart = rememberMayStartHero(LocalAppGraph.current),
         standIn = null,
-        isInSight = { hero.top + end > 0 },
+        isInSight = isInSight,
         modifier = Modifier.offset { IntOffset(0, hero.top - above) }
             .fillMaxWidth().height(ABOVE_HERO + hero.room + BELOW_HERO).clearAndSetSemantics {},
     )

@@ -55,6 +55,7 @@ import dev.rangefinder.ui.common.PermissionStatus
 import dev.rangefinder.ui.common.groupedListColors
 import dev.rangefinder.ui.common.rememberPermissionState
 import dev.rangefinder.ui.home.hero.SetupStage
+import dev.rangefinder.ui.home.hero.spinsRow
 import dev.rangefinder.ui.home.hero.turnsHero
 import dev.rangefinder.ui.home.homeHeroTop
 
@@ -240,9 +241,10 @@ private fun HeroPage(
             val place = SetupPlace(with(LocalDensity.current) { (padding.calculateTopPadding() + lower).roundToPx() }, scroll)
             LaunchedEffect(hero, stage, place) { hero.show(stage, place) }
         }
+        val row = hero.row.takeIf { stage == SetupStage.Intro }
+        val touch = if (row != null) Modifier.spinsRow(row) else Modifier.turnsHero(hero.motion, hero.view)
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(scroll)) {
-            Spacer(Modifier.fillMaxWidth().height(lower + hero.room).turnsHero(hero.motion, hero.view))
-            if (stage == SetupStage.Intro && rememberIntroCast().isNotEmpty()) ShownCameraName(hero, Modifier.padding(horizontal = 16.dp))
+            Spacer(Modifier.fillMaxWidth().height(lower + hero.room).then(touch))
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
                 content()

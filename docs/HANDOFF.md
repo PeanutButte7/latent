@@ -167,17 +167,32 @@ shadow in every pose and in between, following the page), compiled and linted, a
 ## One model per camera, 2026-12-26
 
 The app loads `hero/<id>.glb` through a roster (`RosterCamera`), of which only the X100V has a file. The paired camera chooses the
-model, with a stand-in from its family, and the intro shows all there are, in turn (`HeroChanges`). `docs/DESIGN.md` has the rules,
+model, with a stand-in from its family, and the intro shows all there are, in a row (next section). `docs/DESIGN.md` has the rules,
 `tools/camera-model/README.md` what a file needs. Unit tested, compiled and linted. **Never run**, and the loading of a second model
 beside the frames (`HeroRenderer.prepare`, Filament's `asyncBeginLoad`) is not covered by any test. To look at:
 
-- With the one file: intro, pairing and Home exactly as before, but for the words of the intro.
-- With a copy of `x100v.glb` as `xt5.glb` (**not to be committed**): the intro changes about every six seconds, with the name below. The log says
-  `hero: xt5 loaded ahead in … ms, … longest piece … ms`, which is for how long the drift may stand still, and `hero: next model on
-  stage after … ms`, during which nothing is to be seen. Leave it for ten laps and compare `dumpsys meminfo`: it must not grow.
-- "Get started" in the middle of a change, and turning the phone. A finger on the camera holds the change up.
+- With the one file: intro, pairing and Home exactly as before, but for the words of the intro. No row.
 - `debug.rangefinder.demo-model` gives the demo camera another name: `X-T5`, `X-T30 II`, `GFX100S`. The hood is gone from Settings then.
 - "Open library" for a camera that is not the X100V: Home has to take over with the same model.
+
+## The row of cameras in the intro, 2026-12-26
+
+Replaces the change every six seconds and the name below it. `docs/DESIGN.md` has the rules. `RowPhysics` is how it moves, `RowLayout` its shape, `RowCast`
+who stands in it and what is loaded, `HeroRow` puts them together, and `HeroRenderer` draws a `HeroRowFrame`. Unit tested: the physics, the shape, the loading
+with ten cameras over two minutes against a made-up renderer. The shape and the haze were looked at in Filament's desktop viewer with copies of the X100V.
+**Never run in the app**, neither on an emulator nor on a phone. To try it with one file, copy `x100v.glb` to the other ids of the roster (**not to be committed**). To look at:
+
+- Ten copies: no camera pops up or is missing, by itself and in the hardest flick. The neighbours' darkest parts and their shadows must melt into the page: if they are
+  lighter or bluish, `HAZE_COLOR` is off. That it becomes the page's colour is measured for the desktop viewer only.
+- The log: `hero: xt5 loaded ahead in … ms; longest piece … ms; load …, … models there` (never more than 6), and about every ten seconds
+  `hero: at rest after … frames …, … us each on its thread, … at worst, up to … models` (3 or 4 on a phone).
+- Leave it for ten laps and compare `dumpsys meminfo`: it must not grow.
+- "Get started" at rest, in the middle of a move, in a spin and with a finger on it; back at once and later; turning the phone.
+- Two copies, and "remove animations".
+- An upright drag that starts on the cameras scrolls the page, also on a row that was just caught.
+
+If it feels wrong: `HeroRow.STAY` is the rest, `RowPhysics.PUSH` and `PUSHED_HOLD` the move by itself, `FRICTION` how far a flick goes, `HOLD` and `DAMPING` the stop after it,
+`RowLayout.STEP`, `BACK` and `TURN` the shape, and `HeroRenderer`'s `HAZE` how much the sides fade.
 
 ## The X100V measured, 2026-12-26
 

@@ -41,6 +41,7 @@ import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
 import com.google.android.filament.utils.KTX1Loader
 import com.google.android.filament.utils.Utils
+import dev.rangefinder.settings.CameraLook
 import dev.rangefinder.settings.LensHood
 import dev.rangefinder.ui.common.RosterCamera
 import kotlinx.coroutines.CompletableDeferred
@@ -63,18 +64,21 @@ internal enum class HeroPicture(val node: String, val material: String) {
  * Draws the model into a [TextureView] with Filament, on a thread of its own: the main thread neither
  * waits for the engine to start nor for a frame. Nothing is drawn unless [submit] brings something new.
  *
- * There is one model on stage at a time. Another one is loaded behind it with [prepare] and takes its place with [bringOn].
+ * There is one model on stage at a time. Another one is loaded behind it with [prepare] and takes its place with [bringOn]. Or there is a
+ * row of them: then the [HeroFrame] says who stands where, and [free] and [alone] take away those that are not needed any more.
  *
  * Use from the main thread. The callbacks come there, too.
  *
  * @param first the camera to begin with.
+ * @param hasRow whether more than one is ever to be seen at once.
  * @param onModel a model is loaded and on stage. Nothing is drawn before [frame] is called, whose [HeroFraming.model]
  *   says how it is to look.
  */
 internal class HeroRenderer(
     private val assets: AssetManager,
-    first: RosterCamera,
-    private val onModel: (HeroKit) -> Unit,
+    first: HeroFigure,
+    hasRow: Boolean,
+    private val onModel: (HeroFigure, HeroKit) -> Unit,
     private val onFirstFrame: () -> Unit,
     private val timing: (String) -> Unit,
 ) : TextureView.SurfaceTextureListener {
@@ -101,6 +105,8 @@ internal class HeroRenderer(
     /** Who waits for a model to be loaded, and for the first picture of the one that has just come on. */
     private var loading: CompletableDeferred<Boolean>? = null
     private var arriving: CompletableDeferred<Boolean>? = null
+    private var loads = 0
+    private var longestPiece = Duration.ZERO
 
     // Of the main thread.
     private val asked = HashSet<CompletableDeferred<Boolean>>()
@@ -111,7 +117,7 @@ internal class HeroRenderer(
         running++
         handler.post {
             val studio = try {
-                Studio(assets, first)
+                Studio(assets, first, hasRow)
             } catch (e: IOException) {
                 return@post failed(e)
             } catch (e: RuntimeException) { // What Filament throws if there is no usable GPU.
@@ -120,12 +126,13 @@ internal class HeroRenderer(
                 return@post failed(e)
             }
             this.studio = studio
-            timing("hero: model loaded after ${created.elapsedNow().inWholeMilliseconds} ms (${first.id})")
+            timing("hero: model loaded after ${created.elapsedNow().inWholeMilliseconds} ms (${first.camera.id})")
             surface?.let { swapChain = studio.engine.createSwapChain(it, SwapChainFlags.CONFIG_TRANSPARENT) }
             Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
+            val kit = studio.kitOf(first)
             main.post {
                 isUnavailable = false
-                if (!released) onModel(studio.kit)
+                if (!released && kit != null) onModel(first, kit)
             }
         }
     }
@@ -153,11 +160,18 @@ internal class HeroRenderer(
     }
 
     /**
-     * Loads the model of [camera] while the one on stage goes on. Reading the file does not touch the thread that draws; what
-     * only that one may do is cut into pieces, with frames in between. One that was prepared before and not brought
-     * on is dropped. False if there is no such model.
+     * Loads [figure] while what is on stage goes on. Reading the file does not touch the thread that draws; what
+     * only that one may do is cut into pieces, with frames in between. One that is still being loaded is dropped. Returns at once if
+     * it is there already, and null if there is no such model.
      */
-    suspend fun prepare(camera: RosterCamera): Boolean {
+    suspend fun prepare(figure: HeroFigure): HeroKit? {
+        var kit: HeroKit? = null
+        if (ask { answer ->
+                kit = studio?.kitOf(figure)
+                answer.give(kit != null)
+            }
+        ) return kit
+        val camera = figure.camera
         val began = TimeSource.Monotonic.markNow()
         val file = withContext(Dispatchers.IO) {
             try {
@@ -166,9 +180,9 @@ internal class HeroRenderer(
                 timing("hero: no ${camera.id}: $e")
                 null
             }
-        } ?: return false
+        } ?: return null
         val read = began.elapsedNow()
-        return ask { answer ->
+        val isLoaded = ask { answer ->
             val studio = studio ?: return@ask answer.give(false)
             loading?.give(false)
             loading = answer
@@ -194,44 +208,56 @@ internal class HeroRenderer(
                     return
                 }
                 loading = null
-                timing(
-                    "hero: ${camera.id} loaded ahead in ${began.elapsedNow().inWholeMilliseconds} ms, " +
-                        "${read.inWholeMilliseconds} of it reading; longest piece ${longest.inWholeMilliseconds} ms",
-                )
+                kit = studio.kitOf(figure)
+                // A row loads one every other second for as long as it is there.
+                if (++loads <= LOADS_TOLD || longest > longestPiece) {
+                    timing(
+                        "hero: ${camera.id} loaded ahead in ${began.elapsedNow().inWholeMilliseconds} ms, " +
+                            "${read.inWholeMilliseconds} of it reading; longest piece ${longest.inWholeMilliseconds} ms; " +
+                            "load $loads, ${studio.count} models there",
+                    )
+                }
+                longestPiece = maxOf(longestPiece, longest)
                 answer.give(true)
             }
-            piece { studio.beginNext(camera, file) }
+            piece { studio.beginNext(figure, file) }
             handler.postDelayed({
                 piece { studio.fillNext() }
                 textures()
             }, BETWEEN_PIECES)
         }
+        return if (isLoaded) kit else null
     }
 
     /**
-     * Puts the model that was prepared in the place of the one on stage, which is freed. Returns once it has been drawn, or
-     * false if there is none. Whoever calls this sees to it that nobody sees it happen.
+     * Puts [figure], which was prepared, in the place of the one on stage, which is freed. Returns once it has been drawn, or
+     * false if it is not there. Whoever calls this sees to it that nobody sees it happen.
+     *
+     * @param onStage it is now. Nothing is drawn until [frame] is called for it.
      */
-    suspend fun bringOn(): Boolean {
+    suspend fun bringOn(figure: HeroFigure, onStage: () -> Unit): Boolean {
         val began = TimeSource.Monotonic.markNow()
         val done = ask { answer ->
-            val kit = studio?.changeOver() ?: return@ask answer.give(false)
+            if (studio?.kitOf(figure) == null) return@ask answer.give(false)
+            studio?.alone(figure)
             arriving?.give(false)
             arriving = answer
-            main.post { if (!released) onModel(kit) }
+            main.post { if (!released) onStage() }
         }
         if (done) timing("hero: next model on stage after ${began.elapsedNow().inWholeMilliseconds} ms")
         return done
     }
 
-    /** Frees a model that was prepared and is not needed after all. */
-    fun dropPrepared() {
-        post {
-            loading?.give(false)
-            loading = null
-            studio?.dropNext()
-        }
+    /** [figure], which is loaded, is the only one from now on. */
+    fun alone(figure: HeroFigure) = post {
+        loading?.give(false)
+        loading = null
+        studio?.alone(figure)
+        redraw()
     }
+
+    /** None of them is in the frames that come. */
+    fun free(figures: Collection<HeroFigure>) = post { figures.forEach { studio?.free(it) } }
 
     /** Has the render thread do [block], which sees to an answer. False if the renderer ends before there is one. */
     private suspend fun ask(block: (CompletableDeferred<Boolean>) -> Unit): Boolean {
@@ -328,8 +354,10 @@ internal class HeroRenderer(
         isScheduled = false
         val studio = studio ?: return
         val chain = swapChain ?: return
-        // Meant for the model that has just gone. The next one follows.
-        if (framing?.model?.camera != studio.kit.camera) return
+        val row = latest?.row
+        // Meant for the model that has just gone. The next one follows. A row that is complete is seen the same whoever leads it.
+        val lead = if (row == null) studio.front else row.lead
+        if (framing?.model?.camera != lead?.camera && (row == null || row.spread < 1f)) return
         val began = System.nanoTime()
         studio.apply(latest ?: return, framing ?: return, viewWidth, viewHeight)
         if (!studio.renderer.beginFrame(chain, vsync)) {
@@ -345,29 +373,39 @@ internal class HeroRenderer(
             it.give(true)
             arriving = null
         }
-        pace.drew(began)
+        pace.drew(began, row?.standings?.size ?: 1)
         if (extraFrames > 0) {
             extraFrames--
             schedule()
         }
     }
 
-    /** Reports each movement once it is over, and shows that nothing is drawn in between. */
+    /** Reports each movement once it is over, and shows that nothing is drawn in between. Those of a row, which never ends, together. */
     private inner class Pace(private val timing: (String) -> Unit) {
         private var frames = 0
         private var first = 0L
         private var last = 0L
         private var working = 0L
+        private var worst = 0L
+        private var most = 0
         private val report = Runnable {
-            timing("hero: at rest after $frames frames in ${(last - first) / 1_000_000} ms, ${working / 1000 / frames} us each on its thread")
+            if (most > 1 && last - first < ROW_REPORT) return@Runnable
+            timing(
+                "hero: at rest after $frames frames in ${(last - first) / 1_000_000} ms, ${working / 1000 / frames} us each on its thread, " +
+                    "${worst / 1000} at worst, up to $most models",
+            )
             frames = 0
             working = 0
+            worst = 0
+            most = 0
         }
 
-        fun drew(began: Long) {
+        fun drew(began: Long, models: Int) {
             if (frames++ == 0) first = began
             last = System.nanoTime()
             working += last - began
+            worst = maxOf(worst, last - began)
+            most = maxOf(most, models)
             handler.removeCallbacks(report)
             handler.postDelayed(report, 500)
         }
@@ -376,6 +414,12 @@ internal class HeroRenderer(
     companion object {
         /** In milliseconds: about a frame. */
         private const val BETWEEN_PIECES = 16L
+
+        /** How many loads are in the log. After that only those that hold up the thread for longer than any before. */
+        private const val LOADS_TOLD = 12
+
+        /** In nanoseconds. */
+        private const val ROW_REPORT = 10_000_000_000L
 
         /**
          * How many there are, with those that are still being taken down on their thread. A screen waits for 0 before it
@@ -394,24 +438,29 @@ private fun CompletableDeferred<Boolean>.give(answer: Boolean) {
     complete(answer)
 }
 
-/** The model on stage, the light around it and the camera that looks at it. Belongs to one thread. */
-private class Studio(assets: AssetManager, first: RosterCamera) {
+/** The models on stage, the light around them and the camera that looks at them. Belongs to one thread. */
+private class Studio(assets: AssetManager, first: HeroFigure, private val hasRow: Boolean) {
     val engine: Engine
     val renderer: Renderer
     val view: View
-    val kit get() = body.kit
+
+    /** Who is there when there is no row. */
+    var front: HeroFigure? = null
+        private set
+    val count get() = bodies.size
 
     private val scene: Scene
     private val camera: Camera
     private val cameraEntity: Int
     private val materials: UbershaderProvider
     private val loader: AssetLoader
-    private var body: Body
+    private val bodies = HashMap<HeroFigure, Body>()
 
-    /** What waits behind the stage. */
+    /** Who waits behind the stage. */
     private var next: Next? = null
-    private val shadow: FilamentAsset
-    private val shadowLook: MaterialInstance?
+
+    /** One for each camera that is in sight at the same time. */
+    private val shadows: List<Shadow>
     private val glow: FilamentAsset
     private val glowLook: MaterialInstance?
     private val light: IndirectLight
@@ -420,6 +469,11 @@ private class Studio(assets: AssetManager, first: RosterCamera) {
     private val key: Int
     private val glint: Int
     private var hasGlint = false
+    private var iso: Bitmap? = null
+
+    private class Shadow(val asset: FilamentAsset, val look: MaterialInstance?) {
+        var isShown = true
+    }
 
     private class Node(val entity: Int, val rest: FloatArray)
 
@@ -428,13 +482,19 @@ private class Studio(assets: AssetManager, first: RosterCamera) {
     private val shadowMatrix = FloatArray(16)
     private val glowMatrix = FloatArray(16)
     private var lastLight: HeroLight? = null
+    private val haze = View.FogOptions().apply {
+        heightFalloff = 0f
+        enabled = true
+    }
 
     /** One camera: its file once all of it is loaded, and what the app does something with in there. */
     private inner class Body(camera: RosterCamera, val asset: FilamentAsset) {
         val hoods: Map<LensHood, Int> = LensHood.entries.mapNotNull { hood -> hood.node?.let(::find)?.let { hood to it } }.toMap()
 
-        /** Those in the scene. All of them, as loaded. */
-        val shownHoods: MutableSet<LensHood> = hoods.keys.toMutableSet()
+        /** Those in the scene. */
+        val shownHoods = HashSet<LensHood>()
+        var isOnStage = false
+            private set
         val kit: HeroKit
         val shadowPlace = FloatArray(16)
         val parts: Map<String, Node>
@@ -484,16 +544,30 @@ private class Studio(assets: AssetManager, first: RosterCamera) {
             return (all.find { it.name == material } ?: all.lastOrNull())?.takeIf { it.material.hasParameter("emissiveFactor") }
         }
 
-        fun destroy() {
+        fun enter() {
+            if (isOnStage) return
+            isOnStage = true
+            scene.addEntities(asset.entities)
+            shownHoods += hoods.keys
+        }
+
+        fun leave() {
+            if (!isOnStage) return
+            isOnStage = false
             scene.removeEntities(asset.entities)
+            shownHoods.clear()
+        }
+
+        fun destroy() {
+            leave()
             loader.destroyAsset(asset)
             // Only now does no material use them any more.
             textures.values.forEach(engine::destroyTexture)
         }
     }
 
-    /** A camera that is being loaded: [body] is there when all of it is. */
-    private class Next(val camera: RosterCamera, val asset: FilamentAsset, var resources: ResourceLoader?, var body: Body? = null)
+    /** A camera that is being loaded. */
+    private class Next(val figure: HeroFigure, val asset: FilamentAsset, var resources: ResourceLoader?)
 
     init {
         Filament.init()
@@ -536,14 +610,20 @@ private class Studio(assets: AssetManager, first: RosterCamera) {
 
         materials = UbershaderProvider(engine)
         loader = AssetLoader(engine, materials, EntityManager.get())
-        body = Body(first, load(assets, first.file))
-        shadow = load(assets, "hero/shadow.glb")
-        shadowLook = pictureOf(shadow)
+        bodies[first] = Body(first.camera, load(assets, first.camera.file))
+        front = first
+        shadows = List(if (hasRow) RowCast.MOST_SHOWN else 1) { load(assets, "hero/shadow.glb").let { Shadow(it, pictureOf(it)) } }
+        for (shadow in shadows) {
+            shadow.isShown = true
+            scene.addEntities(shadow.asset.entities)
+        }
         glow = load(assets, "hero/glow.glb")
         glowLook = pictureOf(glow)
+        scene.addEntities(glow.entities)
 
         key = EntityManager.get().create()
-        LightManager.Builder(LightManager.Type.DIRECTIONAL).direction(0.55f, -0.75f, -0.62f).castShadows(true).build(engine, key)
+        LightManager.Builder(LightManager.Type.DIRECTIONAL).direction(0.55f, -0.75f, -0.62f).castShadows(true)
+            .shadowOptions(LightManager.ShadowOptions().apply { if (hasRow) shadowFar = SHADED_TO }).build(engine, key)
         scene.addEntity(key)
         glint = EntityManager.get().create()
         LightManager.Builder(LightManager.Type.POINT).falloff(8f).build(engine, glint)
@@ -555,36 +635,38 @@ private class Studio(assets: AssetManager, first: RosterCamera) {
         resources.loadResources(loaded)
         resources.destroy()
         loaded.releaseSourceData()
-        scene.addEntities(loaded.entities)
         return loaded
     }
 
     // The next camera, in the order of these. The first two hold the thread up for as long as they take.
 
     /** Reads the file: its nodes and materials, and room for what they are made of. */
-    fun beginNext(camera: RosterCamera, file: ByteBuffer) {
+    fun beginNext(figure: HeroFigure, file: ByteBuffer) {
         dropNext()
-        val asset = loader.createAsset(file) ?: throw IOException("Not a glTF file: ${camera.file}")
-        next = Next(camera, asset, resources = null)
+        val asset = loader.createAsset(file) ?: throw IOException("Not a glTF file: ${figure.camera.file}")
+        next = Next(figure, asset, resources = null)
     }
 
     /** Fills in the shapes, and has Filament's own threads begin with the pictures. */
     fun fillNext() {
         val next = next ?: return
         val resources = ResourceLoader(engine, true).also { next.resources = it }
-        if (!resources.asyncBeginLoad(next.asset)) throw IOException("Cannot load ${next.camera.file}")
+        if (!resources.asyncBeginLoad(next.asset)) throw IOException("Cannot load ${next.figure.camera.file}")
     }
 
     /** Takes over the pictures that are ready. True once all of them are, and the camera can come on. */
     fun finishNext(): Boolean {
         val next = next ?: return false
-        val resources = next.resources ?: return next.body != null
+        val resources = next.resources ?: return false
         resources.asyncUpdateLoad()
         if (resources.asyncGetLoadProgress() < 1f) return false
         resources.destroy()
         next.resources = null
         next.asset.releaseSourceData()
-        next.body = Body(next.camera, next.asset)
+        val body = Body(next.figure.camera, next.asset)
+        this.next = null
+        iso?.let { show(HeroPicture.Iso, it, body) }
+        bodies.put(next.figure, body)?.destroy()
         return true
     }
 
@@ -595,17 +677,23 @@ private class Studio(assets: AssetManager, first: RosterCamera) {
             it.asyncCancelLoad()
             it.destroy()
         }
-        dropped.body?.destroy() ?: loader.destroyAsset(dropped.asset)
+        loader.destroyAsset(dropped.asset)
     }
 
-    /** The next camera comes on, and the one before is gone for good. Null if none is ready. */
-    fun changeOver(): HeroKit? {
-        val new = next?.body ?: return null
-        next = null
-        body.destroy()
-        body = new
-        scene.addEntities(new.asset.entities)
-        return new.kit
+    /** Null if it is not loaded. */
+    fun kitOf(figure: HeroFigure): HeroKit? = bodies[figure]?.kit
+
+    /** All others are gone for good. */
+    fun alone(figure: HeroFigure) {
+        if (figure !in bodies) return
+        dropNext()
+        (bodies.keys - figure).forEach(::free)
+        front = figure
+    }
+
+    fun free(figure: HeroFigure) {
+        bodies.remove(figure)?.destroy()
+        if (front == figure) front = null
     }
 
     /** What shadow.glb and glow.glb are drawn with: a picture whose colour and opacity can be set. They cast no shadow. */
@@ -646,7 +734,17 @@ private class Studio(assets: AssetManager, first: RosterCamera) {
         return if (low.x > high.x) null else Bounds((low + high) * 0.5f, (high - low) * 0.5f)
     }
 
+    /** The ISO is the same on every camera, also on those that are loaded later. */
     fun show(picture: HeroPicture, bitmap: Bitmap) {
+        if (picture == HeroPicture.Iso) {
+            iso = bitmap
+            bodies.values.forEach { show(picture, bitmap, it) }
+        } else {
+            front?.let(bodies::get)?.let { show(picture, bitmap, it) }
+        }
+    }
+
+    private fun show(picture: HeroPicture, bitmap: Bitmap, body: Body) {
         val material = body.pictures[picture] ?: return
         val texture = Texture.Builder().width(bitmap.width).height(bitmap.height).levels(1)
             .sampler(Texture.Sampler.SAMPLER_2D).format(Texture.InternalFormat.SRGB8_A8).build(engine)
@@ -661,44 +759,90 @@ private class Studio(assets: AssetManager, first: RosterCamera) {
 
     fun apply(frame: HeroFrame, framing: HeroFraming, width: Int, height: Int) {
         view.viewport = Viewport(0, 0, width, height)
-        val model = framing.model
-        putOn(model.look.hood)
+        val row = frame.row
         val pose = frame.pose
-        val (left, right, bottom, top) = framing.frustum(pose.zoom, NEAR)
-        camera.setProjection(Camera.Projection.PERSPECTIVE, left, right, bottom, top, NEAR, FAR)
+        val (left, right, bottom, top) = framing.frustum(pose.zoom, NEAR, row?.spread ?: 0f)
+        camera.setProjection(Camera.Projection.PERSPECTIVE, left, right, bottom, top, NEAR, if (hasRow) ROW_FAR else FAR)
         val eye = eyeDirection(pose.pitch) * HeroFraming.DISTANCE
         camera.lookAt(eye.x.toDouble(), eye.y.toDouble(), eye.z.toDouble(), 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+        applyLight(HeroLight.at(frame.light))
+        if (hasRow) applyHaze(row)
 
-        val center = model.bounds.center
+        if (row != null) return applyRow(row, frame, framing)
+        val body = bodies[front ?: return] ?: return
+        stand(listOf(body))
+        val model = framing.model
         val size = model.scale * if (frame.pressed == HeroPart.Body) 1 - 0.025f * frame.press else 1f
-        Matrix.setRotateM(rootMatrix, 0, pose.yaw, 0f, 1f, 0f)
+        place(body, model, size, pose.yaw, Vec3(0f, 0f, 0f), shadows.first(), framing.shadowOpacity(pose))
+        moveParts(body, model, frame)
+        applyLamp(body, frame, model)
+        applyGlint(frame, model, eye)
+    }
+
+    /** Only the lead does anything but stand there: it is on its way to or from a page where it is alone. */
+    private fun applyRow(row: HeroRowFrame, frame: HeroFrame, framing: HeroFraming) {
+        val there = row.standings.filter { it.figure in bodies }.take(shadows.size)
+        stand(there.map { bodies.getValue(it.figure) })
+        var hasLead = false
+        there.forEachIndexed { index, (figure, at) ->
+            val body = bodies.getValue(figure)
+            val isLead = figure == row.lead
+            val model = body.kit.model(if (figure.camera.takesHoods) row.look else CameraLook())
+            val (scale, up) = framing.inRow(model, if (isLead) row.spread else 1f)
+            val yaw = (if (isLead) frame.pose.yaw else SetupStage.Intro.yaw) + at.turn
+            place(body, model, scale, yaw, Vec3(at.x, up, -at.back), shadows[index], 1f)
+            val own = if (isLead) frame else frame.copy(lamp = HeroLamp.Off, lampLevel = 0f, pressed = null, shutter = 0f, opening = 0f, screen = 0f)
+            moveParts(body, model, own)
+            // While the row stands no lamp is on, and the glow is for one that stands in the middle.
+            if (isLead) applyLamp(body, own, model) else light(body, own)
+            hasLead = hasLead || isLead
+        }
+        if (!hasLead) glowLook?.setParameter("baseColorFactor", 0f, 0f, 0f, 0f)
+    }
+
+    /** Exactly [those] are in the scene. */
+    private fun stand(those: List<Body>) {
+        for (body in bodies.values) if (body in those) body.enter() else body.leave()
+        shadows.forEachIndexed { index, shadow ->
+            val isShown = index < those.size
+            if (isShown == shadow.isShown) return@forEachIndexed
+            shadow.isShown = isShown
+            if (isShown) scene.addEntities(shadow.asset.entities) else scene.removeEntities(shadow.asset.entities)
+        }
+    }
+
+    /** Turned by [yaw] around its own middle, which is [at] there in the world, with its shadow below it. */
+    private fun place(body: Body, model: HeroModel, size: Float, yaw: Float, at: Vec3, shadow: Shadow, opacity: Float) {
+        putOn(body, model.look.hood)
+        val center = model.bounds.center
+        Matrix.setIdentityM(rootMatrix, 0)
+        Matrix.translateM(rootMatrix, 0, at.x, at.y, at.z)
+        Matrix.rotateM(rootMatrix, 0, yaw, 0f, 1f, 0f)
         Matrix.scaleM(rootMatrix, 0, size, size, size)
         Matrix.translateM(rootMatrix, 0, -center.x, -center.y, -center.z)
         engine.transformManager.let { it.setTransform(it.getInstance(body.asset.root), rootMatrix) }
         Matrix.multiplyMM(shadowMatrix, 0, rootMatrix, 0, body.shadowPlace, 0)
-        engine.transformManager.let { it.setTransform(it.getInstance(shadow.root), shadowMatrix) }
-        shadowLook?.setParameter("baseColorFactor", 1f, 1f, 1f, framing.shadowOpacity(pose))
+        engine.transformManager.let { it.setTransform(it.getInstance(shadow.asset.root), shadowMatrix) }
+        shadow.look?.setParameter("baseColorFactor", 1f, 1f, 1f, opacity)
+    }
 
+    private fun moveParts(body: Body, model: HeroModel, frame: HeroFrame) {
         fun pressOf(part: HeroPart) = if (frame.pressed == part) frame.press else 0f
         val unit = 2 * model.bounds.half.x
-        place("lens") { Matrix.translateM(it, 0, 0f, 0f, -LENS_WAY * unit * pressOf(HeroPart.Lens)) }
-        place("rear_screen") { Matrix.translateM(it, 0, 0f, 0f, SCREEN_WAY * unit * pressOf(HeroPart.RearScreen)) }
+        move(body, "lens") { Matrix.translateM(it, 0, 0f, 0f, -LENS_WAY * unit * pressOf(HeroPart.Lens)) }
+        move(body, "rear_screen") { Matrix.translateM(it, 0, 0f, 0f, SCREEN_WAY * unit * pressOf(HeroPart.RearScreen)) }
         val down = maxOf(pressOf(HeroPart.ShutterButton), frame.shutter)
-        place("shutter_button") { Matrix.translateM(it, 0, 0f, -SHUTTER_WAY * unit * down, 0f) }
-        place("dial_shutter") { Matrix.rotateM(it, 0, frame.shutterDial, 0f, 1f, 0f) }
-        place("dial_ev") { Matrix.rotateM(it, 0, frame.exposureDial, 0f, 1f, 0f) }
-        for (leaf in LEAVES) place(leaf) { Matrix.rotateM(it, 0, IRIS_TURN * frame.opening, 0f, 0f, 1f) }
-
-        applyLight(HeroLight.at(frame.light))
-        applyLamp(frame, model)
+        move(body, "shutter_button") { Matrix.translateM(it, 0, 0f, -SHUTTER_WAY * unit * down, 0f) }
+        move(body, "dial_shutter") { Matrix.rotateM(it, 0, frame.shutterDial, 0f, 1f, 0f) }
+        move(body, "dial_ev") { Matrix.rotateM(it, 0, frame.exposureDial, 0f, 1f, 0f) }
+        for (leaf in LEAVES) move(body, leaf) { Matrix.rotateM(it, 0, IRIS_TURN * frame.opening, 0f, 0f, 1f) }
         body.pictures[HeroPicture.RearScreen]?.let {
             val glow = frame.screen * SCREEN_GLOW
             it.setParameter("emissiveFactor", glow, glow, glow)
         }
-        applyGlint(frame, model, eye)
     }
 
-    private fun putOn(new: LensHood) {
+    private fun putOn(body: Body, new: LensHood) {
         for ((hood, entity) in body.hoods) {
             if (hood == new) {
                 if (body.shownHoods.add(hood)) scene.addEntity(entity)
@@ -708,11 +852,23 @@ private class Studio(assets: AssetManager, first: RosterCamera) {
         }
     }
 
-    private inline fun place(name: String, change: (FloatArray) -> Unit) {
+    private inline fun move(body: Body, name: String, change: (FloatArray) -> Unit) {
         val node = body.parts[name] ?: return
         node.rest.copyInto(nodeMatrix)
         change(nodeMatrix)
         engine.transformManager.let { it.setTransform(it.getInstance(node.entity), nodeMatrix) }
+    }
+
+    /**
+     * Never off, only out of the way of a camera that is alone: switching it would make Filament build its shaders again, in the middle of
+     * a movement.
+     */
+    private fun applyHaze(row: HeroRowFrame?) {
+        val left = 1 - (row?.spread ?: 0f)
+        haze.distance = if (row == null) 2 * ROW_FAR.toFloat() else HAZE_FROM + HAZE_BACKS_OFF * left
+        haze.density = HAZE + (HAZE_LEAVING - HAZE) * left
+        haze.color = FloatArray(3) { HAZE_COLOR[it] * HAZE_STUDIO / light.intensity }
+        view.fogOptions = haze
     }
 
     private fun applyLight(new: HeroLight) {
@@ -729,10 +885,9 @@ private class Studio(assets: AssetManager, first: RosterCamera) {
      * Lights the lamps, with a soft glow around the one that looks at the viewer: a picture right in front of it,
      * turned to the viewer. Filament's own bloom would also glow around the metal, and end at the edge of the view.
      */
-    private fun applyLamp(frame: HeroFrame, model: HeroModel) {
+    private fun applyLamp(body: Body, frame: HeroFrame, model: HeroModel) {
+        light(body, frame)
         val level = frame.lampLevel
-        val core = frame.lamp.core
-        for (lamp in body.lamps) lamp.setParameter("emissiveFactor", core.red * level, core.green * level, core.blue * level)
         val pose = frame.pose
         val eye = eyeDirection(pose.pitch)
         val front = turned(Vec3(0f, 0f, 1f), pose.yaw) dot eye
@@ -747,6 +902,13 @@ private class Studio(assets: AssetManager, first: RosterCamera) {
         Matrix.rotateM(glowMatrix, 0, -pose.pitch, 1f, 0f, 0f)
         Matrix.scaleM(glowMatrix, 0, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE)
         engine.transformManager.let { it.setTransform(it.getInstance(glow.root), glowMatrix) }
+    }
+
+    /** The lamps themselves. */
+    private fun light(body: Body, frame: HeroFrame) {
+        val level = frame.lampLevel
+        val core = frame.lamp.core
+        for (lamp in body.lamps) lamp.setParameter("emissiveFactor", core.red * level, core.green * level, core.blue * level)
     }
 
     /** A small light where the front of the lens mirrors it to the viewer, however the model is turned. */
@@ -770,8 +932,9 @@ private class Studio(assets: AssetManager, first: RosterCamera) {
     fun destroy() {
         scene.indirectLight = null
         dropNext()
-        body.destroy()
-        loader.destroyAsset(shadow)
+        bodies.values.forEach(Body::destroy)
+        bodies.clear()
+        shadows.forEach { loader.destroyAsset(it.asset) }
         loader.destroyAsset(glow)
         materials.destroyMaterials()
         materials.destroy()
@@ -794,6 +957,30 @@ private class Studio(assets: AssetManager, first: RosterCamera) {
     private companion object {
         const val NEAR = 1.0
         const val FAR = 20.0
+
+        /** Of a row, whose cameras come from further off. */
+        const val ROW_FAR = 32.0
+
+        /** The one lamp's shadows, for the one in front to have all of their precision. They fade out before the neighbours. */
+        const val SHADED_TO = 7.5f
+
+        /**
+         * The haze that makes the cameras of a row fade into the page, by how far they are from the viewer: it begins right behind the one
+         * in front, and takes 43 % of its neighbours and 85 % of theirs. When the others leave it gets so dense that nothing is left of them.
+         */
+        const val HAZE_FROM = 6.15f
+        const val HAZE = 0.4f
+        const val HAZE_LEAVING = 3.4f
+
+        /** One in front that turns reaches further back. */
+        const val HAZE_BACKS_OFF = 0.4f
+
+        /**
+         * What becomes the colour of the page after Filament's tone curve, in a studio of [HAZE_STUDIO] lux: measured in its desktop viewer.
+         * The brighter the studio, the brighter it makes the haze.
+         */
+        val HAZE_COLOR = floatArrayOf(0.0475f, 0.0505f, 0.0568f)
+        const val HAZE_STUDIO = 10_200f
 
         // How far the parts give way, in widths of the model.
         const val LENS_WAY = 0.012f

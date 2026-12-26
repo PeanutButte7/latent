@@ -2,7 +2,6 @@ package dev.rangefinder.ui.home.hero
 
 import dev.rangefinder.ui.common.RosterCamera
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -17,8 +16,6 @@ internal interface HeroCast {
 
     /** What was prepared takes the place of what is there, and has been drawn when this returns. */
     suspend fun bringOn(): Boolean
-
-    fun dropPrepared()
 }
 
 /**
@@ -31,7 +28,7 @@ internal interface HeroCast {
  * different cameras, which would look like a mistake in the model. It leaves with the spring of a turn and comes with the
  * slower one of a change of stage, so the exit is the quicker half.
  *
- * What takes time is done beforehand, while the camera only drifts: see [HeroRenderer.prepare].
+ * What takes time is done beforehand, while the camera still stands there: see [HeroRenderer.prepare].
  */
 internal class HeroChanges(private val motion: HeroMotion, private val cast: HeroCast) {
     /** A change that is under way ends properly before the next begins. */
@@ -42,30 +39,8 @@ internal class HeroChanges(private val motion: HeroMotion, private val cast: Her
         if (cast.shown != camera && cast.prepare(camera)) change()
     }
 
-    /**
-     * All [cameras] in turn, for ever, from the one that is there. None that somebody has just touched is taken from
-     * under their finger: it stays until it was left alone for a while.
-     */
-    suspend fun cycle(cameras: List<RosterCamera>) = one.withLock {
-        var left = cameras
-        try {
-            while (true) {
-                delay(BEFORE_LOADING)
-                val next = following(cast.shown, left) ?: break
-                if (!cast.prepare(next)) {
-                    left = left - next
-                    continue
-                }
-                do {
-                    val before = motion.touches
-                    delay(STAY)
-                } while (motion.touches != before || motion.isSpinning)
-                change()
-            }
-        } finally {
-            cast.dropPrepared()
-        }
-    }
+    /** Returns once no change is under way. */
+    suspend fun finish() = one.withLock {}
 
     /** Given up half-way, the camera that is there by then turns back to where it stands. */
     private suspend fun change() {
@@ -76,16 +51,4 @@ internal class HeroChanges(private val motion: HeroMotion, private val cast: Her
             motion.arrive()
         }
     }
-
-    private companion object {
-        /** In milliseconds: until it has arrived, and has hardly begun to drift. Then nobody sees a frame that comes late. */
-        const val BEFORE_LOADING = 1000L
-
-        /** For how long it then stands there: with the way there and back about six seconds for each. */
-        const val STAY = 4000L
-    }
 }
-
-/** Whose turn it is after [shown]. Null if there is nobody else. */
-internal fun following(shown: RosterCamera?, cameras: List<RosterCamera>): RosterCamera? =
-    cameras.getOrNull((cameras.indexOf(shown) + 1) % cameras.size.coerceAtLeast(1)).takeIf { it != shown }

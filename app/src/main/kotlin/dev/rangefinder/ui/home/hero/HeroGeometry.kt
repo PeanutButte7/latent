@@ -2,6 +2,8 @@ package dev.rangefinder.ui.home.hero
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.util.lerp
 import dev.rangefinder.settings.CameraLook
 import dev.rangefinder.settings.LensHood
 import dev.rangefinder.ui.common.RosterCamera
@@ -129,15 +131,28 @@ internal class HeroFraming(val width: Float, val height: Float, val region: Rect
         minOf(region.height / (tall * MARGIN), region.width / wide, shadow)
     }
 
-    /** On screen, how large something is that is one unit of the model's file, as the model fits its space. */
-    private val scaleOnScreen get() = pixelsPerUnit * model.scale
+    /** How a row of cameras is seen in the same space: as if there was an X100V in the middle, whichever it is. */
+    private val ofRow by lazy { HeroFraming(width, height, region, X100V) }
+
+    /** Half of what the view shows of a row from side to side at the distance of its middle, in units of the world. */
+    val halfOfRow get() = width / 2 / pixelsPerUnitOfRow
+
+    /** On screen, at the distance of the middle of a row. */
+    val pixelsPerUnitOfRow get() = ofRow.pixelsPerUnit * SetupStage.Intro.size
 
     /**
-     * How large this model has to be, of what fits its space, to be to an X100V that just fits the same space as the two
-     * cameras are in life. Goes by their files, which are all in metres.
+     * How [model] stands in a row: all of them on the same ground, and as large to each other as they are in life, by their files, which
+     * are in metres. Only one too tall for the space is smaller.
+     *
+     * @param spread 1 for in a row, 0 for alone, and in between on the way.
+     * @return its scale, and how far above the middle of the view it is, in units of the world.
      */
-    fun lifeSize(): Float =
-        if (model.camera == RosterCamera.X100V) 1f else HeroFraming(width, height, region, X100V).scaleOnScreen / scaleOnScreen
+    fun inRow(model: HeroModel, spread: Float): Pair<Float, Float> {
+        val tallest = region.height / pixelsPerUnitOfRow / PERSPECTIVE_ROOM
+        val scale = lerp(model.scale, min(X100V.scale, tallest / (2 * model.foot.half.y)), spread)
+        val foot = (model.foot.center.y - model.foot.half.y - model.bounds.center.y) * scale
+        return scale to spread * (-X100V.bounds.half.y * X100V.scale - foot)
+    }
 
     /**
      * How much of the shadow to show. All of it in any pose in which the model has the size it stands at. With
@@ -156,8 +171,14 @@ internal class HeroFraming(val width: Float, val height: Float, val region: Rect
     /** Of the model. A little high, as the end of the body that is turned to the viewer reaches further down. */
     private val center = region.center - Offset(0f, LIFT * pixelsPerUnit)
 
-    /** What the viewer sees at distance [near]: left, right, bottom, top. For an off-centre projection. */
-    fun frustum(zoom: Float, near: Double): DoubleArray {
+    /**
+     * What the viewer sees at distance [near]: left, right, bottom, top. For an off-centre projection.
+     *
+     * @param spread as in [inRow].
+     */
+    fun frustum(zoom: Float, near: Double, spread: Float = 0f): DoubleArray {
+        val pixelsPerUnit = if (spread == 0f) pixelsPerUnit else lerp(pixelsPerUnit, ofRow.pixelsPerUnit, spread)
+        val center = if (spread == 0f) center else lerp(center, ofRow.center, spread)
         val unit = near / (DISTANCE * pixelsPerUnit * zoom)
         return doubleArrayOf(-center.x * unit, (width - center.x) * unit, -(height - center.y) * unit, center.y * unit)
     }
@@ -199,7 +220,7 @@ internal class HeroFraming(val width: Float, val height: Float, val region: Rect
         /** The angles and points in between those that are tried. */
         private const val SHADOW_ROOM = 1.02f
 
-        /** The size of an X100V, in metres, for others to be compared with. */
+        /** The size of an X100V, in metres, for others to stand next to. */
         private val X100V = HeroModel(Bounds(Vec3(0f, 0.0373f, 0.0075f), Vec3(0.0684f, 0.0375f, 0.0292f)), emptyMap())
     }
 }

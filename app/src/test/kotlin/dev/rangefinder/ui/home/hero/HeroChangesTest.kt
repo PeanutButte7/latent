@@ -12,12 +12,10 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -43,10 +41,6 @@ class HeroChangesTest {
             assertEquals("nor while it is drawn", 0f, motion.presence, 0f)
             return true
         }
-
-        override fun dropPrepared() {
-            prepared = null
-        }
     }
 
     /** Frames that take the virtual time they stand for. */
@@ -64,18 +58,6 @@ class HeroChangesTest {
     private fun CoroutineScope.motion(reduceMotion: Boolean = false) = HeroMotion(SetupStage.Intro).also {
         // Those of the theme.
         it.attach(this, HeroSpecs(spring(1f, 200f), spring(1f, 50f), spring(1f, 800f), spring(1f, 3800f)), reduceMotion)
-    }
-
-    @Test
-    fun `all of them come by in order, for ever, and never more than one waits`() = run { test ->
-        val motion = motion()
-        val cast = FakeCast(X100V, motion)
-        val cycle = launch { HeroChanges(motion, cast).cycle(listOf(X100V, X100VI, XT5)) }
-        test.advanceTimeBy(45_000)
-        assertEquals(listOf(X100V, X100VI, XT5, X100V, X100VI, XT5, X100V), cast.seen.take(7))
-        assertTrue("${cast.seen.size} in 45 s", cast.seen.size in 7..10)
-        cycle.cancelAndJoin()
-        assertNull("nothing is left behind", cast.prepared)
     }
 
     @Test
@@ -115,53 +97,6 @@ class HeroChangesTest {
     }
 
     @Test
-    fun `a pick in the middle of a change comes right after it`() = run { _ ->
-        val motion = motion()
-        val cast = FakeCast(X100V, motion)
-        val changes = HeroChanges(motion, cast)
-        val cycle = launch { changes.cycle(listOf(X100V, X100VI)) }
-        while (cast.shown == X100V) delay(5)
-        cycle.cancel()
-        launch { changes.to(XT5) }.join()
-        delay(3_000)
-        assertEquals(listOf(X100V, X100VI, XT5), cast.seen)
-        assertEquals(1f, motion.presence, 0f)
-    }
-
-    @Test
-    fun `it stays while somebody turns it, and the next stands as ever`() = run { _ ->
-        val motion = motion()
-        val cast = FakeCast(X100V, motion)
-        val cycle = launch { HeroChanges(motion, cast).cycle(listOf(X100V, XT5)) }
-        repeat(20) {
-            delay(1_000)
-            motion.catchSpin()
-            motion.spinBy(20f, 0f)
-            motion.letGo(0f, 0f)
-        }
-        assertEquals(X100V, cast.shown)
-        delay(11_000)
-        assertEquals(XT5, cast.shown)
-        cycle.cancelAndJoin()
-        delay(2_000)
-        assertEquals(SetupStage.Intro.yaw, motion.pose.yaw, 0.01f)
-    }
-
-    @Test
-    fun `a file that does not load is left out, and alone there is no change`() = run { _ ->
-        val motion = motion()
-        val cast = FakeCast(X100V, motion, broken = setOf(X100VI))
-        launch { HeroChanges(motion, cast).cycle(listOf(X100V, X100VI)) }.join()
-        launch { HeroChanges(motion, cast).cycle(listOf(X100V)) }.join()
-        launch { HeroChanges(motion, cast).to(X100VI) }.join()
-        assertEquals(listOf<RosterCamera?>(X100V), cast.seen)
-        assertEquals(1f, motion.presence, 0f)
-        assertEquals(X100V, following(null, listOf(X100V, XT5)))
-        assertEquals(X100V, following(XT5, listOf(X100V, XT5)))
-        assertNull(following(XT5, emptyList()))
-    }
-
-    @Test
     fun `without motion it only fades`() = run { _ ->
         val motion = motion(reduceMotion = true)
         val cast = FakeCast(X100V, motion)
@@ -176,18 +111,27 @@ class HeroChangesTest {
     }
 
     @Test
-    fun `cameras keep their size to each other on the first page only`() = run { _ ->
+    fun `a pick in the middle of a change comes right after it, and whoever waits for the end gets it`() = run { _ ->
         val motion = motion()
-        motion.standAt(1.2f)
-        assertEquals(SetupStage.Intro.size * 1.2f, motion.pose.zoom, 1e-4f)
-        assertTrue(motion.isSettled)
-        motion.standAt(1.6f)
-        assertEquals("not larger than its space", 1f, motion.pose.zoom, 0f)
-        motion.enter(SetupStage.Prepare)
+        val cast = FakeCast(X100V, motion)
+        val changes = HeroChanges(motion, cast)
+        val first = launch { changes.to(X100VI) }
+        while (cast.shown == X100V) delay(5)
+        first.cancel()
+        changes.finish()
+        assertTrue(first.isCompleted)
+        launch { changes.to(XT5) }.join()
         delay(3_000)
-        assertEquals(SetupStage.Prepare.size, motion.pose.zoom, 0.01f)
-        motion.enter(SetupStage.Intro)
-        delay(3_000)
-        assertEquals(1f, motion.pose.zoom, 0.01f)
+        assertEquals(listOf(X100V, X100VI, XT5), cast.seen)
+        assertEquals(1f, motion.presence, 0f)
+    }
+
+    @Test
+    fun `a file that does not load changes nothing`() = run { _ ->
+        val motion = motion()
+        val cast = FakeCast(X100V, motion, broken = setOf(X100VI))
+        launch { HeroChanges(motion, cast).to(X100VI) }.join()
+        assertEquals(listOf<RosterCamera?>(X100V), cast.seen)
+        assertEquals(1f, motion.presence, 0f)
     }
 }

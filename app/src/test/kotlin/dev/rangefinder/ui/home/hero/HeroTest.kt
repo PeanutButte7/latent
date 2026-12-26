@@ -154,16 +154,41 @@ class HeroTest {
     }
 
     @Test
-    fun `in the intro cameras are as large to each other as in life, as far as there is room`() {
-        assertEquals(1f, framing.lifeSize(), 0f)
-        val widths = others.associate { model ->
-            val framing = HeroFraming(WIDTH, HEIGHT, region, model)
-            model.camera to framing.lifeSize() * framing.pixelsPerUnit * model.scale
+    fun `in a row cameras are as large to each other as in life, and stand on the same ground`() {
+        val (own, middle) = framing.inRow(model, 1f)
+        assertEquals("the one a single camera has", model.scale, own, 0.01f)
+        assertEquals(0f, middle, 0.01f)
+        assertEquals(model.scale to 0f, framing.inRow(model, 0f))
+        for (other in others) {
+            // Whoever leads the row, it looks the same.
+            val led = HeroFraming(WIDTH, HEIGHT, region, other)
+            val (scale, up) = led.inRow(other, 1f)
+            assertEquals("${other.camera}", own, scale, 0.01f)
+            assertEquals("${other.camera}", middle - model.bounds.half.y * own, up - other.bounds.half.y * scale, 0.01f)
+            assertEquals(framing.pixelsPerUnitOfRow, led.pixelsPerUnitOfRow, 0f)
+            for ((a, b) in framing.frustum(0.76f, 1.0, 1f).zip(led.frustum(0.76f, 1.0, 1f).toList())) assertEquals(a, b, 1e-6)
+            assertEquals("alone as ever", other.scale to 0f, led.inRow(other, 0f))
         }
-        val x100v = framing.pixelsPerUnit * model.scale
-        for ((camera, scale) in widths) assertEquals("$camera", 1f, scale / x100v, 0.03f)
-        val large = HeroFraming(WIDTH, HEIGHT, region, others.last()).lifeSize()
-        assertTrue("$large", large > 1.1f)
+    }
+
+    @Test
+    fun `no camera of a row is cut off above or below, and the next one begins to show at the edge`() {
+        val (left, right, bottom, top) = framing.frustum(SetupStage.Intro.size, 1.0, 1f)
+        val reach = RowLayout.reach(framing.halfOfRow)
+        assertTrue("$reach: the neighbours, and none past them at rest", reach > 1.2f && reach < 2f)
+        for (model in others + this.model) for (step in -26..26) for (presence in listOf(0f, 0.5f, 1f)) {
+            val place = RowLayout.place(step / 10f, presence)
+            val (scale, up) = framing.inRow(model, 1f)
+            val eye = eyeDirection(SetupStage.Intro.pitch)
+            for (corner in listOf(-1, 1).flatMap { x -> listOf(-1, 1).flatMap { y -> listOf(-1, 1).map { z -> Vec3(model.bounds.half.x * x, model.bounds.half.y * y, model.bounds.half.z * z) } } }) {
+                val at = turned(corner * scale, SetupStage.Intro.yaw + place.turn) + Vec3(place.x, up, -place.back)
+                val depth = HeroFraming.DISTANCE - (at dot eye)
+                val y = (at dot Vec3(0f, eye.z, -eye.y)) / depth
+                assertTrue("${model.camera} at $step: $y", y < top && y > bottom)
+                val x = at.x / depth
+                if (abs(step / 10f) >= reach && presence == 1f && model === this.model) assertTrue("gone at $step", x < left || x > right)
+            }
+        }
     }
 
     @Test

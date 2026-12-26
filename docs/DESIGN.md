@@ -13,7 +13,7 @@ component already does by default, the Material default wins.
    only for: the live-view surface and its overlays, the shutter button, the settings dial, the
    photo viewer's zoom and swipe-to-dismiss, the last shot's way to its button,
    pinch-to-change-columns in the grid, the grid's masonry layout (the stock one moves photos
-   to other columns when a size changes), the 3D model of the camera on Home and while pairing, the battery
+   to other columns when a size changes), the 3D model of the camera on Home and while pairing, the row of cameras on the first page of pairing, the battery
    next to its status (Material has none that shows a level), and the sheen over photos that are still loading.
 3. **The remote screen should feel like the phone's own camera app.** Someone who has used the
    Pixel camera should need no instruction. Same layout logic, same gestures, same vocabulary.
@@ -178,25 +178,35 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
 
 | Step | The camera | Lamp |
 |---|---|---|
-| Intro | One camera after the other, a little far away, three-quarters from the front; drifts 12 degrees to the side and back in 16 s | off |
+| Intro | A row of all cameras, the one in the middle a little far away, three-quarters from the front. With one camera only, that one; it drifts 12 degrees to the side and back in 16 s | off |
 | Permission missing, Bluetooth off, search or pairing failed | As out of reach on Home: far off, from behind, dim | off |
 | Put the camera in pairing mode | Close, its back almost straight on: the screen and the buttons next to it | off |
 | Searching | As connecting on Home | pulsing green |
 | A camera to pair is found, pairing | Closer, almost face to face | pulsing green |
 | Paired | Exactly as connected on Home, the lens open, and where on the screen Home has it | steady green |
 
-- If there are models of more than one camera, all of them come by in the intro, in the order of the roster and for ever, about six
-  seconds each. A change is one movement, as on a turntable: the camera turns on until it is edge-on, a little further away and
-  fading, and the next comes round from the other side in the same direction. It is out of sight when one becomes the other. The
-  camera's name stands small below it and fades with it. TalkBack does not read it.
-- In the intro cameras are as large to each other as in life, until one fills its space. From then on each fills it as on Home.
-- Somebody who turns a camera keeps it, until it was left alone for a few seconds. With "remove animations" on, or with one
-  model only, the X100V simply stands there, without a name.
-- When the user goes on, the camera of that moment stays. As soon as one is picked to be paired, it turns away for the model of that one.
+- If there are models of more than one camera, the intro has all of them in a row, in the order of the roster. The row is a ring: after the
+  last comes the first. One stands in the middle where a single camera would. Its neighbours are smaller only because they stand further back,
+  reach past the edges of the screen, turn a little towards the middle, and fade into the page with distance: a haze in the scene itself, in
+  exactly the colour of the page, so there is no edge anywhere. No labels. The numbers are in `RowLayout` and `HeroRenderer`.
+- In the row cameras are as large to each other as in life, on the same ground. On every other page each fills its space as on Home.
+- The row moves by itself: one camera on every one and a half seconds, half a second of it on the way. It starts softly and stops
+  firmly, at most 2 % of the way too far, and then stands still. The next camera is always loaded before the row moves; on a slow phone the row waits.
+- It can be spun. A sideways drag moves it 1:1. Let go slowly it falls to the closest camera, a flick runs on past up to seven and
+  friction slows it, and it always stops on a camera, like a heavy wheel in its notch. A finger catches it at any time. There is a haptic tick for each
+  camera that comes to the middle under a hand, and none when it moves by itself. After a touch it stands for four seconds. No durations: `RowPhysics` has a
+  position and a speed, and whatever interrupts it goes on from there.
+- Of two cameras the other one stands on both sides. Of up to six, all stay loaded. Of more, five are: the one in the middle and two to each side.
+  In a flick so fast that a camera is not loaded in time, another one takes its place until it is out of sight. If there is none either, the
+  camera comes out of the haze when it is ready.
+- When the user goes on, the camera in the middle stays, or the closest one if the row still spins, and the others leave to the sides and into the haze.
+  Coming back the row grows around it again. As soon as a camera is picked to be paired, the one that is there turns away for the model of that
+  one, as on a turntable: until it is edge-on, a little further away and fading, and the other comes round from the other side in the same direction.
+- With "remove animations" on, the row stands still. A swipe moves it on by one, and it does not swing past.
 - The intro says in one sentence that the app is tested on the X100V only. The menu names in the steps are the X100V's.
 - Home takes over from the last step without a jump: it shows the picture of the model that pairing left until its own
   model is drawn, and only then does the camera go to where the link has it.
-- It can be turned and pinched as on Home, but a tap does nothing. Its rear screen stays dark. It says nothing that the
+- A camera that is alone can be turned and pinched as on Home, but a tap does nothing. Its rear screen stays dark. It says nothing that the
   page does not, so TalkBack skips it.
 - The text and the button are there at once, and do not move when the model fades in. With "remove animations" on the camera
   does not drift and is simply in its next pose.
@@ -322,7 +332,7 @@ rules below apply to the custom pieces only.
 - **Linked values derive from one source.** Scrim alpha, background scale and corner radius are
   computed from the drag offset, never animated separately.
 - **Bounce only after a drag**, small (damping ratio 0.75 to 0.9). The same element closed by a
-  button or back press gets no bounce.
+  button or back press gets no bounce. The row of cameras in the intro is the exception: it stands for something heavy that falls into a notch.
 - Ignore extra pointers once a single-finger drag has started.
 - Hold gestures fill linearly and snap back fast with ease-out.
 

@@ -44,10 +44,20 @@ import kotlinx.coroutines.flow.filterNotNull
 
 /** The view of the model and what draws into it, for whoever puts it on a page: Home, and the steps of pairing. */
 @Stable
-internal class HeroViewState : HeroCast {
+internal class HeroViewState : HeroCast, RowStage {
     var renderer by mutableStateOf<HeroRenderer?>(null)
     var surface by mutableStateOf<TextureView?>(null)
     var kit by mutableStateOf<HeroKit?>(null)
+        private set
+
+    /** Of the models that are loaded: which of them [kit] is, and what is in the others. */
+    override var figure by mutableStateOf<HeroFigure?>(null)
+        private set
+    private val kits = HashMap<HeroFigure, HeroKit>()
+    private var next: HeroFigure? = null
+
+    /** The cameras around it, on the first page of pairing. */
+    var row by mutableStateOf<HeroRow?>(null)
 
     /** Null for the first few milliseconds, and until then there is no model: it would change before one's eyes. */
     var look by mutableStateOf<CameraLook?>(null)
@@ -82,16 +92,52 @@ internal class HeroViewState : HeroCast {
         }
     }
 
-    val lifeSize by derivedStateOf { framing?.lifeSize() }
-
     override val shown get() = kit?.camera
 
-    override suspend fun prepare(camera: RosterCamera) = renderer?.prepare(camera) == true
+    /** The model to begin with is there. */
+    fun begin(figure: HeroFigure, kit: HeroKit) {
+        kits[figure] = kit
+        lead(figure)
+    }
 
-    override suspend fun bringOn() = renderer?.bringOn() == true
+    override suspend fun prepare(camera: RosterCamera) = HeroFigure(camera).let { new ->
+        next = new
+        load(new)
+    }
 
-    override fun dropPrepared() {
-        renderer?.dropPrepared()
+    override suspend fun bringOn(): Boolean {
+        val new = next ?: return false
+        next = null
+        return renderer?.bringOn(new) {
+            lead(new)
+            kits.keys.retainAll(setOf(new))
+        } == true
+    }
+
+    override suspend fun load(figure: HeroFigure): Boolean {
+        kits[figure] = renderer?.prepare(figure) ?: return false
+        return true
+    }
+
+    override fun free(figures: Collection<HeroFigure>) {
+        kits -= figures.toSet()
+        renderer?.free(figures)
+    }
+
+    override fun lead(figure: HeroFigure) {
+        kit = kits[figure] ?: return
+        this.figure = figure
+    }
+
+    override fun alone(figure: HeroFigure) {
+        kits.keys.retainAll(setOf(figure))
+        renderer?.alone(figure)
+    }
+
+    /** Read this in a `snapshotFlow`, as [HeroMotion.frame]. */
+    fun frame(motion: HeroMotion): HeroFrame {
+        val row = row?.frame(look ?: CameraLook()) ?: return motion.frame
+        return motion.frame.copy(row = row)
     }
 
     fun degreesPerPixel(motion: HeroMotion): Float = framing?.degreesPerPixel(motion.pose.zoom) ?: 0f
@@ -121,6 +167,7 @@ internal fun rememberHeroViewState(top: Int, bottom: Int): HeroViewState {
 /**
  * The model on the page behind it. It fades in when it is there, which takes up to a second.
  *
+ * @param cameras how many there are to be shown at once. More than one takes a renderer that can.
  * @param camera whose model to begin with. Null while it is not known, or if there is none. After that [HeroChanges] brings on others.
  * @param mayStart false while there is something more urgent to load than a 3D engine.
  * @param standIn a picture to show until then.
@@ -136,6 +183,7 @@ internal fun HeroView(
     standIn: ImageBitmap?,
     isInSight: () -> Boolean,
     modifier: Modifier = Modifier,
+    cameras: Int = 1,
 ) {
     val graph = LocalAppGraph.current
     val appearance = view.appearance
@@ -157,8 +205,9 @@ internal fun HeroView(
                 factory = { context ->
                     val new = HeroRenderer(
                         assets,
-                        checkNotNull(camera),
-                        onModel = { view.kit = it },
+                        HeroFigure(checkNotNull(camera)),
+                        hasRow = cameras > 1,
+                        onModel = view::begin,
                         onFirstFrame = { view.isShown = true },
                         timing = { graph.diagnostics.log("timing", it) },
                     )
@@ -173,7 +222,7 @@ internal fun HeroView(
                 modifier = Modifier.fillMaxSize(),
                 onRelease = { (it.tag as HeroRenderer).release() },
             )
-            if (current != null) DrawWhileVisible(current, motion, isInSight)
+            if (current != null) DrawWhileVisible(current, view, motion, isInSight)
             view.surface?.let { surface -> LaunchedEffect(surface) { snapshotFlow { HeroLight.at(motion.light).warmth }.collect(surface::tint) } }
         }
     }
@@ -181,13 +230,13 @@ internal fun HeroView(
 
 /** Hands on each frame in which something moves, and none while its screen is not in front or the model is out of sight. */
 @Composable
-private fun DrawWhileVisible(renderer: HeroRenderer, motion: HeroMotion, isInSight: () -> Boolean) {
+private fun DrawWhileVisible(renderer: HeroRenderer, view: HeroViewState, motion: HeroMotion, isInSight: () -> Boolean) {
     val inSight by rememberUpdatedState(isInSight)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(renderer, motion, lifecycle) {
+    LaunchedEffect(renderer, view, motion, lifecycle) {
         // Not only when resumed: Home is not, while it slides back in.
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            snapshotFlow { if (inSight()) motion.frame else null }.filterNotNull().collect(renderer::submit)
+            snapshotFlow { if (inSight()) view.frame(motion) else null }.filterNotNull().collect(renderer::submit)
         }
     }
 }
