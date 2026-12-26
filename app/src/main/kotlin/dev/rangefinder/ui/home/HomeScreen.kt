@@ -7,6 +7,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +47,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
@@ -96,17 +100,19 @@ fun HomeScreen(
     ReportDrawnWhen { status != null }
 
     val scroll = rememberScrollState()
-    Scaffold(topBar = { HomeBar(cameraName.ifEmpty { stringResource(R.string.app_name) }, onOpenSettings) }) { insets ->
+    // Laid out like the pages of pairing: the model first, its name and state under it, what can be done at the lower edge.
+    Scaffold(topBar = { HomeBar(onOpenSettings) }) { insets ->
+        BoxWithConstraints(Modifier.fillMaxSize().padding(top = insets.calculateTopPadding())) {
         Column(
+            // At least as high as the screen, for the buttons and the row to stand at its lower edge, where a thumb is.
             // The end of the page scrolls behind the system's navigation bar, and clear of it.
-            Modifier.fillMaxSize().padding(top = insets.calculateTopPadding()).verticalScroll(scroll)
+            Modifier.fillMaxWidth().verticalScroll(scroll).heightIn(min = maxHeight)
                 .padding(bottom = insets.calculateBottomPadding() + 16.dp)
                 .semantics { isTraversalGroup = true },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val current = status
             val canUseCamera = current?.canUseCamera == true
-            Section { HomeStatus(current, cameraName, memory.battery, shotsRemaining) }
 
             val room = heroHeight(with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() })
             if (room > 0.dp) {
@@ -147,6 +153,16 @@ fun HomeScreen(
                 }
             }
 
+            Section(traversal = -1f) {
+                Text(
+                    cameraName.ifEmpty { stringResource(R.string.app_name) },
+                    Modifier.padding(top = 8.dp, bottom = 8.dp).semantics { heading() },
+                    style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                HomeStatus(current, cameraName, memory.battery, shotsRemaining)
+            }
+            // Takes what the screen has left over, so what follows is at its lower edge.
+            Spacer(Modifier.weight(1f))
             Section { QuickActions(current, onOpenRemote, onStatusAction) }
             Section(traversal = 2f) { HomeCard(current, media.imports, onStatusAction) }
             Section(traversal = 2f) {
@@ -159,6 +175,7 @@ fun HomeScreen(
                     CameraPhotosRow(count = library.items.size, isRead = library.indexed, Modifier.padding(top = 16.dp), onOpenLibrary)
                 }
             }
+        }
         }
     }
 }
@@ -174,29 +191,21 @@ private fun Section(traversal: Float = 0f, content: @Composable ColumnScope.() -
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeBar(title: String, onOpenSettings: () -> Unit) {
-    val style = MaterialTheme.typography.headlineLarge
+private fun HomeBar(onOpenSettings: () -> Unit) {
     TopAppBar(
-        title = { Text(title, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = {},
         actions = {
             IconButton(onOpenSettings) {
                 Icon(painterResource(R.drawable.ic_library_settings), stringResource(R.string.library_open_settings))
             }
         },
-        // The title is larger than the bar is made for, and larger still with large text.
-        expandedHeight = homeBarHeight(),
     )
 }
 
+/** How far the space for the model is below the system's status bar, for the last step of pairing to show it in the same place. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun homeBarHeight(): Dp =
-    with(LocalDensity.current) { MaterialTheme.typography.headlineLarge.lineHeight.toDp() + 16.dp }
-        .coerceAtLeast(TopAppBarDefaults.TopAppBarExpandedHeight)
-
-/** How far the space for the model is below the system's status bar, for the last step of pairing to show it in the same place. */
-@Composable
-internal fun homeHeroTop(): Dp = homeBarHeight() + homeStatusHeight()
+internal fun homeHeroTop(): Dp = TopAppBarDefaults.TopAppBarExpandedHeight
 
 /** The way to the photos on the camera. [isRead] once the whole card is: until then no photos may just mean none yet. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
