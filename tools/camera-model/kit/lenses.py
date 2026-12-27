@@ -100,3 +100,55 @@ def xf18_55(x, z, flange):
         p += [mark("ON", 1.5, 32.45, 11.4, 10.5), mark("OIS", 1.5, 32.45, 12.7, 3.6), mark("OFF", 1.5, 32.45, 11.4, -5.0), bar(0.7, 0.9, 32.45, 10.8, 5.4), bar(0.7, 0.9, 32.45, 10.8, 1.9)]
         return p
     return lens, barrel
+
+
+# XC15-45mm F3.5-5.6 OIS PZ, drawn in as it is when the camera is off, in black or in silver.
+# [A] Published: 62.6 x 44.2 mm drawn in, 52 mm filter (fujifilm-x.com, Specifications).
+# [B] Its outline from a square-on picture of the X-T30 II with it, from the side: the widest part and the length are the published ones.
+# [C] What is inside the front ring from Fujifilm's square-on front view of the X-T30 with it: radii to 0.3 mm, depths by eye.
+XC15_45_OUTSIDE = [
+    ("black", [(27.4, 0.0), (28.45, 0.05), (28.67, 0.4), (29.9, 7.0), (30.47, 8.05), (30.47, 14.3), (30.63, 15.8), (30.97, 17.1), (30.97, 18.6), (30.8, 18.75)]),
+    ("hollow", [(30.8, 18.75), (30.35, 18.8), (30.35, 19.05)]),
+    ("black", [(30.35, 19.05), (30.9, 19.15), (30.94, 19.45), (31.28, 19.75)]),
+    ("ribs", 31.28, 19.75, 30.6, 0.93, "ribs_black"),
+    ("black", [(31.28, 30.6), (30.94, 30.95), (30.94, 32.1), (30.8, 32.25)]),
+    ("hollow", [(30.8, 32.25), (30.35, 32.3), (30.35, 32.5)]),
+    ("black", [(30.35, 32.5), (30.9, 32.55), (30.94, 32.8), (31.28, 33.15)]),
+    ("ribs", 31.28, 33.15, 39.5, 0.93, "ribs_black"),
+    ("black", [(31.28, 39.5), (31.1, 39.75), (28.94, 41.0), (28.2, 41.1)]),
+    ("hollow", [(28.2, 41.1), (27.9, 41.1), (27.9, 41.3)]),
+]
+XC15_45_INSIDE = [
+    ("black", [(27.9, 41.2), (27.97, 41.35), (27.97, 42.4), (27.05, 44.05), (26.8, 44.2), (26.1, 44.2), (25.85, 44.0)]),
+    ("black", [(25.85, 44.0), (25.8, 43.4), (25.6, 43.3), (25.7, 43.0), (25.5, 42.8), (25.55, 42.4), (25.3, 42.2), (25.2, 41.5)]),
+    ("black", [(25.2, 41.5), (24.2, 41.3), (23.6, 41.2), (23.4, 40.7), (16.6, 40.5)]),
+    ("black", [(16.6, 40.5), (16.4, 40.2), (16.0, 40.2), (15.9, 39.6), (15.5, 39.6), (15.4, 39.0), (15.05, 39.0), (14.95, 38.4), (14.6, 38.4), (14.5, 37.8), (14.2, 37.8)]),
+    ("black_metal", [(14.2, 37.8), (14.0, 37.8), (13.85, 37.3), (13.8, 36.2)]),
+    ("hollow", [(27.9, 37.0), (27.9, 31.0), (0.05, 30.9)]),  # out to the wall, so that nothing shows past the open leaves
+]
+
+
+def xc15_45(x, z, flange, silver=False):
+    """The [Lens] on the axis (x, z) of a body whose flange is at d = [flange], and what makes the marks on its barrel."""
+    dress = {"black": "silver", "ribs_black": "ribs"} if silver else {}
+    move = lambda parts, mats: [(mats.get(p[0], p[0]), [(r, d + flange) for r, d in p[1]]) if len(p) == 2
+                                else ("ribs", p[1], p[2] + flange, p[3] + flange, p[4], mats.get(p[5], p[5])) for p in parts]
+    ring = 40.72 + flange
+    lens = Lens(
+        x=x, z=z, outside=move(XC15_45_OUTSIDE, dress), inside=move(XC15_45_INSIDE, {}),
+        leaf_reach=14.8, leaf_pivot=26.7, leaf_d=35.3 + flange,
+        glass=(15.2, 30.6 + flange, 2.9), front_glass=(14.0, 36.3 + flange, 1.5),
+        # The upper line starts with the lens maker's name on the lens; it is left out, and the rest moved to the middle.
+        lettering=[("ASPHERICAL LENS", 20.6, ring, 1.75, 90, True, 28.6),
+                   ("SUPER EBC", 20.6, ring, 1.75, 334.4, True, 12.6), ("XC", 20.6, ring, 1.75, 306.6, True, 3.1),
+                   ("15-45mm", 20.6, ring, 1.75, 281.0, True, 10.8), ("1:3.5-5.6", 20.6, ring, 1.75, 246.2, True, 9.7),
+                   ("OIS PZ \u00d852", 20.6, ring, 1.75, 204.6, True, 14.5)],
+    )
+
+    def barrel(at):
+        r = lambda d: 28.67 + (d - 0.4) * 0.186  # the cone next to the mount
+        focal = bend(text("15-45", 2.35, (0, 0, 0), mat="black" if silver else "ink_white", width=8.4),
+                     lambda x, y: ((r(3.55 + y) + 0.04) * math.sin(-x / r(3.55)), (r(3.55 + y) + 0.04) * math.cos(x / r(3.55)), 3.55 + y + flange), at, "front")
+        half = math.degrees(1.0 / 28.7)
+        return [focal, pad("mark", [(28.6, 0.05 + flange, 1.4 + flange, 0), (28.92, 0.05 + flange, 1.4 + flange, 0)], (90 - half, 90 + half), "ink_red", at, 3)]
+    return lens, barrel

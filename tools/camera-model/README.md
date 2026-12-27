@@ -2,7 +2,7 @@
 
 `app/src/main/assets/hero/` holds what the hero shows, all of it made by the scripts here:
 
-- `x100v.glb`, `x100vi.glb`, `xt5.glb`, `xt4.glb`, `xt3.glb`: the models of the X100V, the X100VI, the X-T5, the X-T4 and the X-T3, by `build_camera.py`. They are named after their `id` in `RosterCamera`
+- `x100v.glb`, `x100vi.glb`, `xt5.glb`, `xt4.glb`, `xt3.glb`, `xt30.glb`: the models of the X100V, the X100VI, the X-T5, the X-T4, the X-T3 and the X-T30, by `build_camera.py`. They are named after their `id` in `RosterCamera`
 - `shadow.glb`: the soft shadow on the ground, by the same script along with the X100V; all cameras share it that do not bring their own (`ground_shadow`, below). It ends 18 mm past
   the camera (`SHADOW_REACH` in `kit/gltf.py`), which `HeroFraming` in the app has to know for the shadow to stay inside its view
 - `glow.glb`: the light around a lamp that is on, by the same script
@@ -19,6 +19,7 @@ venv/bin/python tools/camera-model/build_camera.py x100vi
 venv/bin/python tools/camera-model/build_camera.py xt5
 venv/bin/python tools/camera-model/build_camera.py xt4
 venv/bin/python tools/camera-model/build_camera.py xt3
+venv/bin/python tools/camera-model/build_camera.py xt30
 
 # FILAMENT: the unpacked desktop release of the version in gradle/libs.versions.toml
 venv/bin/python tools/camera-model/studio.py /tmp/studio.hdr
@@ -45,7 +46,7 @@ What a camera is stands apart from how its parts are made:
 - `kit/ilc.py`: what cameras with a finder in the middle and a mount have more: `hump`, `hot_shoe`, `mount`, `ring_dial` below a dial, `collar`
   for the power switch, `eyecup`, `rear_corner` with the thumb rest, `selector_pad`, `focus_stick`, `focus_switch`, and small things. All take
   their measurements as arguments. In `spec.py`, `Shell.grip` gives the shell a second outline further down, `Shell.flare` lets the leather stand proud of the metal at the sides, `Dial.lock` the button in a dial.
-- `kit/lenses.py`: interchangeable lenses, placed by the axis and the flange of a body. So far `xf18_55`.
+- `kit/lenses.py`: interchangeable lenses, placed by the axis and the flange of a body. So far `xf18_55` and `xc15_45` (drawn in; black, or silver as an option).
 - `build_camera.py <id>` builds one, `compare.py <id> PHOTOS OUT` holds it against photographs.
 
 Coordinates in a spec: x to the right for who looks at the lens, 0 in the middle of the body; d forwards, 0 at the flat front of the
@@ -217,3 +218,25 @@ Different on purpose: no maker's name, and the monitor, which tilts three ways, 
 bottom and the side with the connectors, to 1 mm. Simpler than the real one: the doors are lines, and the parts that hold the monitor are plain blocks.
 
 What the kit got for it, all of it optional: `Shell.flare`, a drawn sign instead of a word in `ring_dial`, and an `eyecup` with a `waist` and without a foot or a notch.
+
+## Where the X-T30 comes from
+
+It is silver, with the black XC15-45mm drawn in as it is when the camera is off: the smaller of the two kits, and the lens on the silver X-T30 in one of Fujifilm's own pictures
+from the front. The letters are those in `bodies/xt30.py`.
+
+| | Source | What was taken |
+| --- | --- | --- |
+| A | Specifications of the [X-T30](https://fujifilm-x.com/global/products/cameras/x-t30/specifications/) and of the [lens](https://fujifilm-x.com/global/products/lenses/xc15-45mmf35-56-ois-pz/specifications/) | 118.4 x 82.8 x 46.8 mm, 31.9 mm without what stands out; the lens 62.6 x 44.2 mm |
+| B | Fujifilm's pictures of the silver one from the front, back, above and the side, in its [Nordic press room](https://www.mynewsdesk.com/se/fujifilm-nordic/pressreleases/fujifilm-x-t30-2836182) | the outline and where everything is |
+| C | Pictures of the silver X-T30 II from all six sides, [without](https://fotokoeberl.at/shop/fujifilm-x-t30-ii-silber/) and [with the lens](https://fotokoeberl.at/shop/fujifilm-x-t30-ii-xc-15-45mm-ois-pz-silber/), at Foto Koeberl | depths, the bottom, the grip and the rest for the thumb, the outside of the lens |
+| | the same from an angle, one of the X-T30 with another lens at [New Atlas](https://newatlas.com/fujifilm-x-t30-mirrorless-camera/58484/), and one of the X-T30 III from a dealer | only a check |
+
+`compare.py` expects those of [B] at half their size, turned straight by some hundredths to two tenths of a degree, as `views/front.jpg`, `back`, `top`, `side` and `front-lens`, and those of [C] at half
+their size as `half/`. The X-T30 II has the same body; only its monitor is 0.6 mm thicker, and here it is that of [B]. The cameras of the views were solved together from some 45 points that are seen
+from two sides or more, and agree to 0.1 mm.
+
+Different on purpose: no maker's name, on the lens neither, and the monitor, which tilts, is fixed and closed, as is the flash. Not certain: the lens is 1 % smaller in the pictures of [C] from the side and
+above than published, and was made as published. Its inside has the right radii, but the depths are by eye. Simpler than the real one: the doors are lines, the shoe has no springs and a plainer block of
+contacts, the parts that hold the monitor are plain blocks, the finder's block has sharper edges.
+
+What the kit got for it: only the lens, `xc15_45`.
