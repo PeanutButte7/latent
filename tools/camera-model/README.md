@@ -2,7 +2,7 @@
 
 `app/src/main/assets/hero/` holds what the hero shows, all of it made by the scripts here:
 
-- `x100v.glb`, `x100vi.glb`, `xt5.glb`, `xt4.glb`, `xt3.glb`, `xt30.glb`, `xs10.glb`: the models of the X100V, the X100VI, the X-T5, the X-T4, the X-T3, the X-T30 and the X-S10, by `build_camera.py`. They are named after their `id` in `RosterCamera`
+- `x100v.glb`, `x100vi.glb`, `xt5.glb`, `xt4.glb`, `xt3.glb`, `xt30.glb`, `xs10.glb`, `xe4.glb`: the models of the X100V, the X100VI, the X-T5, the X-T4, the X-T3, the X-T30, the X-S10 and the X-E4, by `build_camera.py`. They are named after their `id` in `RosterCamera`
 - `shadow.glb`: the soft shadow on the ground, by the same script along with the X100V; all cameras share it that do not bring their own (`ground_shadow`, below). It ends 18 mm past
   the camera (`SHADOW_REACH` in `kit/gltf.py`), which `HeroFraming` in the app has to know for the shadow to stay inside its view
 - `glow.glb`: the light around a lamp that is on, by the same script
@@ -21,6 +21,7 @@ venv/bin/python tools/camera-model/build_camera.py xt4
 venv/bin/python tools/camera-model/build_camera.py xt3
 venv/bin/python tools/camera-model/build_camera.py xt30
 venv/bin/python tools/camera-model/build_camera.py xs10
+venv/bin/python tools/camera-model/build_camera.py xe4
 
 # FILAMENT: the unpacked desktop release of the version in gradle/libs.versions.toml
 venv/bin/python tools/camera-model/studio.py /tmp/studio.hdr
@@ -47,8 +48,8 @@ What a camera is stands apart from how its parts are made:
 - `kit/ilc.py`: what cameras with a finder in the middle and a mount have more: `hump`, `hot_shoe`, `mount`, `ring_dial` below a dial, `collar`
   for the power switch, `eyecup`, `rear_corner` with the thumb rest, `selector_pad`, `focus_stick`, `focus_switch`, and small things. All take
   their measurements as arguments. In `spec.py`, `Shell.grip` gives the shell a second outline further down, `Shell.flare` lets the leather stand proud of the metal at the sides, `Dial.lock` the button in a dial.
-  `Shell.sections` instead gives the outline at as many heights as wanted, for a grip that is another shape at each, and `Camera.dress` puts another material in the place of one, as black paint for the silver.
-- `kit/lenses.py`: interchangeable lenses, placed by the axis and the flange of a body. So far `xf18_55` and `xc15_45` (drawn in; black, or silver as an option).
+  `Shell.sections` instead gives the outline at as many heights as wanted, for a grip that is another shape at each (`back_depth` in one moves its back), and `Camera.dress` puts another material in the place of one, as black paint for the silver.
+- `kit/lenses.py`: interchangeable lenses, placed by the axis and the flange of a body. So far `xf18_55`, `xc15_45` (drawn in; black, or silver as an option) and `xf27` (black; `out` is how far its inner barrel stands out).
 - `build_camera.py <id>` builds one, `compare.py <id> PHOTOS OUT` holds it against photographs.
 
 Coordinates in a spec: x to the right for who looks at the lens, 0 in the middle of the body; d forwards, 0 at the flat front of the
@@ -260,3 +261,22 @@ in the pictures, or it would sink into the black of the app. Not certain: the in
 than the real one. Simpler than the real one: the doors are lines, the hinge is plain blocks.
 
 What the kit got for it, all of it optional: `Shell.sections`, `Camera.dress`, the materials `paint` and `knurl_black`, `without` for `screen_node`, and `look`, which sets by hand how a surface takes the light.
+
+## Where the X-E4 comes from
+
+It has the XF27mm F2.8 R WR, the lens it was sold with and the one on it in Fujifilm's own pictures. The letters are those in `bodies/xe4.py`.
+
+| | Source | What was taken |
+| --- | --- | --- |
+| A | Fujifilm's specifications of the [camera](https://www.fujifilm-x.com/global/products/cameras/x-e4/specifications/) and the [lens](https://www.fujifilm-x.com/global/products/lenses/xf27mmf28-r-wr/specifications/) | 121.3 x 72.9 x 32.7 mm; 62 x 23 mm, a 39 mm filter, 7 blades |
+| B | Fujifilm's square-on pictures, without a lens from the front, the back, above and both sides, and with it from the front, the side and above, at [Fuji Rumors](https://www.fujirumors.com/fujifilm-x-e4-leaked-images-price-and-press-release/), [Photo Rumors](https://photorumors.com/2021/01/25/fujifilm-x-e4-specifications-and-pictures-leaked/) and [Imaging Resource](https://www.imaging-resource.com/cameras/fujifilm-x-e4-review/) | nearly everything |
+| C | a photograph of the bottom by [Ken Rockwell](https://www.kenrockwell.com/fuji/x-e4.htm) | the bottom |
+| | Fujifilm's from an angle, and photographs at [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Fujifilm_X-E4) and [Digicame Watch](https://dc.watch.impress.co.jp/docs/review/newproduct/1301748.html) | only a check |
+
+`VIEWS` and `ANGLES` in `compare.py` say how the files are called.
+
+Different on purpose: no maker's name on the camera or the lens; the monitor is fixed and closed; the aperture has the nine leaves the app moves, not seven. The inner barrel of the lens stands out by 6.2 mm, as in
+all of Fujifilm's pictures; the published 23 mm are with it drawn in. Not certain: the inside of the lens, and the pattern of the leather, which is coarser than the real one. Simpler than the real one: nothing
+is behind the lens in the mount, and the doors are lines.
+
+What the kit got for it: the lens, `xf27`, and `back_depth` in `Shell.sections`, which is optional.

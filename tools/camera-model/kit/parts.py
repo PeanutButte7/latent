@@ -35,7 +35,8 @@ class Surface:
         for z, other in s.sections:
             of = lambda name, count: curve(other.get(name, getattr(s, name)), count)
             there = of("front_right", self.CORNER) + front[self.CORNER:self.CORNER + len(s.stations)] + of("front_left", s.corner_left)
-            there += (of("back_right", self.CORNER) + back[self.CORNER:self.CORNER + len(s.stations)] + of("back_left", s.corner_left))[::-1]
+            flat = [(x, other.get("back_depth", d)) for x, d in back[self.CORNER:self.CORNER + len(s.stations)]]
+            there += (of("back_right", self.CORNER) + flat + of("back_left", s.corner_left))[::-1]
             self.sections.append((z, there))
         self.x = [p[0] for p in self.points]
         self.bulge = [between(s.bulge, x) if i >= self.half else 0.0 for i, (x, _) in enumerate(self.points)]

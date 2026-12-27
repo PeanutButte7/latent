@@ -37,7 +37,8 @@ class Shell:
     flare_from: float = 50.0  # |x| where that begins
     corner_left: int = 11  # points round the corner at -x; more of them for a grip
     # For a body that is of another outline at every height, instead of [grip] and [flare]: [(z, {"front_left": [(x, d), ...], ...})] from the bottom
-    # up, with those of the four curves above that differ there. They must start and end like theirs. Between two heights it is what lies between.
+    # up, with those of the four curves above that differ there. They must start and end like theirs, but for another "back_depth", which can be
+    # among them. Between two heights it is what lies between.
     sections: list = field(default_factory=list)
 
 

@@ -152,3 +152,77 @@ def xc15_45(x, z, flange, silver=False):
         half = math.degrees(1.0 / 28.7)
         return [focal, pad("mark", [(28.6, 0.05 + flange, 1.4 + flange, 0), (28.92, 0.05 + flange, 1.4 + flange, 0)], (90 - half, 90 + half), "ink_red", at, 3)]
     return lens, barrel
+
+
+# XF27mm F2.8 R WR.
+# [A] Published: 62.0 x 23.0 mm from the flange, 39 mm filter (fujifilm-x.com, Specifications).
+# [B] Its outline and what is written on it from Fujifilm's square-on pictures of the X-E4 with it, from the front, above and the side, corrected for
+#     the distance. They came out at 61.9 mm across. In all of them the inner barrel, which moves to focus, is out by 6.2 mm: only drawn in is the
+#     lens as short as published.
+# [C] What is inside the front ring from the same front view: radii to 0.3 mm, depths by eye.
+XF27_OUTSIDE = [
+    ("black", [(27.3, -0.8), (27.8, -0.78), (27.8, 0.6)]),
+    ("black", [(27.8, 0.6), (28.9, 0.62), (29.05, 0.75), (30.25, 2.7), (30.35, 3.0), (30.35, 7.1), (30.2, 7.25)]),
+    ("hollow", [(30.2, 7.25), (29.8, 7.25), (29.8, 7.5)]),
+    ("black", [(29.8, 7.5), (30.4, 7.52), (30.55, 7.7), (30.55, 14.7), (30.45, 14.85), (30.1, 15.4), (30.0, 16.0), (29.85, 16.1)]),
+    ("hollow", [(29.85, 16.1), (29.2, 16.1), (29.2, 16.35)]),
+    ("black", [(29.2, 16.35), (29.45, 16.4), (29.6, 16.6)]),
+    ("ribs", 29.6, 16.6, 20.5, 0.8, "ribs_black"),
+    ("black", [(29.6, 20.5), (28.2, 21.9), (26.3, 22.4), (25.5, 22.42), (21.35, 22.42), (21.2, 22.3)]),
+    ("hollow", [(21.2, 22.3), (21.2, 14.0), (20.0, 14.0)]),
+]
+XF27_OUT = 6.2  # how far the inner barrel is out in these pictures
+XF27_INNER = [
+    ("black", [(20.3, 14.0), (20.3, 23.1), (20.6, 23.2), (20.75, 23.4)]),
+    ("ribs", 20.75, 23.4, 26.4, 0.8, "ribs_black"),
+    ("black", [(20.75, 26.4), (20.1, 26.75), (18.9, 26.8), (16.6, 29.1), (16.35, 29.2), (16.0, 29.1)]),
+]
+XF27_INSIDE = [
+    ("black", [(16.0, 29.1), (15.0, 28.7), (14.95, 28.2), (14.6, 28.2), (14.5, 27.75), (14.15, 27.75), (14.05, 27.3), (13.7, 27.3), (13.6, 26.85), (13.25, 26.85), (13.15, 26.4), (12.6, 26.4)]),
+    ("black", [(12.6, 26.4), (12.5, 26.0), (8.35, 24.5)]),
+    ("black_metal", [(8.35, 24.5), (8.15, 24.62), (7.95, 24.5), (7.9, 24.1)]),
+    ("hollow", [(20.2, 24.0), (20.2, 19.6), (0.05, 19.5)]),  # out to the wall, so that nothing shows past the open leaves
+]
+
+
+def teeth(r, low, high, spread, at, pitch=1.45, deep=0.45, mat="black"):
+    """Coarse ribs on a part of a barrel, [spread] degrees from +x, that one sees against the light. [r]: of their tops."""
+    a, b = (math.radians(v) for v in spread)
+    count = max(1, round((b - a) * r / pitch))
+    line = [(r - deep if k in (0, 3) else r, a + (b - a) * (i + share) / count) for i in range(count) for k, share in enumerate((0.0, 0.2, 0.68, 0.88))]
+    rings = [[((q - less) * math.cos(t), (q - less) * math.sin(t), d) for q, t in line] for less, d in ((deep, low), (0, low + 0.3), (0, high - 0.3), (deep, high))]
+    return place(loft("teeth", rings, mat, False, False, False), at, "front")
+
+
+def xf27(x, z, flange, out=XF27_OUT):
+    """The [Lens] on the axis (x, z) of a body whose flange is at d = [flange], and what makes the marks and the lock on its barrel.
+    [out]: how far the inner barrel is out, from 0 to 6.2 mm."""
+    far, front = flange, flange + out - XF27_OUT
+    move = lambda parts, by: [(p[0], [(r, d + by) for r, d in p[1]]) if len(p) == 2 else ("ribs", p[1], p[2] + by, p[3] + by, *p[4:]) for p in parts]
+    ring = 22.45 + far
+    lens = Lens(
+        x=x, z=z, outside=move(XF27_OUTSIDE, far) + move(XF27_INNER, front), inside=move(XF27_INSIDE, front),
+        leaf_reach=8.45, leaf_pivot=15.25, leaf_d=23.3 + front,
+        glass=(8.6, 20.4 + front, 1.9), front_glass=(7.95, 24.2 + front, 0.8),
+        # The upper line starts with the lens maker's name on the lens; it is left out, and the rest moved to the middle.
+        lettering=[("ASPHERICAL LENS", 23.6, ring, 1.8, 90, True, 33.0),
+                   ("SUPER EBC", 23.6, ring, 1.8, 319, True, 15.3), ("XF", 23.6, ring, 1.8, 293, True, 3.0, "ink_red"),
+                   ("27mm", 23.6, ring, 1.8, 273.7, True, 7.2), ("1:2.8", 23.6, ring, 1.8, 250.5, True, 5.6), ("R", 23.6, ring, 1.8, 236, True, None),
+                   ("WR", 23.6, ring, 1.8, 222.5, True, 3.5), ("\u00d839", 23.6, ring, 1.8, 206.3, True, 5.4)],
+    )
+
+    def barrel(at):
+        def patch(wide, low, high, r_low, r_high, angle, mat):  # flat on the barrel, also where that is a cone
+            sheet = mesh("mark", [(wide * (k / 3 - 0.5), d, 0) for d in (0, 1) for k in range(4)], [(k, k + 1, k + 5, k + 4) for k in range(3)], mat)
+            m, r = math.radians(angle), lambda y: r_low + (r_high - r_low) * y + 0.03
+            return bend(sheet, lambda x, y: (r(y) * math.cos(m - x / r_low), r(y) * math.sin(m - x / r_low), low + (high - low) * y + far), at, "front")
+        p = [on_barrel(stop, 2.0, 30.58, 10.0 + far, angle, at, "ink_red" if stop == "A" else "ink_white", 0.9)
+             for stop, angle in (("A", 41.3), ("16", 53.5), ("11", 65.7), ("8", 78.3), ("5.6", 90), ("4", 102), ("2.8", 114))]
+        p += [patch(0.5, 4.4, 7.0, 30.35, 30.35, 90, "ink_white"), patch(2.1, 0.8, 2.1, 29.08, 29.88, 90, "ink_red")]
+        p += [teeth(31.0, 7.6 + far, 14.75 + far, spread, at) for spread in ((3, 28), (129, 338))]
+        # What locks the ring at A.
+        p.append(pad("lock_seat", [(30.4, 7.7 + far, 14.7 + far, 0), (30.95, 7.9 + far, 14.5 + far, 0.8)], (-21.5, 3), "black", at, 6))
+        p.append(pad("lock", [(30.8, 8.6 + far, 13.0 + far, 0), (31.75, 8.7 + far, 12.9 + far, 0.2), (32.0, 9.0 + far, 12.6 + far, 0.8)], (-14.0, -3.6), "black_metal", at, 6))
+        p.append(patch(2.2, 10.3, 11.3, 32.02, 32.02, -8.8, "ink_red"))
+        return p
+    return lens, barrel
