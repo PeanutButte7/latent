@@ -2,7 +2,7 @@
 
 `app/src/main/assets/hero/` holds what the hero shows, all of it made by the scripts here:
 
-- `x100v.glb`, `x100vi.glb`, `xt5.glb`, `xt4.glb`, `xt3.glb`, `xt30.glb`: the models of the X100V, the X100VI, the X-T5, the X-T4, the X-T3 and the X-T30, by `build_camera.py`. They are named after their `id` in `RosterCamera`
+- `x100v.glb`, `x100vi.glb`, `xt5.glb`, `xt4.glb`, `xt3.glb`, `xt30.glb`, `xs10.glb`: the models of the X100V, the X100VI, the X-T5, the X-T4, the X-T3, the X-T30 and the X-S10, by `build_camera.py`. They are named after their `id` in `RosterCamera`
 - `shadow.glb`: the soft shadow on the ground, by the same script along with the X100V; all cameras share it that do not bring their own (`ground_shadow`, below). It ends 18 mm past
   the camera (`SHADOW_REACH` in `kit/gltf.py`), which `HeroFraming` in the app has to know for the shadow to stay inside its view
 - `glow.glb`: the light around a lamp that is on, by the same script
@@ -20,6 +20,7 @@ venv/bin/python tools/camera-model/build_camera.py xt5
 venv/bin/python tools/camera-model/build_camera.py xt4
 venv/bin/python tools/camera-model/build_camera.py xt3
 venv/bin/python tools/camera-model/build_camera.py xt30
+venv/bin/python tools/camera-model/build_camera.py xs10
 
 # FILAMENT: the unpacked desktop release of the version in gradle/libs.versions.toml
 venv/bin/python tools/camera-model/studio.py /tmp/studio.hdr
@@ -46,6 +47,7 @@ What a camera is stands apart from how its parts are made:
 - `kit/ilc.py`: what cameras with a finder in the middle and a mount have more: `hump`, `hot_shoe`, `mount`, `ring_dial` below a dial, `collar`
   for the power switch, `eyecup`, `rear_corner` with the thumb rest, `selector_pad`, `focus_stick`, `focus_switch`, and small things. All take
   their measurements as arguments. In `spec.py`, `Shell.grip` gives the shell a second outline further down, `Shell.flare` lets the leather stand proud of the metal at the sides, `Dial.lock` the button in a dial.
+  `Shell.sections` instead gives the outline at as many heights as wanted, for a grip that is another shape at each, and `Camera.dress` puts another material in the place of one, as black paint for the silver.
 - `kit/lenses.py`: interchangeable lenses, placed by the axis and the flange of a body. So far `xf18_55` and `xc15_45` (drawn in; black, or silver as an option).
 - `build_camera.py <id>` builds one, `compare.py <id> PHOTOS OUT` holds it against photographs.
 
@@ -240,3 +242,21 @@ above than published, and was made as published. Its inside has the right radii,
 contacts, the parts that hold the monitor are plain blocks, the finder's block has sharper edges.
 
 What the kit got for it: only the lens, `xc15_45`.
+
+## Where the X-S10 comes from
+
+There is no silver one. It has the XF18-55mm, the lens on it in most of Fujifilm's own pictures; it was sold with the XC15-45mm and the XF16-80mm too. The letters are those in `bodies/xs10.py`.
+
+| | Source | What was taken |
+| --- | --- | --- |
+| A | Fujifilm's table of specifications, shown by [Newsshooter](https://www.newsshooter.com/2020/10/16/fujifilm-announces-the-x-s10-mirrorless-camera-xf10-24mm-f4-r-ois-wr-lens/) | 126.0 x 85.1 x 65.4 mm |
+| B | Fujifilm's pictures from all six sides, and with the lens from the front and the side, at [Photo Rumors](https://photorumors.com/2020/10/13/more-fujifilm-x-s10-camera-leaks/), and with the lens from above at Newsshooter | everything |
+| | two of Fujifilm's from an angle, and photographs at [Cameralabs](https://www.cameralabs.com/fujifilm-xs10-review/), [Imaging Resource](https://www.imaging-resource.com/cameras/fujifilm-x-s10-review/) and [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Fujifilm_X-S10) | only a check |
+
+`VIEWS` and `ANGLES` in `compare.py` say how the files are called. The cameras of the six views were solved together, and agree to 0.1 mm, 0.25 at worst.
+
+Different on purpose: no maker's name on the finder or the lens; the monitor, which swings out to the side, is fixed and closed with its picture outwards, as is the flash. The paint is a little lighter than
+in the pictures, or it would sink into the black of the app. Not certain: the inside of the lens, how deep the recess for the thumb beside the monitor is, and the pattern of the leather, which is coarser
+than the real one. Simpler than the real one: the doors are lines, the hinge is plain blocks.
+
+What the kit got for it, all of it optional: `Shell.sections`, `Camera.dress`, the materials `paint` and `knurl_black`, `without` for `screen_node`, and `look`, which sets by hand how a surface takes the light.

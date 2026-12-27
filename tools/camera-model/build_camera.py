@@ -18,7 +18,7 @@ sys.path.insert(0, HERE)
 
 from kit import gltf, materials  # noqa: E402
 from kit.parts import body_shell, dial, lens_node  # noqa: E402
-from kit.shapes import node  # noqa: E402
+from kit.shapes import node, settle  # noqa: E402
 
 ASSETS = os.path.abspath(os.path.join(HERE, "../../app/src/main/assets/hero"))
 SHADOW_OF = "x100v"  # the cameras share the shadow made for this one, which the app stretches, if they do not have their own
@@ -28,13 +28,13 @@ def build(name="x100v"):
     """Into the open scene, in metres: X to the right for who looks at the lens, -Y towards them, Z up."""
     c = importlib.import_module(f"bodies.{name}").CAMERA
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    materials.make()
+    materials.make(c.dress)
     root = bpy.data.objects.new("camera", None)
     bpy.context.collection.objects.link(root)
 
     bottom, leather, top, surface = body_shell(c.shell)
     parts, barrel = c.build(c, root, top, surface)
-    node("body", [bottom, leather, top, *parts], parent=root)
+    settle(node("body", [bottom, leather, top, *parts], parent=root))
     for d in c.dials:
         more, finish = c.dial_extras(d, root) if c.dial_extras else ([], None)
         made = node(d.node, dial(d) + more, (d.x, -d.d, d.z), root)

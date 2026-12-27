@@ -104,8 +104,8 @@ def rib_normals(size=32):
     return normals(np.clip((x - 0.35) / 0.4, 0, 1) * size * 0.16)
 
 
-def make():
-    """All of them; the exporter leaves out those that a body does not use."""
+def make(dress=None):
+    """All of them; the exporter leaves out those that a body does not use. [dress]: names, and of which other material they are on this body."""
     M.clear()
     M.update({
         # Satin chrome: bright, slightly warm, never a mirror.
@@ -115,6 +115,9 @@ def make():
         "ribs": material("ribs", (0.72, 0.715, 0.70), 1.0, 0.34),
         "ribs_black": material("ribs_black", (0.022, 0.022, 0.023), 0.5, 0.42),
         "leather": material("leather", (0.018, 0.018, 0.019), 0.0, 0.5),
+        # The paint of a black body: grey enough to be told from the leather and the lens, and dull enough for a wide soft light on it.
+        "paint": material("paint", (0.028, 0.028, 0.0295), 0.0, 0.43),
+        "knurl_black": material("knurl_black", (0.05, 0.05, 0.053), 0.6, 0.4),
         "black": material("black", (0.014, 0.014, 0.015), 0.0, 0.42),
         "black_metal": material("black_metal", (0.045, 0.045, 0.048), 0.8, 0.38),
         "hollow": material("hollow", (0.003, 0.003, 0.0035), 0.0, 0.75),
@@ -135,11 +138,12 @@ def make():
         dark = glow.node_tree.nodes.new("ShaderNodeTexImage")
         dark.image = image(name + "_dark", np.full((8, 8, 3), 0.0), "sRGB")
         glow.node_tree.links.new(dark.outputs["Color"], glow.node_tree.nodes["Principled BSDF"].inputs["Emission Color"])
-    for name, pixels in (("leather", leather_normals()), ("knurl", knurl_normals()), ("ribs", rib_normals()), ("ribs_black", None)):
+    for name, pixels in (("leather", leather_normals()), ("knurl", knurl_normals()), ("ribs", rib_normals()), ("ribs_black", "ribs"), ("knurl_black", "knurl")):
         tree = M[name].node_tree
         relief = tree.nodes.new("ShaderNodeTexImage")
-        relief.image = image(name + "_normal", pixels) if pixels is not None else bpy.data.images["ribs_normal"]
+        relief.image = bpy.data.images[pixels + "_normal"] if isinstance(pixels, str) else image(name + "_normal", pixels)
         bump = tree.nodes.new("ShaderNodeNormalMap")
         bump.inputs["Strength"].default_value = 1.0
         tree.links.new(relief.outputs["Color"], bump.inputs["Color"])
         tree.links.new(bump.outputs["Normal"], tree.nodes["Principled BSDF"].inputs["Normal"])
+    M.update({name: M[other] for name, other in (dress or {}).items()})

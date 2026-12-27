@@ -36,6 +36,9 @@ class Shell:
     flare: list = field(default_factory=list)  # [(z, mm)] from top to bottom: how much further out the sides are at that height, where the leather stands proud
     flare_from: float = 50.0  # |x| where that begins
     corner_left: int = 11  # points round the corner at -x; more of them for a grip
+    # For a body that is of another outline at every height, instead of [grip] and [flare]: [(z, {"front_left": [(x, d), ...], ...})] from the bottom
+    # up, with those of the four curves above that differ there. They must start and end like theirs. Between two heights it is what lies between.
+    sections: list = field(default_factory=list)
 
 
 @dataclass
@@ -108,4 +111,5 @@ class Camera:
     release: object = None  # () -> where the shutter button moves from, and its parts
     dial_extras: object = None  # (dial, root) -> more parts for it, and what to do with its node or None
     hoods: list = field(default_factory=list)
+    dress: dict = field(default_factory=dict)  # names of materials the kit uses, and what this body has instead of them: a black one no silver
     own_shadow: bool = False  # whether the one the X100V has, stretched to the footprint, would not do

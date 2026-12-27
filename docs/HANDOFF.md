@@ -238,7 +238,13 @@ Not tried on a phone or an emulator, only in Filament's desktop viewer.
 stand still, monitor and flash are closed, and it brings its own shadow. The lens is short, so the front lamp is in full sight on Home when found and connected; while connecting the housing of the finder
 covers a third of it. The roster shows the X-T30 II and III with this model too. The unit tests know its size. Looked at in Filament's viewer in every stage, **not yet in the app**.
 
-Bodies made so far: X100V, X100VI, X-T5, X-T4, X-T3, X-T30. In the roster without a file: X-S10, X-E4, GFX100S, GFX 50S II.
+## The X-S10, 2026-12-27
+
+`xs10.glb`, the first black body, with the XF18-55mm. Measured from Fujifilm's square-on pictures of all six sides. Its dials stand still, monitor and flash are closed, and it brings its own shadow. The front
+lamp is where it really is: in full sight on Home while connecting and when found, and when connected the lens covers its lower half. Its paint is a shade lighter than the real one, to be seen on black. The unit
+tests know its size. Looked at in Filament's viewer in every stage, **not yet in the app**.
+
+Bodies made so far: X100V, X100VI, X-T5, X-T4, X-T3, X-T30, X-S10. In the roster without a file: X-E4, GFX100S, GFX 50S II.
 
 Each model adds 2 to 3 MB to the APK. That wants a decision at about ten cameras: smaller pictures, compressed shapes, or
 models that are fetched when needed.

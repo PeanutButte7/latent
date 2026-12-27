@@ -329,6 +329,28 @@ def merge(objects):
     return bpy.context.view_layer.objects.active
 
 
+def look(obj, normals):
+    """Which way the corners of [obj] face, if better known than Blender can tell. [settle] applies it, once [obj] is part of its node."""
+    kept = obj.data.attributes.new("look", "FLOAT_VECTOR", "CORNER")
+    kept.data.foreach_set("vector", [q for n in normals for q in n])
+
+
+def settle(obj):
+    m = obj.data
+    if "look" not in m.attributes:
+        return
+    normals, wanted = np.empty(len(m.loops) * 3, np.float32), np.empty(len(m.loops) * 3, np.float32)
+    m.corner_normals.foreach_get("vector", normals)
+    m.attributes["look"].data.foreach_get("vector", wanted)
+    normals, wanted = normals.reshape(-1, 3), wanted.reshape(-1, 3)
+    known = np.linalg.norm(wanted, axis=1) > 0.5
+    normals[known] = wanted[known]
+    for name in ("look", "custom_normal"):
+        if name in m.attributes:
+            m.attributes.remove(m.attributes[name])
+    m.attributes.new("custom_normal", "FLOAT_VECTOR", "CORNER").data.foreach_set("vector", normals.ravel())
+
+
 def node(name, objects, origin=(0, 0, 0), parent=None):
     """One node of the file out of [objects], turning and moving around [origin]."""
     obj = merge(objects)

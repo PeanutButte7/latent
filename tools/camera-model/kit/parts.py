@@ -7,7 +7,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 from .materials import M
-from .shapes import (LEATHER, TURN, bend, curve, facing, finish, knurled, lathe, loft, merge, mesh, node, place, ribbed,
+from .shapes import (LEATHER, TURN, bend, curve, cut, facing, finish, knurled, lathe, loft, merge, mesh, node, place, ribbed,
                      rounded_rect, slab, text, toothed, weld)
 
 # The leaves that close the lens. The app turns each around its pivot by IRIS_TURN in HeroRenderer.kt: at rest they
@@ -31,6 +31,12 @@ class Surface:
         self.points = front + back[::-1]  # once round, clockwise from above
         low = curve(s.grip[0], s.corner_left) if s.grip else []
         self.low = {self.half - len(low) + i: p for i, p in enumerate(low)}  # what the points of the grip become further down
+        self.sections = []  # (z, all the points there)
+        for z, other in s.sections:
+            of = lambda name, count: curve(other.get(name, getattr(s, name)), count)
+            there = of("front_right", self.CORNER) + front[self.CORNER:self.CORNER + len(s.stations)] + of("front_left", s.corner_left)
+            there += (of("back_right", self.CORNER) + back[self.CORNER:self.CORNER + len(s.stations)] + of("back_left", s.corner_left))[::-1]
+            self.sections.append((z, there))
         self.x = [p[0] for p in self.points]
         self.bulge = [between(s.bulge, x) if i >= self.half else 0.0 for i, (x, _) in enumerate(self.points)]
         # The further back, the more a point takes part in the lean of the back: all of it at the flat back.
@@ -46,6 +52,11 @@ class Surface:
         """(x, d) of point [i] at height [z], before the back leans."""
         i %= len(self.points)
         point = self.points[i]
+        if self.sections:
+            k = max(1, min(sum(height < z for height, _ in self.sections), len(self.sections) - 1))
+            (low, a), (high, b) = self.sections[k - 1:k + 1]
+            share = min(max((z - low) / (high - low), 0.0), 1.0)
+            point = tuple(p + (q - p) * share for p, q in zip(a[i], b[i]))
         if i in self.low:
             table = self.s.grip[1]
             share = float(np.interp(-z, [-a for a, _ in table], [b for _, b in table]))
@@ -114,6 +125,8 @@ def body_shell(s):
     if s.flare:
         kept = {z for _, z in levels if not callable(z)}
         levels[2:-2] = sorted([*levels[2:-2], *[(0.12, z) for z, _ in s.flare if s.seam_low + 0.2 < z < s.seam - 0.3 and z not in kept]], key=lambda level: level[1])
+    if s.sections:
+        levels[2:-2] = [(0.12, z) for z, _ in s.sections if s.seam_low + 0.2 < z < s.seam - 0.3]
     rings = [ring(*level) for level in levels]
     along = [0.0]
     for a, b in zip(rings[1], rings[1][1:] + rings[1][:1]):
@@ -121,6 +134,7 @@ def body_shell(s):
     leather = loft("leather", rings, "leather", False, False, uv=lambda k, i: (along[i] / LEATHER, rings[k][i % n][2] / LEATHER))
 
     top = [(0.3, f.seam), (0.0, lambda i: f.seam(i) + 0.15)]
+    top += [(0.0, lambda i, z=z: min(z, f.deck(f.x[i]) - s.bevel - 0.05)) for z, _ in s.sections if s.seam + 0.3 < z < min(h for _, h in s.deck) - s.bevel - 0.1]
     top += [(s.bevel * (1 - math.cos(a)), lambda i, a=a: f.deck(f.x[i]) - s.bevel * (1 - math.sin(a))) for a in np.linspace(0, math.pi / 2, 4)]
     rings = [ring(*level) for level in top]
     half = f.half
@@ -367,12 +381,14 @@ def lens_node(c, root, extra, hoods):
 
 # --- The screen ----------------------------------------------------------------------------------
 
-def screen_node(root, x, z, w, h, d, thick, glass, picture, edge=(0.25, 0.25), corner=1.0):
+def screen_node(root, x, z, w, h, d, thick, glass, picture, edge=(0.25, 0.25), corner=1.0, without=None):
     """The monitor as one node. Its picture is 3:2 and mapped from edge to edge, for the app to put a photo on it.
     [glass]: x, z, width and height of the pane, and [picture] the same of what lights up on it. [edge]: how wide and how
-    high the slope round it is."""
+    high the slope round it is. [without]: a solid that is taken off the monitor."""
     at = (x, -d - thick, z)
     parts = [slab("monitor", w, h, corner, [(0, 0), (0, thick - edge[1]), (edge[0], thick)], "black", at, "back")]
+    if without:
+        cut(parts[0], without)
     gx, gz, gw, gh = glass
     parts.append(slab("glass", gw, gh, 0.9, [(0, thick - 0.1), (0, thick + 0.04), (0.08, thick + 0.08)], "window", (gx, at[1], gz), "back"))
     px, pz, pw, ph = picture

@@ -145,7 +145,7 @@ def shadow_picture(c, size, strip=0):
         draw.rounded_rectangle((*at(-wide - grow, c.shell.back_depth - grow), *at(wide + grow, grow)), 11 * scale, fill=255)
         if strip:
             draw.rounded_rectangle((*at(c.lens.x - strip, 0), *at(c.lens.x + strip, ahead - 3)), 4 * scale, fill=150)
-            draw.polygon([at(x, d + grow) for x, d in c.shell.grip[0]], fill=255)
+            draw.polygon([at(x, d + grow) for x, d in (c.shell.grip[0] if c.shell.grip else c.shell.front_left)], fill=255)
         if blur > 4:
             draw.rounded_rectangle((*at(c.lens.x - 24, 0), *at(c.lens.x + 24, ahead)), 8 * scale, fill=170)
         layers.append(np.asarray(layer.filter(ImageFilter.GaussianBlur(blur * scale)), dtype=np.float32) / 255 * strength)
