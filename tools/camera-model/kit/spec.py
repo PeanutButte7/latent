@@ -114,3 +114,4 @@ class Camera:
     hoods: list = field(default_factory=list)
     dress: dict = field(default_factory=dict)  # names of materials the kit uses, and what this body has instead of them: a black one no silver
     own_shadow: bool = False  # whether the one the X100V has, stretched to the footprint, would not do
+    lift: float = 0.0  # how much higher all of it stands than its bottom plate would have it, because the lens reaches further down

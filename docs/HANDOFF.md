@@ -250,7 +250,13 @@ tests know its size. Looked at in Filament's viewer in every stage, **not yet in
 is in full sight on Home while connecting, when found and when connected. The lens is as in Fujifilm's pictures, with its inner barrel out, as when the camera is on. The roster shows the X-E5, X-M5, X-Pro3
 and GFX 50R with this model too. The unit tests know its size. Looked at in Filament's viewer in every stage, **not yet in the app**.
 
-Bodies made so far: X100V, X100VI, X-T5, X-T4, X-T3, X-T30, X-S10, X-E4. In the roster without a file: GFX100S, GFX 50S II.
+## The GFX100S and the GFX50S II, 2026-12-27
+
+`gfx100s.glb`, with the GF80mm F1.7, and `gfx50s2.glb`, with the GF35-70mm of its kit drawn in: one casing, in `bodies/_gfx.py`, which differs in the badge, the display on top and the lens. Measured from Fujifilm's
+square-on pictures; the bottom only from one of the GFX50S II. Their dial stands still, the monitor is closed, and they bring their own shadow. The front lamp is in full sight on Home while connecting, when found and
+when connected. The roster shows every other GFX with a finder on top with one of these. The unit tests know their sizes. Looked at in Filament's viewer in every stage, **not yet in the app**.
+
+Bodies made so far: X100V, X100VI, X-T5, X-T4, X-T3, X-T30, X-S10, X-E4, GFX100S, GFX50S II. None in the roster is without a file.
 
 Each model adds 2 to 3 MB to the APK. That wants a decision at about ten cameras: smaller pictures, compressed shapes, or
 models that are fetched when needed.

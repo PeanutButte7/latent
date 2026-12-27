@@ -2,7 +2,7 @@
 
 `app/src/main/assets/hero/` holds what the hero shows, all of it made by the scripts here:
 
-- `x100v.glb`, `x100vi.glb`, `xt5.glb`, `xt4.glb`, `xt3.glb`, `xt30.glb`, `xs10.glb`, `xe4.glb`: the models of the X100V, the X100VI, the X-T5, the X-T4, the X-T3, the X-T30, the X-S10 and the X-E4, by `build_camera.py`. They are named after their `id` in `RosterCamera`
+- `x100v.glb`, `x100vi.glb`, `xt5.glb`, `xt4.glb`, `xt3.glb`, `xt30.glb`, `xs10.glb`, `xe4.glb`, `gfx100s.glb`, `gfx50s2.glb`: the models of the X100V, the X100VI, the X-T5, the X-T4, the X-T3, the X-T30, the X-S10, the X-E4, the GFX100S and the GFX50S II, by `build_camera.py`. They are named after their `id` in `RosterCamera`
 - `shadow.glb`: the soft shadow on the ground, by the same script along with the X100V; all cameras share it that do not bring their own (`ground_shadow`, below). It ends 18 mm past
   the camera (`SHADOW_REACH` in `kit/gltf.py`), which `HeroFraming` in the app has to know for the shadow to stay inside its view
 - `glow.glb`: the light around a lamp that is on, by the same script
@@ -22,6 +22,8 @@ venv/bin/python tools/camera-model/build_camera.py xt3
 venv/bin/python tools/camera-model/build_camera.py xt30
 venv/bin/python tools/camera-model/build_camera.py xs10
 venv/bin/python tools/camera-model/build_camera.py xe4
+venv/bin/python tools/camera-model/build_camera.py gfx100s
+venv/bin/python tools/camera-model/build_camera.py gfx50s2
 
 # FILAMENT: the unpacked desktop release of the version in gradle/libs.versions.toml
 venv/bin/python tools/camera-model/studio.py /tmp/studio.hdr
@@ -41,7 +43,7 @@ What a camera is stands apart from how its parts are made:
 - `bodies/<id>.py`: one body. Its measurements in mm as the dataclasses of `kit/spec.py`, each group with where it comes from, a
   `build()` that puts on the parts only this body has, and a `CAMERA` that holds it all together.
 - `bodies/_x100.py`: what the X100V and the X100VI share. A name with `_` in front is no camera of its own. Its `Version` lists all in
-  which the two differ, and `bodies/x100v.py` and `bodies/x100vi.py` are one `Version` each. Other twins can be made likewise.
+  which the two differ, and `bodies/x100v.py` and `bodies/x100vi.py` are one `Version` each. `bodies/_gfx.py` does the same for the GFX100S and the GFX50S II.
 - `kit/`: for all bodies. `spec.py` says what can be measured, `parts.py` makes the shell, dials, buttons, windows, eyelets, lens,
   leaves, screen and lamps from it, `hoods.py` the lens hoods, `shapes.py` turned, skinned and cut shapes and the lettering,
   `materials.py` the materials with the reliefs of leather and knurling, `gltf.py` writes the files.
@@ -49,7 +51,7 @@ What a camera is stands apart from how its parts are made:
   for the power switch, `eyecup`, `rear_corner` with the thumb rest, `selector_pad`, `focus_stick`, `focus_switch`, and small things. All take
   their measurements as arguments. In `spec.py`, `Shell.grip` gives the shell a second outline further down, `Shell.flare` lets the leather stand proud of the metal at the sides, `Dial.lock` the button in a dial.
   `Shell.sections` instead gives the outline at as many heights as wanted, for a grip that is another shape at each (`back_depth` in one moves its back), and `Camera.dress` puts another material in the place of one, as black paint for the silver.
-- `kit/lenses.py`: interchangeable lenses, placed by the axis and the flange of a body. So far `xf18_55`, `xc15_45` (drawn in; black, or silver as an option) and `xf27` (black; `out` is how far its inner barrel stands out).
+- `kit/lenses.py`: interchangeable lenses, placed by the axis and the flange of a body. So far `xf18_55`, `xc15_45` (drawn in; black, or silver as an option) `xf27` (black; `out` is how far its inner barrel stands out), and for the GFX mount `gf80` and `gf35_70` (drawn in).
 - `build_camera.py <id>` builds one, `compare.py <id> PHOTOS OUT` holds it against photographs.
 
 Coordinates in a spec: x to the right for who looks at the lens, 0 in the middle of the body; d forwards, 0 at the flat front of the
@@ -280,3 +282,28 @@ all of Fujifilm's pictures; the published 23 mm are with it drawn in. Not certai
 is behind the lens in the mount, and the doors are lines.
 
 What the kit got for it: the lens, `xf27`, and `back_depth` in `Shell.sections`, which is optional.
+
+## Where the GFX100S and the GFX50S II come from
+
+They share a casing: 150.0 x 104.2 x 87.2 mm in both tables of specifications. `bodies/_gfx.py` is both, and its `Version` lists all in which they differ: the badge on the side with the doors ("GFX", and on the
+GFX50S II a grey "50SII" under it, with the "GFX" 0.5 mm higher), the sign for RAW on the display on top, and the lens. Fujifilm's pictures of the two from the back, from above and from the side were laid over
+each other to find these; the fronts could not be compared that way.
+
+The GFX100S has the GF80mm F1.7 R WR, which is on it in Fujifilm's own pictures, the GFX50S II the GF35-70mm F4.5-5.6 WR it was sold with, drawn in.
+
+| | Source | What was taken |
+| --- | --- | --- |
+| A | Fujifilm's specifications of the [GFX100S](https://www.fujifilm-x.com/global/products/cameras/gfx100s/specifications/), the [GFX50S II](https://www.fujifilm-x.com/global/products/cameras/gfx50s-ii/specifications/), the [GF80mm](https://www.fujifilm-x.com/global/products/lenses/gf80mmf17-r-wr/specifications/) and the [GF35-70mm](https://www.fujifilm-x.com/global/products/lenses/gf35-70mmf45-56-wr/specifications/) | the size of the body; 94.7 x 99.2 and 84.9 x 73.9 mm, 9 blades each |
+| B | Fujifilm's square-on pictures of the GFX100S, as shown by [ePHOTOzine](https://www.ephotozine.com/article/new-100mp-fujifilm-gfx100s-announced--35222), [Fuji Rumors](https://www.fujirumors.com/?p=100193), Fujifilm [Colombia](https://fujifilmcolombia.com/producto/gfx100s/) and [The Phoblographer](https://www.thephoblographer.com/wp-content/uploads/2021/01/600022103_PT16_GFX100S_top_GF80.jpg) | the outline, where everything is, and the GF80mm |
+| C | the same of the GFX50S II with its kit, from the front, back, side, above and below, at shops | the GF35-70mm, the badge, the bottom of both |
+| D | the manuals of the [GFX100S](https://fujifilm-dsc.com/en/manual/gfx100s/gfx100s_manual_en_s_f.pdf) and the [GFX50S II](https://fujifilm-dsc.com/en/manual/gfx50s-ii/gfx50s2_manual_en_s_f.pdf) | what each part is |
+| | pictures from an angle, among them photographs at [Digicame Watch](https://dc.watch.impress.co.jp/docs/review/pview/1348333.html) | only a check |
+
+`VIEWS` and `ANGLES` in `compare.py` say how the files are called. The bottom is only known from one picture of the GFX50S II, and its camera was found by matching the outline.
+
+Different on purpose: no maker's name on the camera or the lenses; the monitor, which tilts, is fixed and closed; the paint is a little lighter than in the pictures, as with the X-S10. The front opening of the
+GF80mm is 1.2 mm narrower all round than the real one, so that the app's leaves, which turn only 30 degrees, are out of sight when open. The GF80mm hangs 1 mm below the bottom plate, so the GFX100S floats by that
+much. Not certain: the inside of both lenses, by eye; the bottom, to 1 mm. Simpler than the real ones: the doors are lines, that of the cards has a straight edge at the back; the eyepiece is plain; there is no
+bayonet or sensor behind the lens.
+
+What the kit got for them, all of it optional: the two lenses, `Camera.lift`, which raises a camera whose lens reaches below it, and `teeth` that go all the way round.

@@ -66,6 +66,11 @@ def main():
     if args.camera == SHADOW_OF:
         gltf.contact_shadow(os.path.join(args.out, "shadow.glb"), c)
         gltf.lamp_glow(os.path.join(args.out, "glow.glb"))
+    if c.lift:  # not in build(): the pictures to compare with are measured from the bottom plate
+        for o in bpy.data.objects:
+            if o.parent and o.parent.name == "camera":
+                o.location.z += c.lift / 1000
+        bpy.context.view_layer.update()
     gltf.export(os.path.join(args.out, args.camera + ".glb"), c if c.own_shadow else None)
     if args.save:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(materials.WORK, args.camera + ".blend"))

@@ -122,6 +122,31 @@ class HeroTest {
         camera = RosterCamera.XE4,
         hasOwnShadow = true,
     )
+
+    /** gfx100s.glb: the largest, with a lens as deep as the camera. */
+    private val gfx100s = HeroModel(
+        Bounds(Vec3(0.0026f, 0.0526f, 0.0456f), Vec3(0.0775f, 0.0526f, 0.0864f)),
+        mapOf(
+            HeroPart.Lens to Bounds(Vec3(0.0201f, 0.047f, 0.0821f), Vec3(0.047f, 0.047f, 0.05f)),
+            HeroPart.ShutterButton to Bounds(Vec3(-0.0478f, 0.0864f, 0.0369f), Vec3(0.005f, 0.0037f, 0.0048f)),
+            HeroPart.RearScreen to Bounds(Vec3(0.0246f, 0.0364f, -0.0213f), Vec3(0.042f, 0.0349f, 0.0027f)),
+        ),
+        camera = RosterCamera.GFX100S,
+        hasOwnShadow = true,
+    )
+
+    /** gfx50s2.glb: the same body with a shorter lens. */
+    private val gfx50s2 = HeroModel(
+        Bounds(Vec3(0.0026f, 0.052f, 0.033f), Vec3(0.0775f, 0.0523f, 0.0738f)),
+        mapOf(
+            HeroPart.Lens to Bounds(Vec3(0.0201f, 0.046f, 0.0695f), Vec3(0.0423f, 0.0423f, 0.0374f)),
+            HeroPart.ShutterButton to Bounds(Vec3(-0.0478f, 0.0854f, 0.0369f), Vec3(0.005f, 0.0037f, 0.0048f)),
+            HeroPart.RearScreen to Bounds(Vec3(0.0246f, 0.0354f, -0.0213f), Vec3(0.042f, 0.0349f, 0.0027f)),
+        ),
+        camera = RosterCamera.GFX50S2,
+        hasOwnShadow = true,
+    )
+
     private val body = Bounds(Vec3(0f, 0.0373f, -0.0003f), Vec3(0.0684f, 0.0375f, 0.0214f))
     /** What CameraHero makes of Home on a phone of 411 by 915 dp. */
     private val region = Rect(WIDTH * 0.1f, 196f, WIDTH * 0.9f, HEIGHT - 252f)
@@ -207,7 +232,7 @@ class HeroTest {
     /** The X100VI, the X-E4 with its flat lens, the X-T5, the X-T4 and the X-T3 with their zoom, and a GFX with a long lens. */
     private val others = listOf(
         x100vi.bare,
-        xe4, xt5, xt4, xt3, xt30, xs10,
+        xe4, xt5, xt4, xt3, xt30, xs10, gfx100s, gfx50s2,
         other(RosterCamera.GFX100S, 0.150f, 0.104f, 0.180f),
     )
 
