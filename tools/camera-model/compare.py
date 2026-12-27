@@ -43,7 +43,20 @@ VIEWS = {
         "top": ("tg/3ubWrp6paeCVGuXAFwvkqJ.jpg", 5.996, (752.0, 479.0), (-1, 0, 0), (0, 0, 1), 66, 2000, (0, 10)),
         "side": ("tg/uRZwPPwaayh8vbHEih2eQF.jpg", 7.80, (832.9, 765.6), (0, -1, 0), (1, 0, 0), 0, 1800, (-10.5, 12)),
     },
+    "xt4": {  # the silver one without a lens; the six cameras were solved together
+        "front": ("pr/36.jpg", 12.269, (1000.5, 1551.4), (1, 0, 0), (0, 1, 0), 0, 1466, (18.1, 53.4)),
+        "back": ("pr/5.jpg", 12.111, (1001.1, 1544.5), (-1, 0, 0), (0, -1, 0), 0, 1460, (-11.1, 74.1)),
+        "top": ("pr/11.jpg", 11.537, (993.8, 774.5), (-1, 0, 0), (0, 0, 1), 0, 1216, (-10.8, 9.7)),
+        "bottom": ("pr/6.jpg", 12.777, (993.6, 793.4), (1, 0, 0), (0, 0, -1), 0, 1452, (11.9, -24.2)),
+        "side-grip": ("pr/8.jpg", 11.391, (818.8, 1147.7), (0, 1, 0), (-1, 0, 0), 0, 1704, (-1.5, 57.1)),
+        "side": ("pr/10.jpg", 11.534, (426.9, 1164.4), (0, -1, 0), (1, 0, 0), 0, 1660, (-2.5, 15.3)),
+        # The same two again with the lens on: of the same scale, and moved by a few whole pixels.
+        "front-lens": ("pr/31.jpg", 12.269, (1000.5, 1545.4), (1, 0, 0), (0, 1, 0), 0, 1466, (18.1, 53.4)),
+        "top-lens": ("pr/30.jpg", 11.537, (995.8, 1140.5), (-1, 0, 0), (0, 0, 1), 0, 1216, (-10.8, 9.7)),
+    },
 }
+
+BARE = {"xt4": ("front", "back", "top", "bottom", "side", "side-grip")}  # photographs without a lens: the model's is hidden there
 
 
 # Photographs from an angle: how wide to scale the picture, the hood on it, and points of the spec (x, d, z) with the pixel each is at.
@@ -116,6 +129,26 @@ ANGLES = {
             ((53.1, -33.9, 67.6), (207, 380)), ((42.7, -33.9, 67.6), (335, 380)), ((-22.4, -33.9, 67.6), (1152, 370)), ((-51.2, -33.9, 67.6), (1517, 370)),
             ((-31.6, -38.2, 54.2), (1270, 552)), ((-32.7, -39.2, 42.7), (1284, 695)), ((-37.9, -38.4, 24.2), (1345, 920)), ((-31.5, -38.2, 8.9), (1265, 1098)),
             ((47.5, -16.6, 82.5), (306, 177)), ((-21.5, -16.6, 82.5), (1132, 158)),  # not the monitor, which stands a little open there
+        ]),
+    },
+    "xt4": {  # none of these was used to measure anything
+        "three-quarter": ("pr/32.jpg", 1750, "none", [
+            ((-21.25, 0.1, 68.1), (584, 540)), ((-24.9, 0.3, 53.3), (547, 696)), ((55.3, 2, 53.85), (1411, 800)), ((51.95, 0.4, 15.7), (1374, 1207)),
+            ((49.4, -16, 85.0), (1403, 385)), ((-20.6, -16, 85.0), (653, 306)), ((-53.4, -20.9, 79.9), (337, 304)), ((-40.25, -3.9, 80.2), (400, 376)),
+            ((28.6, -11, 92.2), (1162, 299)), ((-3.65, -11, 92.2), (812, 260)), ((34.6, 1.77, 82.8), (1182, 456)), ((-9.7, 1.77, 82.8), (702, 402)),
+            ((-55.1, -5.1, 73.9), (252, 423)), ((69.3, -10.5, 68.35), (1612, 612)), ((17.2, 71.1, 6.7), (700, 1606)),  # the last: where the front ring is lowest
+        ]),
+        "three-quarter-top": ("pr/29.jpg", 1750, "none", [
+            ((-21.25, 0.1, 68.1), (648, 575)), ((-24.9, 0.3, 53.3), (609, 723)), ((55.3, 2, 53.85), (1470, 720)), ((51.95, 0.4, 15.7), (1431, 1088)),
+            ((49.4, -16, 85.0), (1404, 344)), ((-20.6, -16, 85.0), (659, 344)), ((-53.4, -20.9, 79.9), (316, 371)), ((-40.25, -3.9, 80.2), (441, 438)),
+            ((28.6, -11, 92.2), (1184, 285)), ((-3.65, -11, 92.2), (840, 285)), ((34.6, 1.77, 82.8), (1250, 436)), ((-9.7, 1.77, 82.8), (773, 436)),
+            ((-55.1, -5.1, 73.9), (283, 496)), ((69.3, -10.5, 68.35), (1625, 523)), ((-69.3, -10.5, 68.35), (135, 523)), ((12.46, 71.1, 6.3), (1013, 1593)),
+        ]),
+        "three-quarter-back": ("pr/34.jpg", 1750, "none", [  # with the monitor swung out
+            ((56.6, -34.9, 69.2), (842, 717)), ((45.3, -34.9, 69.2), (919, 693)), ((-51.6, -34.9, 69.2), (1536, 500)),
+            ((-31.0, -39.1, 54.5), (1433, 659)), ((-32.6, -38.8, 43.1), (1443, 740)), ((-43.0, -38.8, 24.8), (1501, 855)), ((-30.4, -39.1, 9.3), (1420, 1000)),
+            ((49.4, -16, 85.0), (797, 527)), ((-20.6, -16, 85.0), (1254, 394)), ((-53.4, -20.9, 79.9), (1484, 380)), ((-40.25, -3.9, 80.2), (1313, 362)),
+            ((28.6, -11, 92.2), (912, 414)), ((-3.65, -11, 92.2), (1120, 354)),
         ]),
     },
 }
@@ -196,13 +229,14 @@ def pictures(view, width, height):
     return out
 
 
-def shoot(c, view, scale=2.0):
-    """The render from where the photograph was taken, [scale] times as large."""
+def shoot(c, view):
+    """The render from where the photograph was taken, twice as large if that is not too many pixels."""
     photos = sys.argv[2]
     preview.hoods("none")
     file, per_mm, origin, right, ahead, plane, distance, eye = VIEWS[c.name][view]
     photo = Image.open(os.path.join(photos, file)).convert("RGB")
     w, h = photo.size
+    scale = min(2.0, max(1.0, 2600 / max(w, h)))
     place = lambda v: Vector((v[0], -v[1], v[2]))
     right, ahead = place(right), place(ahead)
     up = ahead.cross(right)
@@ -256,6 +290,9 @@ def main():
         if o.name.startswith("iris_"):
             o.hide_render = True
     for view in sys.argv[4:] or [*VIEWS[name], *ANGLES[name]]:
+        for o in bpy.data.objects:
+            if o.name.startswith("lens_"):
+                o.hide_render = view in BARE.get(name, ())
         photo, made, plain, note = (shoot if view in VIEWS[name] else shoot_angle)(c, view)
         crop = (0, 0, *made.size)
         if view in VIEWS[name]:

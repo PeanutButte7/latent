@@ -221,7 +221,12 @@ need as well is in `kit/ilc.py` and `kit/lenses.py`. With the lens it is more th
 own, `ground_shadow`, which `HeroRenderer` shows instead, and `HeroFraming` knows of (`HeroModel.hasOwnShadow`). Its dials stand still.
 Looked at in Filament's viewer in every stage, **not yet in the app**.
 
-Bodies made so far: X100V, X100VI, X-T5. In the roster without a file: X-T4, X-T3, X-T30, X-S10, X-E4, GFX100S, GFX 50S II.
+## The X-T4, 2026-12-27
+
+`xt4.glb`, made from the X-T5's kit with every measure taken again from Fujifilm's pictures of all six sides; the same XF18-55mm is on it. Its dials stand still, and it brings
+its own shadow. The monitor is closed: it does not swing out. The unit tests know its size. Looked at in Filament's viewer in every stage, **not yet in the app**.
+
+Bodies made so far: X100V, X100VI, X-T5, X-T4. In the roster without a file: X-T3, X-T30, X-S10, X-E4, GFX100S, GFX 50S II.
 
 Each model adds 2 to 3 MB to the APK. That wants a decision at about ten cameras: smaller pictures, compressed shapes, or
 models that are fetched when needed.

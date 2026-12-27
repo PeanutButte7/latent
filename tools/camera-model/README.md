@@ -2,7 +2,7 @@
 
 `app/src/main/assets/hero/` holds what the hero shows, all of it made by the scripts here:
 
-- `x100v.glb`, `x100vi.glb`, `xt5.glb`: the models of the X100V, the X100VI and the X-T5, by `build_camera.py`. They are named after their `id` in `RosterCamera`
+- `x100v.glb`, `x100vi.glb`, `xt5.glb`, `xt4.glb`: the models of the X100V, the X100VI, the X-T5 and the X-T4, by `build_camera.py`. They are named after their `id` in `RosterCamera`
 - `shadow.glb`: the soft shadow on the ground, by the same script along with the X100V; all cameras share it that do not bring their own (`ground_shadow`, below). It ends 18 mm past
   the camera (`SHADOW_REACH` in `kit/gltf.py`), which `HeroFraming` in the app has to know for the shadow to stay inside its view
 - `glow.glb`: the light around a lamp that is on, by the same script
@@ -17,6 +17,7 @@ uv venv -p 3.13 venv && uv pip install -p venv bpy numpy pillow
 venv/bin/python tools/camera-model/build_camera.py x100v
 venv/bin/python tools/camera-model/build_camera.py x100vi
 venv/bin/python tools/camera-model/build_camera.py xt5
+venv/bin/python tools/camera-model/build_camera.py xt4
 
 # FILAMENT: the unpacked desktop release of the version in gradle/libs.versions.toml
 venv/bin/python tools/camera-model/studio.py /tmp/studio.hdr
@@ -166,3 +167,27 @@ is then in the wrong place. Such a camera brings its own: `own_shadow=True` in i
 
 The origin of a node is what it turns around. A dial with other marks than those of the X100V needs another name, or it would point
 to the wrong ones. The hoods are only shown on a camera with `takesHoods` in the roster. The marks are in `DialMarks.kt` and `bodies/_x100.py`.
+
+## Where the X-T4 comes from
+
+It is silver, with the same XF18-55mm as the X-T5: it is on the silver X-T4 in Fujifilm's own pictures from the front, above and an angle.
+The letters are those in `bodies/xt4.py`.
+
+| | Source | What was taken |
+| --- | --- | --- |
+| A | [Owner's manual](https://fujifilm-dsc.com/en/manual/x-t4/x-t4_omw_en_s_f.pdf), Specifications | 134.6 x 92.8 x 63.8 mm, 37.9 mm without what stands out |
+| B | Fujifilm's pictures of the silver one without a lens from all six sides, as shown by [Photo Rumors](https://photorumors.com/2020/02/21/fujifilm-x-t4-camera-press-photos-leaked/): `https://photorumors.com/wp-content/uploads/2020/02/Fujifilm-X-T4-camera-N.jpg` with N = 36 (front), 5 (back), 11 (top), 6 (bottom), 8 and 10 (sides) | the outline, where everything is, and depths |
+| C | the same with N = 32, 29 and 34, from an angle | curves and bevels by eye; the places of the parts only as a check |
+| | the same with N = 31 (front) and 30 (top), with the lens | a check of the lens |
+
+`compare.py` expects them as `pr/N.jpg`. For the views in `BARE` it hides the lens.
+
+The six cameras of [B] were solved together from some 30 points that are seen from two sides or more, the scale being the published width. Most points agree to
+1 pixel, 0.1 mm. The depth then comes out as 64.2 mm (63.8 published) and the height as 93.4 at the rails of the hot shoe (92.8 published); the pictures were
+followed, not the numbers.
+
+`mount` in `kit/ilc.py` takes its stepped base and the slotted button beside it as options (`profile`, a fourth number in `boss`).
+
+Different on purpose: no maker's name, no sign on the door for the connectors, and the monitor does not swing out: it lies in its recess with the hinge beside
+it. Not certain: the lens, whose rings are 65 mm in these pictures and 64 in those of the X-T5, from which it was made and kept. Simpler than the
+real one: the back of the top plate is flat where the real one is hollow below its edge, the shoe has no springs, the doors are lines.

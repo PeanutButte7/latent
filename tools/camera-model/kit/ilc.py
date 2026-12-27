@@ -101,14 +101,15 @@ def collar(at, height, lever=True, scale=1.0, index="black"):
 
 # --- The front -----------------------------------------------------------------------------------
 
-def mount(at, plate, ring, d, boss=None):
+def mount(at, plate, ring, d, boss=None, profile=None):
     """The base the lens sits on, [plate] in radius and depth, and the steel ring on it up to the flange at [d].
-    [boss]: x, z and radius of the button that lets go of the lens, on a tongue of the base."""
+    [boss]: x, z and radius of the button that lets go of the lens, on a tongue of the base; a fourth number is the radius of
+    the cap itself, which then has a slot across it. [profile]: (radius, depth) of a base that rises in steps."""
     r, front = plate
-    parts = [lathe("mount", [(r + 0.35, -0.3), (r + 0.3, 0.2), (r, 0.45), (r - 0.15, front - 0.4), (r - 0.55, front), (ring, front + 0.02)], "silver", at, "front", 112),
-             lathe("flange", [(ring, front - 0.1), (ring, d - 0.15), (ring - 0.15, d), (ring - 6, d)], "silver_bright", at, "front", 112)]
+    parts = [lathe("mount", profile or [(r + 0.35, -0.3), (r + 0.3, 0.2), (r, 0.45), (r - 0.15, front - 0.4), (r - 0.55, front), (ring, front + 0.02)], "silver", at, "front", 112),
+             lathe("flange", [(ring, (profile[-1][1] if profile else front) - 0.1), (ring, d - 0.15), (ring - 0.15, d), (ring - 6, d)], "silver_bright", at, "front", 112)]
     if boss:
-        x, z, b = boss
+        x, z, b, *cap = boss
         ax, ay, az = at
         dx, dz = x - ax, z - az
         far, turn = math.hypot(dx, dz), math.atan2(dz, dx)
@@ -118,8 +119,13 @@ def mount(at, plate, ring, d, boss=None):
         parts.append(soften(prism("tongue", points, -0.2, front * 0.6, "silver", "front"), 0.2, 1))
         where = (x, 0, z)
         parts += [lathe("boss", [(b + 0.1, -0.3), (b, 0.6), (b - 0.2, front - 0.5), (b - 0.7, front - 0.1), (b * 0.66, front - 0.1), (b * 0.63, front - 0.6)], "silver", where, "front", 48),
-                  lathe("release_gap", [(b * 0.66, front - 0.7), (b * 0.5, front - 0.7)], "hollow", where, "front", 32),
-                  lathe("release", [(b * 0.585, front - 0.8), (b * 0.585, front + 0.9), (b * 0.52, front + 1.25), (0.05, front + 1.1)], "black_metal", where, "front", 40)]
+                  lathe("release_gap", [(b * 0.66, front - 0.7), (b * 0.5, front - 0.7)], "hollow", where, "front", 32)]
+        if cap:
+            c = cap[0]
+            knob = lathe("release", [(c, front - 0.8), (c, front + 1.3), (c - 0.35, front + 1.65), (0.05, front + 1.65)], "black_metal", where, "front", 40)
+            parts += [knob, slab("slot", c * 1.8, 1.0, 0.2, [(0, front + 1.6), (0, front + 1.67)], "hollow", where, Matrix.Rotation(math.radians(40), 4, "Y") @ TURN["front"], 1)]
+        else:
+            parts.append(lathe("release", [(b * 0.585, front - 0.8), (b * 0.585, front + 0.9), (b * 0.52, front + 1.25), (0.05, front + 1.1)], "black_metal", where, "front", 40))
     return parts
 
 
