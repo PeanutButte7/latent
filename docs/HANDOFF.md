@@ -226,7 +226,13 @@ Looked at in Filament's viewer in every stage, **not yet in the app**.
 `xt4.glb`, made from the X-T5's kit with every measure taken again from Fujifilm's pictures of all six sides; the same XF18-55mm is on it. Its dials stand still, and it brings
 its own shadow. The monitor is closed: it does not swing out. The unit tests know its size. Looked at in Filament's viewer in every stage, **not yet in the app**.
 
-Bodies made so far: X100V, X100VI, X-T5, X-T4. In the roster without a file: X-T3, X-T30, X-S10, X-E4, GFX100S, GFX 50S II.
+## The X-T3, 2026-12-27
+
+`xt3.glb`, in silver with the same XF18-55mm, measured afresh. No square-on pictures of its sides and bottom were found, so depths are good to about 0.5 mm, the bottom to 1 mm. Its dials
+stand still, its monitor is fixed, and it brings its own shadow. Its front lamp sits lower than the X-T4's: when connected, the lens covers its lower half on Home.
+Not tried on a phone or an emulator, only in Filament's desktop viewer.
+
+Bodies made so far: X100V, X100VI, X-T5, X-T4, X-T3. In the roster without a file: X-T30, X-S10, X-E4, GFX100S, GFX 50S II.
 
 Each model adds 2 to 3 MB to the APK. That wants a decision at about ten cameras: smaller pictures, compressed shapes, or
 models that are fetched when needed.

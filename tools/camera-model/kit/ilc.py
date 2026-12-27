@@ -57,8 +57,8 @@ def hot_shoe(plate, x, front, back, z, w, floor, rail=(4.0, 1.4), block=None):
 
 
 def ring_dial(at, r, low, high, marks=(), size=2.0, stretch=0.75, lever=None, mat="silver"):
-    """The ring below a dial, for another setting. [marks]: (degrees from +x, text, None for a dot or the width
-    and height of a frame, material), upright on it.
+    """The ring below a dial, for another setting. [marks]: (degrees from +x, text, None for a dot, the width
+    and height of a frame or a function that makes a flat sign, material), upright on it.
     [lever]: degrees, width, how far it stands out, from and to which height above the deck."""
     x, y, z = at
     parts = [lathe("ring_gap", [(r - 0.45, -0.1), (r - 0.45, low + 0.1)], "hollow", at, segments=64),
@@ -67,7 +67,9 @@ def ring_dial(at, r, low, high, marks=(), size=2.0, stretch=0.75, lever=None, ma
     for angle, body, ink in marks:
         m = math.radians(angle)
         around = lambda u, v, m=m: ((r + 0.03) * math.cos(m + u / r), (r + 0.03) * math.sin(m + u / r), v + middle)
-        if isinstance(body, tuple):
+        if callable(body):
+            mark = body(ink)
+        elif isinstance(body, tuple):
             mark = groove([(a * body[0] / 2, b * body[1] / 2) for a, b in ((-1, -1), (-0.33, -0.7), (0.33, -0.7), (1, -1), (1, 1), (0.33, 0.7), (-0.33, 0.7), (-1, 1))], 0.22, (0, 0, 0), "up", ink)
         else:
             mark = text(body, size, (0, 0, 0), mat=ink, stretch=stretch) if body else slab("dot", 1.5, 1.5, 0.75, [(0, -0.01), (0, 0)], ink, steps=4)
@@ -194,10 +196,10 @@ def covering(points, at, way="back", mat="leather"):
     return place(o, at, way)
 
 
-def eyecup(at, w, h, r, depth, hole, hollow, notch, foot, mat="black"):
+def eyecup(at, w, h, r, depth, hole, hollow, notch, foot, mat="black", waist=0.0):
     """The large eyecup, from the housing at [at] backwards. [hole]: x, z of its middle from [at], and its radius. [hollow]: how much less its edge stands
-    out in the middle than at its ends. [notch]: width and how far below the middle of the hole the gap for the eye sensor goes.
-    [foot]: width, height and z of the bar at the bottom."""
+    out in the middle than at its ends. [notch]: width and how far below the middle of the hole the gap for the eye sensor goes, or None.
+    [foot]: width, height and z of the bar at the bottom, or None. [waist]: how much narrower it is next to the housing, on each side."""
     hx, hz, hr = hole
     n = 9
     outer = lambda inset, z: [(x, y, z) for x, y in rounded_rect(w - 2 * inset, h - 2 * inset, r - inset, n)]
@@ -216,11 +218,18 @@ def eyecup(at, w, h, r, depth, hole, hollow, notch, foot, mat="black"):
     for v in cup.data.vertices:
         if v.co.z > 2:
             v.co.z -= hollow * max(0.0, 1 - (v.co.x / (w / 2 - 2)) ** 2) * min(1.0, (v.co.z - 2) / (depth - 3))
+    if waist:
+        for v in cup.data.vertices:
+            v.co.x *= 1 - 2 * waist / w * max(0.0, 1 - max(0.0, v.co.z - depth * 0.3) / (depth * 0.6))
+    deep_in = depth - max(0.0, hollow - 1.4)  # what is inside goes down with a hollower edge
     parts = [place(cup, at, "back"),
-             place(lathe("eye_ring", [(hr + 0.2, depth - 5.5), (hr - 1.2, depth - 5.7)], "hollow", segments=40), Vector(at) + facing("back").to_3x3() @ Vector((hx, hz, 0)), "back"),
-             place(slab("eye_glass", 2 * hr - 1.5, 2 * hr - 1.5, hr, [(0, depth - 6.0), (0, depth - 5.8)], "window", (hx, hz, 0), steps=8), at, "back")]
-    wide, deep = notch
-    parts.append(place(slab("sensor", wide, deep - hr + 3.2, 1.4, [(0, depth - 5.6), (0, depth - 3.6), (0.2, depth - 3.4)], "window", (hx, hz - (deep + hr - 3.2) / 2, 0), steps=3), at, "back"))
+             place(lathe("eye_ring", [(hr + 0.2, deep_in - 5.5), (hr - 1.2, deep_in - 5.7)], "hollow", segments=40), Vector(at) + facing("back").to_3x3() @ Vector((hx, hz, 0)), "back"),
+             place(slab("eye_glass", 2 * hr - 1.5, 2 * hr - 1.5, hr, [(0, deep_in - 6.0), (0, deep_in - 5.8)], "window", (hx, hz, 0), steps=8), at, "back")]
+    if notch:
+        wide, deep = notch
+        parts.append(place(slab("sensor", wide, deep - hr + 3.2, 1.4, [(0, deep_in - 5.6), (0, deep_in - 3.6), (0.2, deep_in - 3.4)], "window", (hx, hz - (deep + hr - 3.2) / 2, 0), steps=3), at, "back"))
+    if not foot:
+        return parts
     fw, fh, fz = foot
     bar = [(-fw / 2, -fh / 2), (fw / 2, -fh / 2), (fw / 2, -fh * 0.1), (fw / 2 - 2.4, fh / 2), (-fw / 2 + 2.4, fh / 2), (-fw / 2, -fh * 0.1)]
     rings = [[(x * k, y * k + fz, z) for x, y in bar] for k, z in ((1, 1.0), (1, depth - 1.4), (0.985, depth - 0.9))]

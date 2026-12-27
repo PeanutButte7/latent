@@ -2,7 +2,7 @@
 
 `app/src/main/assets/hero/` holds what the hero shows, all of it made by the scripts here:
 
-- `x100v.glb`, `x100vi.glb`, `xt5.glb`, `xt4.glb`: the models of the X100V, the X100VI, the X-T5 and the X-T4, by `build_camera.py`. They are named after their `id` in `RosterCamera`
+- `x100v.glb`, `x100vi.glb`, `xt5.glb`, `xt4.glb`, `xt3.glb`: the models of the X100V, the X100VI, the X-T5, the X-T4 and the X-T3, by `build_camera.py`. They are named after their `id` in `RosterCamera`
 - `shadow.glb`: the soft shadow on the ground, by the same script along with the X100V; all cameras share it that do not bring their own (`ground_shadow`, below). It ends 18 mm past
   the camera (`SHADOW_REACH` in `kit/gltf.py`), which `HeroFraming` in the app has to know for the shadow to stay inside its view
 - `glow.glb`: the light around a lamp that is on, by the same script
@@ -18,6 +18,7 @@ venv/bin/python tools/camera-model/build_camera.py x100v
 venv/bin/python tools/camera-model/build_camera.py x100vi
 venv/bin/python tools/camera-model/build_camera.py xt5
 venv/bin/python tools/camera-model/build_camera.py xt4
+venv/bin/python tools/camera-model/build_camera.py xt3
 
 # FILAMENT: the unpacked desktop release of the version in gradle/libs.versions.toml
 venv/bin/python tools/camera-model/studio.py /tmp/studio.hdr
@@ -43,7 +44,7 @@ What a camera is stands apart from how its parts are made:
   `materials.py` the materials with the reliefs of leather and knurling, `gltf.py` writes the files.
 - `kit/ilc.py`: what cameras with a finder in the middle and a mount have more: `hump`, `hot_shoe`, `mount`, `ring_dial` below a dial, `collar`
   for the power switch, `eyecup`, `rear_corner` with the thumb rest, `selector_pad`, `focus_stick`, `focus_switch`, and small things. All take
-  their measurements as arguments. In `spec.py`, `Shell.grip` gives the shell a second outline further down, `Dial.lock` the button in a dial.
+  their measurements as arguments. In `spec.py`, `Shell.grip` gives the shell a second outline further down, `Shell.flare` lets the leather stand proud of the metal at the sides, `Dial.lock` the button in a dial.
 - `kit/lenses.py`: interchangeable lenses, placed by the axis and the flange of a body. So far `xf18_55`.
 - `build_camera.py <id>` builds one, `compare.py <id> PHOTOS OUT` holds it against photographs.
 
@@ -191,3 +192,28 @@ followed, not the numbers.
 Different on purpose: no maker's name, no sign on the door for the connectors, and the monitor does not swing out: it lies in its recess with the hinge beside
 it. Not certain: the lens, whose rings are 65 mm in these pictures and 64 in those of the X-T5, from which it was made and kept. Simpler than the
 real one: the back of the top plate is flat where the real one is hollow below its edge, the shoe has no springs, the doors are lines.
+
+## Where the X-T3 comes from
+
+It is silver, with the same XF18-55mm as the X-T4: it is on the silver X-T3 in Fujifilm's own pictures from the front, above and an angle.
+The letters are those in `bodies/xt3.py`.
+
+| | Source | What was taken |
+| --- | --- | --- |
+| A | [Owner's manual](https://fujifilm-dsc.com/en/manual/x-t3/x-t3_omw_en_s_f.pdf), Specifications, and the [same online](https://www.fujifilm-x.com/global/products/cameras/x-t3/specifications/) | 132.5 x 92.8 x 58.8 mm, 35.4 mm without what stands out |
+| B | Fujifilm's pictures of the silver one without a lens from the front, back and above, as shown by [ePHOTOzine](https://www.ephotozine.com/article/fujifilm-x-t3-mirrorless-aps-c-camera-announced--32681) | the outline and where everything is |
+| C | [Ken Rockwell's](https://www.kenrockwell.com/fuji/x-t3.htm) photographs of a black one from below and four angles | depths, the bottom, the sides |
+| D | A photograph at [Mirrorless Comparison](https://mirrorlesscomparison.com/fujifilm-vs-fujifilm/fuji-xt2-vs-xt3/) from the side with the grip | the profile of the grip and of the rest for the thumb, the doors |
+| | Fujifilm's pictures at an angle, as shown by [Digicame Watch](https://dc.watch.impress.co.jp/docs/news/1141/712/) (silver) and digicame-info (black) | only a check |
+
+`compare.py` expects those of [B] at half their size (4547 pixels wide is more than it needs) as `half/front.jpg`, `back`, `top`, and with the lens `front-lens` and
+`top-lens`; of [D] the camera on the right, x 490 to 850, three times enlarged, as `half/side-grip.jpg`; the others as `ANGLES` says.
+
+There are no square-on pictures of its bottom and sides, so the cameras of [B] and five of [C] were solved together from some 35 points. Pictures that are nearly square-on
+hardly tell how far to the side the camera stood, and that error goes into the depth of everything. What settled it is the sensor: it lies 17.7 mm behind the flange, on the axis of the lens.
+The depth from grip to eyecup then comes out as 58.4 mm (58.8 published). The height is 92.9 from the feet to the roof (92.8 published), and 0.9 more with the cover in the shoe.
+
+Different on purpose: no maker's name, and the monitor, which tilts three ways, is fixed. The black cover is in the shoe as in Fujifilm's pictures. Not certain: depths, to 0.5 mm; the
+bottom and the side with the connectors, to 1 mm. Simpler than the real one: the doors are lines, and the parts that hold the monitor are plain blocks.
+
+What the kit got for it, all of it optional: `Shell.flare`, a drawn sign instead of a word in `ring_dial`, and an `eyecup` with a `waist` and without a foot or a notch.

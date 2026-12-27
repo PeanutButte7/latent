@@ -45,11 +45,16 @@ class Surface:
     def outline(self, i, z):
         """(x, d) of point [i] at height [z], before the back leans."""
         i %= len(self.points)
-        if i not in self.low:
-            return self.points[i]
-        table = self.s.grip[1]
-        share = float(np.interp(-z, [-a for a, _ in table], [b for _, b in table]))
-        return tuple(a + (b - a) * share for a, b in zip(self.points[i], self.low[i]))
+        point = self.points[i]
+        if i in self.low:
+            table = self.s.grip[1]
+            share = float(np.interp(-z, [-a for a, _ in table], [b for _, b in table]))
+            point = tuple(a + (b - a) * share for a, b in zip(point, self.low[i]))
+        if self.s.flare:
+            table, start = self.s.flare, self.s.flare_from
+            share = max(0.0, (abs(point[0]) - start) / (max(self.x) - start)) ** 2
+            point = (point[0] + math.copysign(share * float(np.interp(-z, [-a for a, _ in table], [b for _, b in table])), point[0]), point[1])
+        return point
 
     def at(self, i, z, inset=0.0):
         """Point [i] at height [z], in the coordinates of shapes.py."""
@@ -106,6 +111,9 @@ def body_shell(s):
     levels = [(0.3, lambda i: s.seam_low - 0.1), (0.12, lambda i: s.seam_low + 0.1), (0.12, lambda i: f.seam(i) - 0.15), (0.35, f.seam)]
     if s.grip:
         levels[2:2] = [(0.12, z) for z, _ in reversed(s.grip[1]) if s.seam_low + 1 < z < s.seam - 0.5]
+    if s.flare:
+        kept = {z for _, z in levels if not callable(z)}
+        levels[2:-2] = sorted([*levels[2:-2], *[(0.12, z) for z, _ in s.flare if s.seam_low + 0.2 < z < s.seam - 0.3 and z not in kept]], key=lambda level: level[1])
     rings = [ring(*level) for level in levels]
     along = [0.0]
     for a, b in zip(rings[1], rings[1][1:] + rings[1][:1]):

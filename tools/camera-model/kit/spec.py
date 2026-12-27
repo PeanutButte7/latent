@@ -33,6 +33,8 @@ class Shell:
     bevel: float = 0.5  # of the upper edge
     foot: list = field(default_factory=list)  # (inset, z) of the bottom plate's edge
     grip: tuple = ()  # what front_left turns into further down, and [(z, how much of it)] from top to bottom
+    flare: list = field(default_factory=list)  # [(z, mm)] from top to bottom: how much further out the sides are at that height, where the leather stands proud
+    flare_from: float = 50.0  # |x| where that begins
     corner_left: int = 11  # points round the corner at -x; more of them for a grip
 
 
