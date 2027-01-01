@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -53,7 +56,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -102,7 +104,14 @@ fun HomeScreen(
     val scroll = rememberScrollState()
     // Laid out like the pages of pairing: the model first, its name and state under it, then what can be done.
     Scaffold(topBar = { HomeBar(onOpenSettings) }) { insets ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(top = insets.calculateTopPadding())) {
+        val direction = LocalLayoutDirection.current
+        BoxWithConstraints(
+            Modifier.fillMaxSize().padding(
+                start = insets.calculateStartPadding(direction),
+                top = insets.calculateTopPadding(),
+                end = insets.calculateEndPadding(direction),
+            ),
+        ) {
         Column(
             // The end of the page scrolls behind the system's navigation bar, and clear of it.
             Modifier.fillMaxWidth().verticalScroll(scroll).heightIn(min = maxHeight)

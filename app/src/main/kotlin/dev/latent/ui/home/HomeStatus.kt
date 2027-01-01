@@ -22,7 +22,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -30,7 +29,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.latent.R
 import dev.latent.ui.common.ConnectIndicator
@@ -76,7 +74,7 @@ internal fun HomeStatus(status: ConnectionStatus?, cameraName: String, battery: 
                 else -> ""
             },
             Modifier.padding(top = DETAIL_GAP).then(if (detail != null) Modifier.clearAndSetSemantics {} else Modifier),
-            color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, minLines = 1,
+            color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
         )
         Box(Modifier.fillMaxWidth().height(PROGRESS_HEIGHT), contentAlignment = Alignment.Center) {
             if (status?.busy == true) {
@@ -87,13 +85,6 @@ internal fun HomeStatus(status: ConnectionStatus?, cameraName: String, battery: 
             }
         }
     }
-}
-
-/** What the three lines of [HomeStatus] take, as long as none of them wraps. */
-@Composable
-internal fun homeStatusHeight(): Dp = with(LocalDensity.current) {
-    val type = MaterialTheme.typography
-    type.titleMedium.lineHeight.toDp() + DETAIL_GAP + type.bodyMedium.lineHeight.toDp() + PROGRESS_HEIGHT
 }
 
 private val DETAIL_GAP = 2.dp

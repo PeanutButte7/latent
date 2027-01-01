@@ -78,6 +78,8 @@ internal class HomeViewModel(private val graph: AppGraph) : ViewModel() {
         connectError.value = null
         wifiPermissionDenied.value = false
         trying.value = true
+        // It may be over before launch returns, and must not take the one before for its successor.
+        connecting = null
         connecting = viewModelScope.launch {
             try {
                 block()
@@ -90,6 +92,11 @@ internal class HomeViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun onWifiPermissionDenied() {
         wifiPermissionDenied.value = true
+    }
+
+    /** Also if it was given in the system's settings. */
+    fun onWifiPermissionGranted() {
+        wifiPermissionDenied.value = false
     }
 
     /** Stops an attempt started here, and any the app or another screen started. */

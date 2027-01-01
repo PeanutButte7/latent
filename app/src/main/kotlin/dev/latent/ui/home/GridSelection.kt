@@ -4,6 +4,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 
 /** Selects everything between the item first pressed and the one under the finger now. */
@@ -65,5 +66,12 @@ internal class GridSelection {
     /** Drops items that no longer exist. */
     fun retain(existing: Collection<Long>) {
         if (isActive) ids = ids intersect existing.toSet()
+    }
+
+    companion object {
+        val Saver: Saver<GridSelection, LongArray> = Saver(
+            save = { it.ids.toLongArray() },
+            restore = { saved -> GridSelection().apply { selectAll(saved.toList()) } },
+        )
     }
 }

@@ -70,7 +70,6 @@ import dev.latent.ui.common.openInPhotos
 import dev.latent.ui.common.rememberReduceMotion
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -213,6 +212,7 @@ internal fun ViewerPage(
             Text(
                 stringResource(R.string.library_connect_hint),
                 Modifier.padding(32.dp),
+                color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
             )
@@ -307,7 +307,6 @@ private fun rememberDetail(copy: ImportedItem?, zoom: ZoomState) =
                     val sample = sampleSize(full.width / (zoom.content.width * placement.scale), region)
                     full.decode(region, sample)?.let { detail.value = Detail(it.asImageBitmap(), part) }
                 }
-                awaitCancellation()
             } finally {
                 full.close()
             }

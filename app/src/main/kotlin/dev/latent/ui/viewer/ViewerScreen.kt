@@ -96,6 +96,15 @@ fun ViewerScreen(
     var opened by rememberSaveable { mutableStateOf(false) }
     if (!opened && items.any { it.id == startHandle }) opened = true
 
+    // Back does nothing while the screen is still arriving. Once there is nothing left to see here, it waits for that.
+    var isDismissed by remember { mutableStateOf(false) }
+    // After Android has restored the screen, the list takes a moment to be read from disk.
+    val isEmpty = opened && items.isEmpty() && (library.restored || library.indexed)
+    if (isDismissed || isEmpty) LifecycleResumeEffect(Unit) {
+        onBack()
+        onPauseOrDispose {}
+    }
+
     val scope = rememberCoroutineScope()
     val dismiss = remember { DismissState(scope) }
     val scrim = MaterialTheme.colorScheme.scrim
@@ -111,24 +120,29 @@ fun ViewerScreen(
             },
     ) {
         when {
-            opened -> {
-                if (items.isEmpty()) LaunchedEffect(Unit) { onBack() }
-                else ViewerPager(items, startHandle, dismiss, connection, onBack)
-            }
-            // A photo just taken in Remote shows up once the gallery has been read again.
-            phase == LibraryPhase.Opening -> {
+            isEmpty -> Unit
+            opened && items.isNotEmpty() ->
+                ViewerPager(items, startHandle, dismiss, connection, onBack, onDismiss = { isDismissed = true })
+            // A photo just taken in Remote shows up once the gallery has been read again, which begins when
+            // this screen has arrived.
+            opened || phase == LibraryPhase.Opening || phase == LibraryPhase.RemoteInUse -> {
                 LoadingIndicator(Modifier.align(Alignment.Center))
                 BackBar(null, onBack)
             }
             else -> {
-                val needsCamera = phase != LibraryPhase.Live
                 Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        stringResource(if (needsCamera) R.string.library_connect_hint else R.string.viewer_not_found),
+                        stringResource(
+                            when (phase) {
+                                LibraryPhase.OpenFailed -> R.string.library_status_open_failed
+                                LibraryPhase.Live -> R.string.viewer_not_found
+                                else -> R.string.library_connect_hint
+                            },
+                        ),
                         color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center,
                     )
-                    if (needsCamera && !connection.isThere) ConnectButton(connection, Modifier.padding(top = 16.dp))
+                    if (phase != LibraryPhase.Live) ConnectButton(connection, Modifier.padding(top = 16.dp))
                 }
                 BackBar(null, onBack)
             }
@@ -143,6 +157,7 @@ private fun ViewerPager(
     dismiss: DismissState,
     connection: ViewerConnection,
     onBack: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
     val pager = rememberPagerState(
         initialPage = remember { items.indexOfFirst { it.id == startHandle }.coerceAtLeast(0) },
@@ -169,7 +184,7 @@ private fun ViewerPager(
                 dismiss = dismiss,
                 onZoomedChange = { zoomed = it },
                 onTap = { barsWanted = !barsWanted },
-                onDismiss = onBack,
+                onDismiss = onDismiss,
             )
         }
     }

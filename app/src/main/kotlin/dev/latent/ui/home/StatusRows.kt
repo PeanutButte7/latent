@@ -18,8 +18,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
@@ -35,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import dev.latent.R
 import dev.latent.media.ImportManager
 import dev.latent.media.ImportPhase
+import dev.latent.media.ImportProgress
+import dev.latent.media.ImportQueue
 import dev.latent.media.ImportStatus
 import dev.latent.media.fraction
 import dev.latent.media.position
@@ -76,7 +80,27 @@ private fun ImportRow(imports: ImportManager) {
     val progress = imports.progress.collectAsState()
     val problems = queue.count(ImportStatus.Failed) + queue.count(ImportStatus.Refused)
     // Success needs no message: the photos in the grid get their badge.
-    AnimatedVisibility(queue.isActive || problems > 0) {
+    val isShown = queue.isActive || problems > 0
+    // What it said last stays while it leaves, instead of turning into the message that is not needed.
+    val last = remember { LastImports(queue, phase) }
+    if (isShown) {
+        last.queue = queue
+        last.phase = phase
+    }
+    ImportRow(isShown, last.queue, last.phase, progress, imports)
+}
+
+private class LastImports(var queue: ImportQueue, var phase: ImportPhase)
+
+@Composable
+private fun ImportRow(
+    isShown: Boolean,
+    queue: ImportQueue,
+    phase: ImportPhase,
+    progress: State<ImportProgress?>,
+    imports: ImportManager,
+) {
+    AnimatedVisibility(isShown) {
         when {
             phase == ImportPhase.Waiting || phase == ImportPhase.RemoteOpen -> StatusRow(
                 text = if (phase == ImportPhase.RemoteOpen) stringResource(R.string.library_import_paused_remote)

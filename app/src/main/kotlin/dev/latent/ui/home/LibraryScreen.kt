@@ -23,6 +23,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -84,7 +85,7 @@ fun LibraryScreen(
     val gridTimer = rememberGridTimer(media.camera, grid, columns)
     if (columns != null) LoadAhead(media.camera, grid, columns)
     if (gridTimer.hasPictures) LaunchedEffect(graph) { graph.logStart("a picture in every cell") }
-    val selection = remember { GridSelection() }
+    val selection = rememberSaveable(saver = GridSelection.Saver) { GridSelection() }
     val onStatusAction = rememberStatusActions(model)
     val startImport = rememberImportStarter()
     // Without the camera no picture is on its way, and a cell may wait for hours.
@@ -108,9 +109,10 @@ fun LibraryScreen(
                     val selected = library.items.filter { it.id in selection.ids }
                     if (!selected.all(::isImported)) TextButton(
                         onClick = {
-                            // Files whose info has not arrived yet have no name to save them under.
                             startImport(selected.filterNot(::isImported).mapNotNull { it.file.value })
-                            selection.clear()
+                            // Files whose info has not arrived yet have no name to save them under. They stay
+                            // selected, so that it shows that they are not being imported.
+                            selection.retain(selected.filter { it.file.value == null }.map { it.id })
                         },
                     ) { Text(stringResource(R.string.library_import)) }
                 }

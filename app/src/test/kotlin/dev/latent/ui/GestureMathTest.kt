@@ -1,5 +1,6 @@
 package dev.latent.ui
 
+import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import dev.latent.link.BlockReason
@@ -12,6 +13,7 @@ import dev.latent.ui.common.rubberBandDrag
 import dev.latent.ui.common.rubberBandZoom
 import dev.latent.ui.home.ConnectionStatus
 import dev.latent.ui.home.DragSelection
+import dev.latent.ui.home.GridSelection
 import dev.latent.ui.home.PinchStep
 import dev.latent.ui.home.StatusAction
 import dev.latent.ui.home.connectionStatus
@@ -58,6 +60,13 @@ class GestureMathTest {
         assertEquals(setOf(5L, 9L), drag.upTo(5))
         assertEquals(setOf(3L, 4L, 5L, 9L), drag.upTo(3))
         assertNull(drag.upTo(42))
+    }
+
+    @Test
+    fun `a selection survives the activity`() {
+        val selection = GridSelection().apply { selectAll(listOf(3L, 5L)) }
+        val saved = with(GridSelection.Saver) { SaverScope { true }.save(selection) }
+        assertEquals(setOf(3L, 5L), GridSelection.Saver.restore(saved!!)!!.ids)
     }
 
     @Test
