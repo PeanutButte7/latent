@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.Process
 import android.os.SystemClock
 import androidx.compose.runtime.staticCompositionLocalOf
-import dev.latent.camera.CameraConnector
 import dev.latent.camera.fake.FakeCameraConnector
 import dev.latent.camera.fake.FakeLiveView
 import dev.latent.camera.fake.FakeOriginals
@@ -52,16 +51,8 @@ import kotlin.time.Duration.Companion.seconds
  *
  * In composables use [LocalAppGraph]; in services and receivers use
  * `(applicationContext as LatentApp).graph`.
- *
- * @param realConnector overrides the camera Wi-Fi protocol implementation; for tests.
- * @param demoMode uses the in-memory camera instead of a real one. By default whatever
- * [AppSettings.demoMode] says when the process starts.
  */
-class AppGraph(
-    context: Context,
-    realConnector: CameraConnector? = null,
-    demoMode: Boolean? = null,
-) {
+class AppGraph(context: Context) {
     private val appContext: Context = context.applicationContext
     private val switches = DevSwitches(appContext.filesDir)
 
@@ -101,13 +92,11 @@ class AppGraph(
         timing("start: $what ${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms after the process began")
     }
 
-    private val realConnector: CameraConnector =
-        realConnector ?: FujiCameraConnector(log = { diagnostics.log("ptp", it) }, timing = timing)
-
     private val foreground = AppForeground(appContext as Application) { diagnostics.log("app", it) }
 
+    /** To the demo camera if [AppSettings.demoMode] said so when the process started. */
     val link: CameraLink =
-        if (demoMode ?: readDemoMode()) createFakeLink() else createRealLink()
+        if (switches.isOn("demo") || settings.demoMode.value) createFakeLink() else createRealLink()
 
     /** How far along connecting is, for whichever screen shows it. */
     val connectProgress = ConnectProgress(link, PreferencesConnectHistory(appContext), scope, timing = timing)
@@ -149,11 +138,6 @@ class AppGraph(
         log = { diagnostics.log("geo", it) },
     )
 
-    private fun readDemoMode(): Boolean {
-        if (switches.isOn("demo")) return true
-        return settings.demoMode.value
-    }
-
     /** Photos on the camera and on the phone, and importing from one to the other. */
     val media = MediaGraph(appContext, link, diagnostics, scope)
 
@@ -192,7 +176,7 @@ class AppGraph(
             infoTellsOrientation = switches.isOn("demo-info-tells"),
             originals = demoOriginals(),
             // Real photos, if somebody pushed some: `adb push photos/. <external files>/demo-photos/`.
-            pictures = DemoPhotos { File(appContext.getExternalFilesDir(null), "demo-photos") },
+            pictures = if (BuildConfig.DEV_SWITCHES) DemoPhotos { File(appContext.getExternalFilesDir(null), "demo-photos") } else null,
         ),
         scope = scope,
         // To measure a start with a library that was there before.
@@ -225,7 +209,7 @@ class AppGraph(
     private fun createRealLink(): CameraLink = RealCameraLink(
         context = appContext,
         scope = scope,
-        connector = realConnector,
+        connector = FujiCameraConnector(log = { diagnostics.log("ptp", it) }, timing = timing),
         diagnostics = diagnostics,
         visible = foreground.visible,
     )

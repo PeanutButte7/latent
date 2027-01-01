@@ -35,6 +35,7 @@
         <item>Choose Pairing Registration</item>
     </string-array>
     <string name="setup_prepare_step_number">%1$d</string>
+    <string name="setup_prepare_other_cameras">These are the menu names of the X100V. On other cameras they may differ: look for Pairing Registration.</string>
     <string name="setup_prepare_old_pairing">Was the camera paired with another phone or with Fujifilm\'s app? Delete that pairing in Bluetooth Settings on the camera first.</string>
     <string name="setup_prepare_next">Find camera</string>
 
@@ -125,7 +126,7 @@
     <string name="settings_turn_on_location">Turn on location</string>
     <string name="settings_turn_on_location_text">Opens the phone\'s location settings</string>
     <string name="settings_background_title">Allow location in the background</string>
-    <string name="settings_background_text">Latent reads this phone\'s location while the app is closed or not in use, to send it to the camera as you shoot with the phone in your pocket. It does this only while geotagging is on.\n\nOn the next page, choose \"%1$s\".</string>
+    <string name="settings_background_text">Latent collects location data to add it to the photos you take with your camera, even when the app is closed or not in use.\n\nIt does this only while geotagging is on. Your location goes to your camera over Bluetooth and is not sent anywhere else.\n\nOn the next page, choose \"%1$s\".</string>
     <string name="settings_background_confirm">Continue</string>
     <string name="settings_background_dismiss">Not now</string>
 
@@ -141,7 +142,8 @@
     <!-- Settings: troubleshooting -->
     <string name="settings_troubleshooting">Troubleshooting</string>
     <string name="settings_share_log">Share diagnostics log</string>
-    <string name="settings_share_log_text">Contains the Bluetooth, Wi-Fi and camera events since the app started, the app and Android versions, and the phone model</string>
+    <string name="settings_share_log_text">Contains the Bluetooth, Wi-Fi and camera events since the app started, with the names of the camera and of photo files, the app and Android versions, and the phone model</string>
+    <string name="settings_share_log_failed">The log could not be shared. Check that the phone has free storage.</string>
     <string name="settings_clear_log">Clear log</string>
     <string name="settings_log_subject">Latent diagnostics log</string>
     <string name="settings_log_cleared">Log cleared</string>

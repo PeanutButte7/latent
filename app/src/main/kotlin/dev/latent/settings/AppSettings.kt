@@ -11,10 +11,12 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.latent.camera.CameraOrientation
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -41,6 +43,9 @@ enum class LiveViewTurn {
 class AppSettings(context: Context) {
     private val store = context.applicationContext.dataStore
 
+    /** The defaults if the file cannot be read. */
+    private val preferences: Flow<Preferences> = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+
     val gridColumns: Flow<Int> = read(GRID_COLUMNS, 3)
     suspend fun setGridColumns(columns: Int) {
         require(columns in 1..3) { "Grid has 1 to 3 columns, not $columns" }
@@ -64,8 +69,9 @@ class AppSettings(context: Context) {
     val volumeKeyShutter: Flow<Boolean> = read(VOLUME_KEY_SHUTTER, true)
     suspend fun setVolumeKeyShutter(enabled: Boolean) = write(VOLUME_KEY_SHUTTER, enabled)
 
-    val cameraLook: Flow<CameraLook> =
-        store.data.map { CameraLook(hood = lensHood(it[LENS_HOOD], it[SQUARE_HOOD])) }.distinctUntilChanged()
+    val cameraLook: Flow<CameraLook> = read(LENS_HOOD, "").map { name ->
+        CameraLook(hood = LensHood.entries.find { it.name == name } ?: LensHood.None)
+    }
     suspend fun setLensHood(hood: LensHood) = write(LENS_HOOD, hood.name)
 
     /** Connect the camera's Wi-Fi whenever the app is open, and let go of it some time after. */
@@ -100,15 +106,23 @@ class AppSettings(context: Context) {
     private val demoFile = File(context.filesDir, "demo-mode")
     private val _demoMode = MutableStateFlow(demoFile.exists())
     suspend fun setDemoMode(enabled: Boolean) = withContext(Dispatchers.IO) {
-        if (enabled) demoFile.createNewFile() else demoFile.delete()
+        try {
+            if (enabled) demoFile.createNewFile() else demoFile.delete()
+        } catch (_: IOException) {
+            // As in write().
+        }
         _demoMode.value = demoFile.exists()
     }
 
     private fun <T> read(key: Preferences.Key<T>, default: T): Flow<T> =
-        store.data.map { it[key] ?: default }.distinctUntilChanged()
+        preferences.map { it[key] ?: default }.distinctUntilChanged()
 
     private suspend fun <T> write(key: Preferences.Key<T>, value: T) {
-        store.edit { it[key] = value }
+        try {
+            store.edit { it[key] = value }
+        } catch (_: IOException) {
+            // The phone is full, as imports can make it: the setting stays as it was, and its switch shows that.
+        }
     }
 
     private companion object {
@@ -119,9 +133,6 @@ class AppSettings(context: Context) {
         val GRID_OVERLAY = booleanPreferencesKey("grid_overlay")
         val VOLUME_KEY_SHUTTER = booleanPreferencesKey("volume_key_shutter")
         val LENS_HOOD = stringPreferencesKey("lens_hood")
-
-        /** From when there was only one hood. Only read. */
-        val SQUARE_HOOD = booleanPreferencesKey("square_hood")
         val AUTO_CONNECT_WIFI = booleanPreferencesKey("auto_connect_wifi")
         val LIVE_VIEW_TURN = stringPreferencesKey("live_view_turn")
         val LIVE_VIEW_FILL = booleanPreferencesKey("live_view_fill")
@@ -129,7 +140,3 @@ class AppSettings(context: Context) {
         val REMOTE_SETTINGS = stringPreferencesKey("remote_settings")
     }
 }
-
-/** @param square what an earlier version stored, which counts until there is a [stored] choice. */
-internal fun lensHood(stored: String?, square: Boolean?): LensHood =
-    LensHood.entries.find { it.name == stored } ?: if (square == true) LensHood.Slotted else LensHood.None

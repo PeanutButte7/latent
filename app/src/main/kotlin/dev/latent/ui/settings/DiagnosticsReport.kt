@@ -15,7 +15,10 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** The text file shared from Settings: a header about app and phone, then the log. */
+/** All but the end of a Bluetooth address, which is enough to tell two cameras apart. */
+private val ADDRESS_START = Regex("\\b(?:[0-9A-Fa-f]{2}:){4}(?=[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\\b)")
+
+/** The text file shared from Settings: a header about app and phone, then the log. People post it in public. */
 internal fun diagnosticsReport(
     log: String,
     created: LocalDateTime,
@@ -29,7 +32,7 @@ internal fun diagnosticsReport(
     appendLine("Android: $androidVersion")
     appendLine("Phone: $phoneModel")
     appendLine()
-    appendLine(log.ifBlank { "The log is empty." })
+    appendLine(log.replace(ADDRESS_START, "xx:xx:xx:xx:").ifBlank { "The log is empty." })
 }
 
 internal val appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"

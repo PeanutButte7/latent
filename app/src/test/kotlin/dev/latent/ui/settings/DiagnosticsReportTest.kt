@@ -32,6 +32,12 @@ class DiagnosticsReportTest {
     }
 
     @Test
+    fun `Bluetooth addresses are cut to their end`() {
+        val text = report("09:00:00.000 [ble] Found 04:C4:61:0a:1B:2C \"X100V\", then 04:C4:61:0A:1B:2D")
+        assertTrue(text.endsWith("09:00:00.000 [ble] Found xx:xx:xx:xx:1B:2C \"X100V\", then xx:xx:xx:xx:1B:2D\n"))
+    }
+
+    @Test
     fun `an empty log says so`() {
         assertTrue(report(DiagnosticsLog().dump()).endsWith("\n\nThe log is empty.\n"))
     }

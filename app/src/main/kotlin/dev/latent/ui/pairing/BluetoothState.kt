@@ -26,11 +26,12 @@ internal fun rememberBluetoothOn(): Boolean {
                 on = context.isBluetoothOn()
             }
         }
+        // Exported, because on some phones the Bluetooth app sends this and not the system process. Only they may.
         ContextCompat.registerReceiver(
             context,
             receiver,
             IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
-            ContextCompat.RECEIVER_NOT_EXPORTED,
+            ContextCompat.RECEIVER_EXPORTED,
         )
         on = context.isBluetoothOn()
         onDispose { context.unregisterReceiver(receiver) }

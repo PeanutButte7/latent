@@ -1,8 +1,10 @@
 package dev.latent.ui.pairing
 
 import android.bluetooth.BluetoothAdapter
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -41,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
@@ -53,6 +56,7 @@ import dev.latent.link.LinkPermissions
 import dev.latent.ui.common.PermissionState
 import dev.latent.ui.common.PermissionStatus
 import dev.latent.ui.common.groupedListColors
+import dev.latent.ui.common.openSystemPage
 import dev.latent.ui.common.rememberPermissionState
 import dev.latent.ui.home.hero.SetupStage
 import dev.latent.ui.home.hero.spinsRow
@@ -73,12 +77,19 @@ private val setupPermissions = LinkPermissions.bluetooth + LinkPermissions.nearb
 
 @Composable
 internal fun rememberSetupAccess(): SetupAccess {
+    val context = LocalContext.current
     // The result needs no handling: rememberBluetoothOn follows the actual state.
     val enableBluetooth = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     return SetupAccess(
         permissions = rememberPermissionState(setupPermissions),
         bluetoothOn = rememberBluetoothOn(),
-        turnOnBluetooth = { enableBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) },
+        turnOnBluetooth = {
+            try {
+                enableBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            } catch (_: ActivityNotFoundException) {
+                context.openSystemPage(Settings.ACTION_BLUETOOTH_SETTINGS)
+            }
+        },
     )
 }
 
@@ -183,6 +194,7 @@ internal fun PrepareStep(onBack: () -> Unit, onNext: () -> Unit) {
                 ) { Text(step) }
             }
         }
+        BodyText(stringResource(R.string.setup_prepare_other_cameras))
         BodyText(stringResource(R.string.setup_prepare_old_pairing))
     }
 }

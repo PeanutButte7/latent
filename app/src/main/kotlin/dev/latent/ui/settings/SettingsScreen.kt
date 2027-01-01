@@ -1,5 +1,6 @@
 package dev.latent.ui.settings
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.provider.Settings
 import android.text.format.DateUtils
@@ -69,6 +70,7 @@ import dev.latent.ui.common.rosterMatch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 /** Forgetting the camera needs no callback: the nav graph reacts to it. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -117,7 +119,7 @@ fun SettingsScreen(
             values?.let {
                 CameraSection(graph, it)
                 GeotaggingSection(graph, it, enabled = it.geotagging)
-                ConnectionSection(graph)
+                ConnectionSection(graph, it)
                 RemoteSection(graph, it)
                 TroubleshootingSection(graph, it, snackbar)
                 AboutSection()
@@ -130,6 +132,7 @@ private data class SettingsValues(
     val geotagging: Boolean,
     val gridOverlay: Boolean,
     val volumeKeyShutter: Boolean,
+    val autoConnectWifi: Boolean,
     val demoMode: Boolean,
     val look: CameraLook = CameraLook(),
     val geotagNotification: Boolean = true,
@@ -137,7 +140,7 @@ private data class SettingsValues(
 )
 
 private fun AppSettings.values(): Flow<SettingsValues> =
-    combine(geotagging, gridOverlay, volumeKeyShutter, demoMode, ::SettingsValues)
+    combine(geotagging, gridOverlay, volumeKeyShutter, autoConnectWifi, demoMode, ::SettingsValues)
         .combine(cameraLook) { values, look -> values.copy(look = look) }
         .combine(geotagNotification) { values, shown -> values.copy(geotagNotification = shown) }
         .combine(geotagWarning) { values, on -> values.copy(geotagWarning = on) }
@@ -229,10 +232,7 @@ private fun GeotaggingSection(graph: AppGraph, values: SettingsValues, enabled: 
     val notices = rememberNotices()
     val askToNotify = rememberPermissionState(notificationPermission)
     fun store(on: Boolean) {
-        graph.scope.launch {
-            graph.settings.setGeotagging(on)
-            graph.link.setGeotagging(on)
-        }
+        graph.scope.launch { graph.settings.setGeotagging(on) }
     }
     val setup = rememberGeotaggingSetup(onAllowed = { store(true) })
     // The permissions can be taken away in the system settings while the stored choice stays on.
@@ -356,13 +356,12 @@ private fun geotagStateText(state: GeotagState): String {
 }
 
 @Composable
-private fun ConnectionSection(graph: AppGraph) {
-    val autoConnect by graph.settings.autoConnectWifi.collectAsStateWithLifecycle(initialValue = true)
+private fun ConnectionSection(graph: AppGraph, values: SettingsValues) {
     SettingsGroup(stringResource(R.string.settings_connection), buildList {
         switch(
             title = stringResource(R.string.settings_auto_connect),
             supporting = stringResource(R.string.settings_auto_connect_text),
-            checked = autoConnect,
+            checked = values.autoConnectWifi,
             onCheckedChange = { graph.scope.launch { graph.settings.setAutoConnectWifi(it) } },
         )
     })
@@ -402,11 +401,17 @@ private fun TroubleshootingSection(graph: AppGraph, values: SettingsValues, snac
             onClick = {
                 sharing = true
                 scope.launch {
-                    try {
+                    val shared = try {
                         context.startActivity(graph.diagnostics.createShareIntent(context))
+                        true
+                    } catch (_: IOException) {
+                        false
+                    } catch (_: ActivityNotFoundException) {
+                        false
                     } finally {
                         sharing = false
                     }
+                    if (!shared) snackbar.showSnackbar(resources.getString(R.string.settings_share_log_failed))
                 }
             },
         )
@@ -505,7 +510,8 @@ private fun ConfirmDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { Text(text) },
+        // With a large font the explanation is longer than the screen, and all of it must be readable.
+        text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton(onConfirm) { Text(confirm) } },
         dismissButton = { TextButton(onDismiss) { Text(dismiss) } },
     )

@@ -1,5 +1,6 @@
 package dev.latent.ui.common
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.wifi.WifiManager
 import android.provider.Settings
@@ -14,7 +15,18 @@ import androidx.compose.ui.platform.LocalContext
  */
 @Composable
 internal fun rememberWifiSwitch(onReady: () -> Unit): () -> Unit {
-    val wifi = LocalContext.current.applicationContext.getSystemService(WifiManager::class.java)
+    val context = LocalContext.current
+    val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
     val panel = rememberLauncherForActivityResult(StartActivityForResult()) { if (wifi.isWifiEnabled) onReady() }
-    return { if (wifi.isWifiEnabled) onReady() else panel.launch(Intent(Settings.Panel.ACTION_WIFI)) }
+    return {
+        if (wifi.isWifiEnabled) {
+            onReady()
+        } else {
+            try {
+                panel.launch(Intent(Settings.Panel.ACTION_WIFI))
+            } catch (_: ActivityNotFoundException) {
+                context.openSystemPage(Settings.ACTION_WIFI_SETTINGS)
+            }
+        }
+    }
 }
