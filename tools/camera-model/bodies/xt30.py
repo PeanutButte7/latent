@@ -21,7 +21,7 @@ from mathutils import Matrix, Vector
 
 from kit import ilc, lenses
 from kit.parts import button, command_dial, lamp_node, screen_node, window
-from kit.shapes import TURN, common, curve, cut, flat, lathe, loft, merge, place, prism, ribbon, slab, soften, text, toothed
+from kit.shapes import TURN, curve, cut, flat, lathe, loft, merge, place, prism, ribbon, slab, soften, text, toothed
 from kit.spec import Button, Camera, Dial, Shell
 
 DECK = 71.0

@@ -29,7 +29,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -88,7 +87,8 @@ internal class HeroViewState : HeroCast, RowStage {
             // Narrower than the screen, so that it floats with air on both sides, and its shadow has room.
             val side = size.width * 0.1f
             val region = Rect(side, top.toFloat(), size.width - side, (size.height - bottom).toFloat())
-            HeroFraming(size.width.toFloat(), size.height.toFloat(), region, it)
+            // Filament ends the app over a picture without any height.
+            if (region.height <= 0) null else HeroFraming(size.width.toFloat(), size.height.toFloat(), region, it)
         }
     }
 
@@ -199,12 +199,11 @@ internal fun HeroView(
             val warmth = HeroLight.at(motion.light).warmth
             Image(standIn, null, Modifier.fillMaxSize(), colorFilter = ColorFilter.colorMatrix(warmthMatrix(warmth)))
         }
-        if (current != null || (camera != null && (mayStart || standIn != null) && HeroRenderer.running == 0)) {
-            val assets = LocalContext.current.assets
+        if (current != null || (camera != null && (mayStart || standIn != null) && HeroRenderer.running == 0 && !HeroRenderer.isUnavailable)) {
             AndroidView(
                 factory = { context ->
                     val new = HeroRenderer(
-                        assets,
+                        context,
                         HeroFigure(checkNotNull(camera)),
                         hasRow = cameras > 1,
                         onModel = view::begin,

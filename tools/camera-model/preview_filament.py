@@ -1,4 +1,4 @@
-"""Renders camera.glb with Filament's own gltf_viewer, lit exactly as in the app, to look at without a phone.
+"""Renders a model with Filament's own gltf_viewer, lit exactly as in the app, to look at without a phone.
 
 FILAMENT=/path/to/filament python preview_filament.py OUT.png [--yaw 28] [--pitch 14] [--state connected]
 [--stage away] [--open 1] [--hood round]

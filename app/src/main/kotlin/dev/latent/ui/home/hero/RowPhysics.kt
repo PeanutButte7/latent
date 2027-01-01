@@ -171,7 +171,7 @@ internal class RowPhysics(start: Int = 0) {
 
         /**
          * By itself: gently. Led along at this many cameras per second by a soft spring that never swings past, so it gathers
-         * speed slowly and comes to rest slowly: there after a good second. The owner found a quick push with a firm stop harsh.
+         * speed slowly and comes to rest slowly: there after a good second. A quick push with a firm stop feels harsh.
          */
         private const val PUSH = 1.6
         private const val PUSHED_HOLD = 8.0

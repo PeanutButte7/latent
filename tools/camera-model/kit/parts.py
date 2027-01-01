@@ -6,7 +6,6 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from .materials import M
 from .shapes import (LEATHER, TURN, bend, curve, cut, facing, finish, knurled, lathe, loft, merge, mesh, node, place, ribbed,
                      rounded_rect, slab, text, toothed, weld)
 

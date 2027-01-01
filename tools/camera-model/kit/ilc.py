@@ -5,8 +5,8 @@ import math
 import numpy as np
 from mathutils import Matrix, Vector
 
-from .shapes import (LEATHER, TURN, bend, common, curve, cut, facing, flat, knurled, lathe, loft, merge, mesh, place, prism,
-                     ribbed, rounded_rect, slab, soften, text)
+from .shapes import (LEATHER, TURN, bend, common, curve, cut, facing, flat, lathe, loft, mesh, place, prism,
+                     rounded_rect, slab, soften, text)
 
 
 # --- The top plate -------------------------------------------------------------------------------

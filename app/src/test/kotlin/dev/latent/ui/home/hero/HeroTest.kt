@@ -2,6 +2,7 @@ package dev.latent.ui.home.hero
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.util.lerp
 import dev.latent.camera.RemoteSetting
 import dev.latent.camera.SettingId
@@ -11,6 +12,7 @@ import dev.latent.settings.LensHood
 import dev.latent.ui.common.RosterCamera
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -167,6 +169,20 @@ class HeroTest {
             listOf(-1, 1).flatMap { x -> listOf(-1, 1).flatMap { y -> listOf(-1, 1).map { z -> Vec3(part.half.x * x, part.half.y * y, part.half.z * z) } } }
                 .map { framing.project(turned((part.center + it - model.bounds.center) * model.scale, pose.yaw), pose) }
         }
+
+    @Test
+    fun `a view too low for the model shows none`() {
+        val view = HeroViewState().also {
+            it.top = 56
+            it.bottom = 72
+            it.look = CameraLook()
+            it.begin(HeroFigure(RosterCamera.X100V), kit)
+        }
+        view.size = IntSize(1000, 1000)
+        assertNotNull(view.framing)
+        view.size = IntSize(1000, 128)
+        assertNull(view.framing)
+    }
 
     @Test
     fun `the model hardly leaves its region whichever way it is turned, with any hood or none`() {

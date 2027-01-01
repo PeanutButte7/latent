@@ -1,5 +1,8 @@
 package dev.latent.ui.home.hero
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
+import android.content.Context
 import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
@@ -75,13 +78,15 @@ internal enum class HeroPicture(val node: String, val material: String) {
  *   says how it is to look.
  */
 internal class HeroRenderer(
-    private val assets: AssetManager,
+    context: Context,
     first: HeroFigure,
     hasRow: Boolean,
     private val onModel: (HeroFigure, HeroKit) -> Unit,
     private val onFirstFrame: () -> Unit,
     private val timing: (String) -> Unit,
 ) : TextureView.SurfaceTextureListener {
+    private val app = context.applicationContext
+    private val assets = app.assets
     private val created = TimeSource.Monotonic.markNow()
     private val main = Handler(Looper.getMainLooper())
 
@@ -113,16 +118,20 @@ internal class HeroRenderer(
     private var released = false
     private var shown = false
 
+    /** What the render thread was given to draw into, and gives up itself. */
+    private var given: SurfaceTexture? = null
+
     init {
         running++
         handler.post {
             val studio = try {
+                check(!keepsCrashing(app)) { "the app has crashed in native code too often" }
                 Studio(assets, first, hasRow)
             } catch (e: IOException) {
                 return@post failed(e)
-            } catch (e: RuntimeException) { // What Filament throws if there is no usable GPU.
+            } catch (e: RuntimeException) { // Also what Filament throws if there is no usable GPU.
                 return@post failed(e)
-            } catch (e: UnsatisfiedLinkError) {
+            } catch (e: LinkageError) { // No native library for this phone: another kind the second time than the first.
                 return@post failed(e)
             }
             this.studio = studio
@@ -130,10 +139,7 @@ internal class HeroRenderer(
             surface?.let { swapChain = studio.engine.createSwapChain(it, SwapChainFlags.CONFIG_TRANSPARENT) }
             Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
             val kit = studio.kitOf(first)
-            main.post {
-                isUnavailable = false
-                if (!released && kit != null) onModel(first, kit)
-            }
+            main.post { if (!released && kit != null) onModel(first, kit) }
         }
     }
 
@@ -239,6 +245,8 @@ internal class HeroRenderer(
         val began = TimeSource.Monotonic.markNow()
         val done = ask { answer ->
             if (studio?.kitOf(figure) == null) return@ask answer.give(false)
+            loading?.give(false)
+            loading = null
             studio?.alone(figure)
             arriving?.give(false)
             arriving = answer
@@ -292,7 +300,7 @@ internal class HeroRenderer(
     // --- The surface ---
 
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
-        post {
+        val isGiven = post {
             detach()
             surfaceTexture = texture
             val new = Surface(texture).also { surface = it }
@@ -301,6 +309,7 @@ internal class HeroRenderer(
             swapChain = studio?.engine?.createSwapChain(new, SwapChainFlags.CONFIG_TRANSPARENT)
             redraw()
         }
+        if (isGiven) given = texture
     }
 
     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
@@ -311,8 +320,13 @@ internal class HeroRenderer(
         }
     }
 
-    /** False while the render thread may still draw into it, which then gives it up itself. */
-    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean = !post { if (surfaceTexture === texture) detach() }
+    /** False if the render thread may still draw into it, which then gives it up itself: here, or in [release] if that came first. */
+    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+        if (given !== texture) return true
+        given = null
+        post { if (surfaceTexture === texture) detach() }
+        return false
+    }
 
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
         if (shown || released) return
@@ -428,11 +442,24 @@ internal class HeroRenderer(
         var running by mutableIntStateOf(0)
             private set
 
-        /** The engine did not start the last time somebody tried. */
+        /** The engine did not start. Nobody tries again until the app is started anew. */
         var isUnavailable by mutableStateOf(false)
             private set
     }
 }
+
+/**
+ * Whether the engine is to be left alone: a crash in a graphics driver cannot be caught, and the model is on the first screen, so the
+ * app could not be opened any more. Filament is most of the native code in here. Android remembers the last 16 or so times the app
+ * ended, so after a while, or with the next version, it gets another chance.
+ */
+private fun keepsCrashing(context: Context): Boolean {
+    val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+    val ends = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 0)
+    return ends.count { it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE && it.timestamp > installed } >= MOST_CRASHES
+}
+
+private const val MOST_CRASHES = 2
 
 private fun CompletableDeferred<Boolean>.give(answer: Boolean) {
     complete(answer)
@@ -579,6 +606,11 @@ private class Studio(assets: AssetManager, first: HeroFigure, private val hasRow
         Gltfio.init()
         Utils.init()
         engine = Engine.create(Engine.Backend.OPENGL)
+        if (engine.supportedFeatureLevel == Engine.FeatureLevel.FEATURE_LEVEL_0) {
+            // The materials need OpenGL ES 3, and Filament ends the app over those it cannot use.
+            engine.destroy()
+            error("OpenGL ES 2 only")
+        }
         renderer = engine.createRenderer()
         // Transparent, so that the page itself shows around the model, in exactly its colour.
         renderer.clearOptions = Renderer.ClearOptions().apply { clear = true }
@@ -618,10 +650,7 @@ private class Studio(assets: AssetManager, first: HeroFigure, private val hasRow
         bodies[first] = Body(first.camera, load(assets, first.camera.file))
         front = first
         shadows = List(if (hasRow) RowCast.MOST_SHOWN else 1) { load(assets, "hero/shadow.glb").let { Shadow(it, pictureOf(it)) } }
-        for (shadow in shadows) {
-            shadow.isShown = true
-            scene.addEntities(shadow.asset.entities)
-        }
+        for (shadow in shadows) scene.addEntities(shadow.asset.entities)
         glow = load(assets, "hero/glow.glb")
         glowLook = pictureOf(glow)
         scene.addEntities(glow.entities)
