@@ -1,4 +1,4 @@
-// Socket order and live-view header from petabyt/fudge (libfuji/lib/fuji.c, fujiptp.h).
+// Socket order and live-view header from petabyt/libfuji (src/fuji.c, fujiptp.h).
 package dev.latent.camera.fuji
 
 import dev.latent.camera.FrameTally

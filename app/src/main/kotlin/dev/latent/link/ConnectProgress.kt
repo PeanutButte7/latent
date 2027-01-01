@@ -17,6 +17,7 @@ import kotlin.time.TimeSource
 interface ConnectHistory {
     fun load(camera: String, step: WifiStep): List<Duration>
     fun save(camera: String, step: WifiStep, durations: List<Duration>)
+    fun forget(camera: String)
 }
 
 class PreferencesConnectHistory(context: Context) : ConnectHistory {
@@ -28,6 +29,8 @@ class PreferencesConnectHistory(context: Context) : ConnectHistory {
 
     override fun save(camera: String, step: WifiStep, durations: List<Duration>) =
         preferences.edit { putString(key(camera, step), durations.joinToString(",") { "${it.inWholeMilliseconds}" }) }
+
+    override fun forget(camera: String) = preferences.edit { WifiStep.entries.forEach { remove(key(camera, it)) } }
 
     private fun key(camera: String, step: WifiStep) = "$camera ${step.name}"
 }
@@ -62,6 +65,14 @@ class ConnectProgress(
 
     init {
         scope.launch { link.state.collect(::follow) }
+        scope.launch {
+            var last: String? = null
+            link.paired.collect { paired ->
+                // The camera was forgotten, or another has taken its place.
+                last?.takeIf { it != paired?.address }?.let(history::forget)
+                last = paired?.address
+            }
+        }
     }
 
     private fun follow(state: LinkState) {

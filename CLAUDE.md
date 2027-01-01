@@ -12,11 +12,16 @@ Needs JDK 17 and the Android SDK, from `ANDROID_HOME` or `sdk.dir` in `local.pro
 - Protocol tests: `./gradlew :protocol:test`
 - App unit tests: `./gradlew :app:testDebugUnitTest`
 - Lint: `./gradlew :app:lintDebug`
-- For the phone: `./gradlew :app:assembleRelease`. Minified, compiled ahead of time by its baseline
-  profile, and signed with the debug key, so it installs over a debug build and keeps its data. The
-  diagnostics log is there, in Settings, but not mirrored to logcat. Has no native code for an emulator.
+- For the phone: `./gradlew :app:assembleRelease`. Minified and compiled ahead of time by its baseline
+  profile. The diagnostics log is there, in Settings, but not mirrored to logcat.
+- For Google Play: `./gradlew :app:bundleRelease`. See `docs/PLAY_STORE.md`.
 - To measure: `./gradlew :app:assembleBenchmarkRelease`. The release build, plus the dev switches
   and the logcat mirror.
+
+Releases are signed with the upload key from `keystore.properties` or the `LATENT_*` variables. Without one they
+get the debug key and a warning; only then do they install over a debug build and keep its data.
+
+Every build has native code for `arm64-v8a`, `armeabi-v7a` and `x86_64`, so a release runs on an emulator too.
 
 A debug build takes about twice as long to start as a release build: never judge speed by it.
 R8 breaks things only at run time, so run `EveryScreen` after changing dependencies or keep rules.

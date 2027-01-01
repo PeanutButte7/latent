@@ -8,7 +8,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -22,6 +24,8 @@ import dev.latent.link.PairedCamera
 import dev.latent.ui.common.RosterMatch
 import dev.latent.ui.common.rosterMatch
 import dev.latent.ui.nav.rememberSharedAxis
+import dev.latent.ui.settings.restartApp
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -89,9 +93,21 @@ private fun Steps(onPaired: () -> Unit) {
     ) {
         composable<Welcome> { entry ->
             val access = rememberSetupAccess()
+            val graph = LocalAppGraph.current
+            val context = LocalContext.current
+            // As this process began. It is the demo camera that was forgotten if this is true here.
+            val inDemo = remember(graph) { graph.settings.demoMode.value }
             Step(entry) {
                 WelcomeStep(
                     onStart = dropUnlessResumed { steps.navigate(if (access.isReady) Prepare else Access) },
+                    inDemo = inDemo,
+                    onSwitchDemo = dropUnlessResumed {
+                        graph.scope.launch {
+                            graph.settings.setDemoMode(!inDemo)
+                            // Not stored if the phone is full: then a restart would change nothing.
+                            if (graph.settings.demoMode.value != inDemo) restartApp(context.applicationContext, graph.link)
+                        }
+                    },
                 )
             }
         }

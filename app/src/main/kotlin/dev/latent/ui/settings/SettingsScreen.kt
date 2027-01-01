@@ -65,6 +65,7 @@ import dev.latent.settings.LensHood
 import dev.latent.ui.common.displayName
 import dev.latent.ui.common.openAppSettings
 import dev.latent.ui.common.openSystemPage
+import dev.latent.ui.common.openWebPage
 import dev.latent.ui.common.rememberPermissionState
 import dev.latent.ui.common.rosterMatch
 import kotlinx.coroutines.flow.Flow
@@ -205,7 +206,6 @@ private fun linkStateText(state: LinkState): String = when (state) {
         when (state.reason) {
             BlockReason.BluetoothOff -> R.string.settings_link_bluetooth_off
             BlockReason.MissingPermission -> R.string.settings_link_missing_permission
-            BlockReason.LocationOff -> R.string.settings_link_location_off
         },
     )
     LinkState.Searching -> stringResource(R.string.settings_link_searching)
@@ -221,7 +221,6 @@ private fun Context.openFixFor(reason: BlockReason) = when (reason) {
     // Asking directly needs the Bluetooth permission, which may be gone as well.
     BlockReason.BluetoothOff -> openSystemPage(Settings.ACTION_BLUETOOTH_SETTINGS)
     BlockReason.MissingPermission -> openAppSettings()
-    BlockReason.LocationOff -> openSystemPage(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
 }
 
 @Composable
@@ -315,14 +314,14 @@ private fun GeotaggingSection(graph: AppGraph, values: SettingsValues, enabled: 
         }
     })
 
-    if (setup.explainingBackground) {
+    if (setup.explaining) {
         ConfirmDialog(
-            title = stringResource(R.string.settings_background_title),
-            text = stringResource(R.string.settings_background_text, allTheTimeLabel()),
-            confirm = stringResource(R.string.settings_background_confirm),
-            dismiss = stringResource(R.string.settings_background_dismiss),
-            onConfirm = setup::requestBackground,
-            onDismiss = setup::declineBackground,
+            title = stringResource(R.string.settings_disclosure_title),
+            text = stringResource(R.string.settings_disclosure_text, allTheTimeLabel()),
+            confirm = stringResource(R.string.settings_disclosure_confirm),
+            dismiss = stringResource(R.string.settings_disclosure_dismiss),
+            onConfirm = setup::accept,
+            onDismiss = setup::decline,
         )
     }
 }
@@ -447,11 +446,17 @@ private fun TroubleshootingSection(graph: AppGraph, values: SettingsValues, snac
 
 @Composable
 private fun AboutSection() {
+    val context = LocalContext.current
     SettingsGroup(stringResource(R.string.settings_about), buildList {
         item(stringResource(R.string.settings_version), appVersion)
         item(stringResource(R.string.settings_credits), stringResource(R.string.settings_credits_text))
+        item(stringResource(R.string.settings_privacy), onClick = { context.openWebPage("$SOURCE/blob/main/PRIVACY.md") })
+        item(stringResource(R.string.settings_source), onClick = { context.openWebPage(SOURCE) })
     })
 }
+
+/** Google Play requires a way to the privacy policy from inside the app. */
+private const val SOURCE = "https://github.com/PeanutButte7/latent"
 
 private val LensHood.label: Int
     @StringRes get() = when (this) {

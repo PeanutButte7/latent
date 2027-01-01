@@ -8,8 +8,8 @@ here, go by what the code does. Checked against Google's help pages on 2027-01-0
 - [ ] Rename the repository to `latent`, have the work on its `main` branch, and make it public. The privacy policy and the
       listing link to it.
 - [ ] Open <https://github.com/PeanutButte7/latent/blob/main/PRIVACY.md> in a private window: it must load without an account.
-- [ ] The app must link to its privacy policy from inside. Google requires that, besides the link in the listing.
-- [ ] The app must be usable without a camera, for Google's reviewers. See "App access" below.
+- [x] The app links to its privacy policy from inside, in Settings under About. Google requires that, besides the link in the listing.
+- [x] The app is usable without a camera, for Google's reviewers. See "App access" below.
 - [ ] Try the release build on a phone with the camera.
 
 ## 2. The upload key
@@ -66,12 +66,19 @@ Each upload needs a higher `versionCode` in `app/build.gradle.kts`, and a change
 
 **Ads:** no. **Advertising ID:** no. **Government, financial, health, news:** no, none.
 
-**App access:** choose that part of the app is restricted, since it needs hardware. Instructions, **true only once the demo
-camera can be reached without a paired one; today its switch is in Settings, which opens only after pairing**:
+**App access:** choose that part of the app is restricted, since it needs hardware. Instructions:
 
 > Latent controls a Fujifilm camera over Bluetooth and Wi-Fi. No account is needed. Without a camera, use the built-in demo
-> camera: [the steps]. It simulates the photos, importing and the remote control. Geotagging sends nothing in the demo; the
-> videos in the permission declarations show it with a real camera.
+> camera:
+>
+> 1. On the first page, tap "Try with a demo camera". The app restarts and shows the demo camera.
+> 2. Tap "Connect", and allow access to nearby devices if Android asks. Connecting takes about 15 seconds, as with a real camera.
+> 3. Tap "On camera" for the photos. Open one and tap "Import", or press and hold photos to select several.
+> 4. Go back and tap "Remote" for the live view, the camera's settings and the shutter.
+> 5. To leave the demo, open Settings, turn off "Demo camera" and tap "Restart app".
+>
+> The demo simulates the photos, importing and the remote control. Geotagging sends nothing in the demo; the videos in the
+> permission declarations show it with a real camera.
 
 **Content rating:** category "Utility, productivity, communication or other". Answer no to violence, sexuality, language,
 drugs, gambling, interaction between users, sharing of location with other users, and purchases.
@@ -128,13 +135,18 @@ The video, at most 30 seconds, on YouTube (unlisted will do), recorded on an And
 
 One declaration for each type: what it does, what happens if it is delayed or interrupted, a use case and a video.
 
-**connectedDevice.** Use case: continuous data transfer to an external device.
+**connectedDevice.** Use case: continuous data transfer to an external device. Two services have this type, and one
+declaration covers both.
 
-> Keeps the Bluetooth connection to the user's Fujifilm camera while geotagging is on, so that the camera can ask for the
-> location at any time. The user starts it with a switch in the app, and a notification shows it. If it is delayed or
-> interrupted, the connection drops and photos taken in the meantime get no location, which cannot be made up for.
+> The external device is the user's Fujifilm camera. (1) Geotagging: keeps the Bluetooth connection to the camera, so that the
+> camera can ask for the location at any time. The user starts it with a switch in the app. If it is delayed or interrupted,
+> the connection drops and photos taken in the meantime get no location, which cannot be made up for. (2) Importing: transfers
+> the photos the user has selected from the camera to the phone, over the camera's own Wi-Fi network. It starts only when the
+> user presses Import, and ends with the last photo. If it is delayed or interrupted, the camera's Wi-Fi connection drops and
+> the import stops halfway. A notification shows each of them, for importing with the progress and a button to cancel.
 
-Video: pairing the camera in the app, turning geotagging on, the notification, and a photo with a location.
+Video: pairing the camera in the app, turning geotagging on, the notification, and a photo with a location. Then connecting,
+selecting some photos, pressing Import, leaving the app, the notification with its progress, and the photos in the gallery.
 
 **location.** Use case: background location, user-initiated sharing. If that does not fit, "other".
 
@@ -143,16 +155,6 @@ Video: pairing the camera in the app, turning geotagging on, the notification, a
 > no location or an old one.
 
 Video: the one for background location.
-
-**dataSync.** Use case: local processing, import or export.
-
-> Imports the photos the user has selected from the camera to the phone, over the camera's own Wi-Fi network. Starts only when
-> the user presses Import, shows its progress in a notification with a button to cancel, and ends with the last photo. If it is
-> delayed or interrupted, the camera's Wi-Fi connection drops and the import stops halfway.
-
-Video: connect, select some photos, press Import, leave the app, the notification with its progress, the photos in the gallery.
-
-Android 15 and later stop this type after 6 hours in a day. The app handles that.
 
 ## 6. Store listing
 

@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import androidx.core.graphics.createBitmap
 import dev.latent.camera.fake.ScenePictures
 import java.io.File
 import kotlin.math.sin
@@ -55,7 +56,7 @@ internal class DemoPhotos(private val folder: () -> File) : ScenePictures {
         val left = ((source.width - cropWidth) / 2 + swayX.toInt()).coerceIn(0, source.width - cropWidth)
         val top = ((source.height - cropHeight) / 2 + swayY.toInt()).coerceIn(0, source.height - cropHeight)
 
-        val target = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val target = createBitmap(width, height)
         Canvas(target).drawBitmap(
             source, Rect(left, top, left + cropWidth, top + cropHeight), Rect(0, 0, width, height), paint,
         )

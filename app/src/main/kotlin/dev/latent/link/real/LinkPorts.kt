@@ -93,6 +93,9 @@ internal interface WifiJoiner {
 
     /** Whether [rejoin] can do without that dialog. */
     fun joinsQuietly(accessPoint: AccessPoint): Boolean
+
+    /** Forgets every access point it has learned. */
+    fun forget()
 }
 
 internal interface WifiLease {

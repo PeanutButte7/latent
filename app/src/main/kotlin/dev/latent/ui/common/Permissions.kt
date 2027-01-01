@@ -141,6 +141,9 @@ fun Context.openSystemPage(action: String, data: Uri? = null) {
     }
 }
 
+/** Opens a page in the browser. Does nothing on a phone without one. */
+fun Context.openWebPage(address: String) = openSystemPage(Intent.ACTION_VIEW, address.toUri())
+
 internal enum class Refusal { AskAgain, Final }
 
 /**

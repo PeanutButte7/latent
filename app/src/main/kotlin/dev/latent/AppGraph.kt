@@ -179,8 +179,9 @@ class AppGraph(context: Context) {
             pictures = if (BuildConfig.DEV_SWITCHES) DemoPhotos { File(appContext.getExternalFilesDir(null), "demo-photos") } else null,
         ),
         scope = scope,
-        // To measure a start with a library that was there before.
-        startPaired = switches.isOn("demo-paired"),
+        // Chosen in the app there is nothing to pair: it opens on Home, from where the settings lead back. With the
+        // switch, to measure a start with a library that was there before.
+        startPaired = settings.demoMode.value || switches.isOn("demo-paired"),
         cameraName = switches.text("demo-model")?.takeIf { it != "0" } ?: "X100V",
         // To look at Home without a connection.
         isAway = switches.isOn("demo-away"),

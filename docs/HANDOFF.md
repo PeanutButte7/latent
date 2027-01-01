@@ -125,10 +125,9 @@ To see the states without a camera: the `demo-geotag-fails` switch, see `DevSwit
 ## Removed on purpose, 2026-12-26: photos already on the phone, and new photos
 
 Gone are the "On this phone" row and list, recognising photos that other apps had brought (with the photo permissions it
-needed), the card and the counts for new photos, and importing new photos automatically. The owner's words: "lets actually
-also remove the feature that shows what photos are already imported on the phone and the prompt to import new photos, i dont
-find that its reliable anyway and its not needed for the core functionality and we wont need extra playstore feature
-approval". It is in the git history at `ceb1df8` if it is wanted again.
+needed), the card and the counts for new photos, and importing new photos automatically. Recognising them was not
+reliable, the core of the app does not need it, and the permissions would have needed Google Play's approval.
+It is in the git history at `ceb1df8` if it is wanted again.
 
 What stays, and how it works now:
 
@@ -137,8 +136,6 @@ What stays, and how it works now:
 - "Imported" in the grid and the viewer needs two things: a line in `files/imports.txt`, and the photo with that id still in
   `DCIM/Latent` (`ImportedIndex`). Files are matched by name and capture time, because the camera only tells a file's size
   after sending it. After the app is reinstalled the record is gone, and its old photos count as not imported.
-- Left over from older builds and ignored: `S` and `R` lines in `files/imports.txt`, `files/photo-facts.txt`, and the setting
-  `auto_import`.
 - While the card is read for the first time, which takes minutes, Home and `On camera` say "Reading the memory card". That
   reading stays: an import looks its file up in it.
 
@@ -261,6 +258,55 @@ Bodies made so far: X100V, X100VI, X-T5, X-T4, X-T3, X-T30, X-S10, X-E4, GFX100S
 Each model adds 2 to 3 MB to the APK. That wants a decision at about ten cameras: smaller pictures, compressed shapes, or
 models that are fetched when needed.
 
+## Release pass of 2027-01-01
+
+The app was renamed to Latent and made ready for GitHub and Google Play (`docs/PLAY_STORE.md`). Everything here passes unit tests
+and lint where there are any for it. **Never run on a phone or a real camera:**
+
+With the camera:
+
+- Pairing waits for a bonding that the camera itself has started, instead of failing. Pair anew and see that it works the first time.
+- A camera that advertises no name is called what it says over Bluetooth, and no longer by its address.
+- Forgetting the camera also clears the address of its access point and its connect times. The next connect may bring up Android's
+  dialog again, and its progress has no end in sight the first time.
+- The log hides names, addresses and the network's name. Share it after pairing and connecting, and search it for the serial number.
+- A link that drops while the session is being closed no longer ends the app: switch the camera off in Remote, or while leaving it.
+- One file the camera cannot describe no longer hides the others, and a file listed twice appears once.
+- A movie whose start is interrupted can still be stopped: press record and leave Remote at once.
+- After a photo the last frame stays dimmed until the next one comes, however long that takes: try an exposure of 15 s.
+- Remote's settings cannot be changed before the camera has listed them, and Photo / Video not during a press of the shutter.
+- A camera without remote control is offered no Remote on Home, and the Remote screen says so. That needs such a camera; the X100V is none.
+- Files are saved under another name if theirs is taken: import a photo, reinstall the app, import it again. It should be
+  `DSCF0001 (1).JPG`, and marked as imported.
+- RAW files, movies and HEIF: those the camera refuses, and those of an unknown type, say that their type cannot be imported.
+
+On a phone:
+
+- Importing runs as a foreground service of the type `connectedDevice`, no longer `dataSync`. Import many photos, leave the app and
+  switch the screen off: the notification must stay until the last one. `adb shell dumpsys activity services` shows the type.
+- Geotagging explains itself before Android's first question about the location. Turn it on after a fresh install, with the
+  location allowed already, and declining at each step.
+- "Try with a demo camera" on the first page restarts the app on Home with the demo camera, also in a release build. Turn it off in Settings,
+  and after forgetting the demo camera on the first page.
+- The rows for the privacy policy and the source code in Settings. They lead nowhere until the repository is public.
+- The screen may go off while Remote shows nothing live and is not connecting: leave it open with the camera off.
+- On a narrow phone, or with large text, Remote's top bar leaves out what does not fit, and its messages scroll.
+- The selection in the grid survives turning the phone; what could not be imported yet stays selected.
+- The viewer closes after a swipe and with the back gesture, also right after opening, and comes back after Android has ended the app
+  (`adb shell am kill io.github.peanutbutte7.latent` in the background).
+- A photo never seen before is assumed to be landscape and no longer portrait. Scroll through a card with many portrait ones in 1 and 2 columns.
+- An empty card says so, with no empty page before it.
+- No model, and no crash, where Filament cannot run: with OpenGL ES 2 only, with no native library for the phone, and after two
+  crashes in native code since the app was installed. Turn the phone and leave Home often, for its surface is now freed by one thread.
+- With the phone's storage full, settings stay as they were, and the log says that it cannot be shared.
+- On a phone without one of Android's settings pages, its button opens another page or does nothing.
+
+The build:
+
+- The code for 32-bit phones and for emulators is new in release builds. No 32-bit phone has run it.
+- Signing with an upload key, and the bundle for Google Play.
+- The baseline profile was renamed with the packages and not recorded again. Run `EveryScreen`, then record it.
+
 ## Tooling
 
 - A debug-only switch forces the demo camera on an emulator:
@@ -270,8 +316,9 @@ models that are fetched when needed.
   `-gpu swiftshader_indirect` the emulator itself crashes as soon as the 3D model is drawn.
 - `tools/hero-shots.sh` takes the pictures in `docs/screenshots/hero/app-*.png`. Its "nearby" step
   did not work when it was last run (the cancel was followed by a new connect), so that picture is missing.
-- Protocol knowledge comes from Fudge/libfuji (GPL-3.0), furble and fuji-cam-wifi-tool. Keep the
-  repository private.
+- Latent is under the MIT licence. Protocol knowledge comes from libfuji and furble (MIT), fuji-cam-wifi-tool (Unlicense),
+  libgphoto2 (LGPL-2.1) and the Fudge app (GPL-3.0). `THIRD_PARTY_NOTICES.md` says what came from where. Take no code from the
+  last two.
 
 ## Performance work of 2026-12-25
 
@@ -335,7 +382,7 @@ What changed, by area:
   download gives way after the 1 MB piece under way and carries on from that offset, checked against
   the file's size and first 64 KB; background previews no longer slip in between two files.
 - **App start and build.** Less on the main thread before the first frame; no flash of the connect
-  page before the cached library; a `release` build type with R8, signed with the debug key; a
+  page before the cached library; a `release` build type with R8; a
   `benchmarkRelease` build that keeps the demo switches; a `:baselineprofile` module with a
   generated profile. See `CLAUDE.md` for the tasks, `tools/cold-start.sh` for the measurement.
 

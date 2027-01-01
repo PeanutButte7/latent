@@ -17,7 +17,10 @@ import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 
-/** Keeps the process alive and awake during imports. The work itself is in [ImportManager]. */
+/**
+ * Keeps the process alive and awake during imports. The work itself is in [ImportManager]. Of the type for a connected
+ * device: the camera is one, and unlike `dataSync` it has no limit of hours a day. Holding CHANGE_NETWORK_STATE allows it.
+ */
 class ImportService : Service() {
     private val scope = MainScope()
     private var updates: Job? = null
@@ -37,10 +40,10 @@ class ImportService : Service() {
                 this,
                 ImportNotifier.PROGRESS_ID,
                 media.importNotifier.progress(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
             )
         } catch (_: IllegalStateException) {
-            // Moved to the background just now, or the daily limit for this type is used up.
+            // Moved to the background just now.
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -65,9 +68,6 @@ class ImportService : Service() {
         }
         return START_NOT_STICKY
     }
-
-    /** The system's daily limit for this service type. The import runs on while the process lives. */
-    override fun onTimeout(startId: Int, fgsType: Int) = stopSelf()
 
     override fun onDestroy() {
         scope.cancel()

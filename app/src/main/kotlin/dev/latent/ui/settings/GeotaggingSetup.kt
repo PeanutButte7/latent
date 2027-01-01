@@ -18,7 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import dev.latent.link.LinkPermissions
-import dev.latent.ui.common.PermissionState
 import dev.latent.ui.common.rememberPermissionState
 
 /** The permissions geotagging needs, in the order they are asked for. */
@@ -28,22 +27,27 @@ internal enum class GeotagPermission { Location, BackgroundLocation, Notificatio
 internal fun nextGeotagPermission(granted: (GeotagPermission) -> Boolean): GeotagPermission? =
     GeotagPermission.entries.firstOrNull { !granted(it) }
 
-/** Walks through the geotagging permissions one at a time, then switches geotagging on. */
+/**
+ * Walks through the geotagging permissions one at a time, then switches geotagging on. Before the first one about the
+ * location it explains what the location is for: Google Play requires that, in the app itself and ahead of Android's prompts.
+ */
 @Stable
 internal class GeotaggingSetup(
-    private val states: Map<GeotagPermission, PermissionState>,
+    private val isGranted: (GeotagPermission) -> Boolean,
+    /** Shows Android's prompt, whose outcome goes to [onResult]. */
+    private val request: (GeotagPermission) -> Unit,
     refusedState: MutableState<GeotagPermission?>,
     explainingState: MutableState<Boolean>,
     private val onAllowed: () -> Unit,
 ) {
     private var refused by refusedState
 
-    /** True while the explanation that must precede the background location request is shown. */
-    var explainingBackground by explainingState
+    /** True while the explanation that must precede every request for the location is shown. */
+    var explaining by explainingState
         private set
 
     /** What the user declined, until it is granted after all. */
-    val missing: GeotagPermission? get() = refused?.takeUnless(::isGranted)
+    val missing: GeotagPermission? get() = refused?.takeUnless(isGranted)
 
     /** What keeps geotagging from running, which notifications never do. */
     val lost: GeotagPermission?
@@ -51,17 +55,17 @@ internal class GeotaggingSetup(
 
     fun turnOn() {
         refused = null
+        if (lost != null) explaining = true else askForNext()
+    }
+
+    fun accept() {
+        explaining = false
         askForNext()
     }
 
-    fun requestBackground() {
-        explainingBackground = false
-        states.getValue(GeotagPermission.BackgroundLocation).request()
-    }
-
-    fun declineBackground() {
-        explainingBackground = false
-        refused = GeotagPermission.BackgroundLocation
+    fun decline() {
+        explaining = false
+        refused = lost
     }
 
     fun onResult(permission: GeotagPermission) {
@@ -74,14 +78,9 @@ internal class GeotaggingSetup(
     }
 
     private fun askForNext() {
-        when (val next = nextGeotagPermission(::isGranted)) {
-            null -> onAllowed()
-            GeotagPermission.BackgroundLocation -> explainingBackground = true
-            else -> states.getValue(next).request()
-        }
+        val next = nextGeotagPermission(isGranted)
+        if (next == null) onAllowed() else request(next)
     }
-
-    private fun isGranted(permission: GeotagPermission) = states.getValue(permission).isGranted
 }
 
 @Composable
@@ -102,12 +101,14 @@ internal fun rememberGeotaggingSetup(onAllowed: () -> Unit): GeotaggingSetup {
         setup.onResult(GeotagPermission.Notifications)
     }
     setup = remember(location, background, notifications) {
+        val states = mapOf(
+            GeotagPermission.Location to location,
+            GeotagPermission.BackgroundLocation to background,
+            GeotagPermission.Notifications to notifications,
+        )
         GeotaggingSetup(
-            states = mapOf(
-                GeotagPermission.Location to location,
-                GeotagPermission.BackgroundLocation to background,
-                GeotagPermission.Notifications to notifications,
-            ),
+            isGranted = { states.getValue(it).isGranted },
+            request = { states.getValue(it).request() },
             refusedState = refused,
             explainingState = explaining,
             onAllowed = { currentOnAllowed() },

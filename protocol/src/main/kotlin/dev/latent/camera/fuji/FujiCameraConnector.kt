@@ -1,4 +1,4 @@
-// Connection steps from petabyt/fudge (libfuji/lib/fuji.c: fuji_setup) and gphoto/libgphoto2
+// Connection steps from petabyt/libfuji (src/fuji.c: fuji_setup) and gphoto/libgphoto2
 // (camlibs/ptp2/fujiptpip.c).
 package dev.latent.camera.fuji
 

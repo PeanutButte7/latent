@@ -142,6 +142,8 @@ internal fun CameraHero(
     bodyAction: String?,
     /** Whether the other parts do something of their own. */
     canUseCamera: Boolean,
+    /** Whether those include the ones for Remote. */
+    canOpenRemote: Boolean,
     onPart: (HeroPart) -> Unit,
     isInSight: () -> Boolean,
     modifier: Modifier = Modifier,
@@ -214,6 +216,14 @@ internal fun CameraHero(
     val openNewest = stringResource(R.string.hero_open_newest)
     val faceFront = stringResource(R.string.hero_face_front)
     val currentOnPart by rememberUpdatedState(onPart)
+    // What does nothing does not give way under the finger either.
+    val doesSomething by rememberUpdatedState { part: HeroPart ->
+        when {
+            !canUseCamera || part == HeroPart.Body -> bodyAction != null
+            part == HeroPart.RearScreen -> true
+            else -> canOpenRemote
+        }
+    }
     val reach = with(LocalDensity.current) { 24.dp.toPx() }
 
     HeroView(
@@ -227,7 +237,7 @@ internal fun CameraHero(
                         partAt = { position ->
                             val frame = view.framing
                             val shape = view.model
-                            if (frame == null || shape == null) null else partAt(position, shape, frame, motion.pose, reach)
+                            if (frame == null || shape == null) null else partAt(position, shape, frame, motion.pose, reach)?.takeIf(doesSomething)
                         },
                         onPart = { currentOnPart(it) },
                     )
@@ -240,7 +250,7 @@ internal fun CameraHero(
                     onClick(bodyAction) { currentOnPart(HeroPart.Body); true }
                 }
                 customActions = listOfNotNull(
-                    CustomAccessibilityAction(openRemote) { currentOnPart(HeroPart.Lens); true }.takeIf { canUseCamera },
+                    CustomAccessibilityAction(openRemote) { currentOnPart(HeroPart.Lens); true }.takeIf { canOpenRemote },
                     CustomAccessibilityAction(openNewest) { currentOnPart(HeroPart.RearScreen); true }.takeIf { canUseCamera },
                     CustomAccessibilityAction(faceFront) { motion.returnToRest(); true },
                 )

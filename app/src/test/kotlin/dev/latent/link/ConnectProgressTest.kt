@@ -34,6 +34,10 @@ class ConnectProgressTest {
         override fun save(camera: String, step: WifiStep, durations: List<Duration>) {
             times[camera to step] = durations
         }
+
+        override fun forget(camera: String) {
+            times.keys.removeAll { it.first == camera }
+        }
     }
 
     /** Only [state] and [paired] matter here. */
@@ -216,6 +220,16 @@ class ConnectProgressTest {
         assertTrue("${shown.size}", shown.size in 31..33)
         assertTrue("$shown", shown.none { it == null })
         assertGrows(shown)
+    }
+
+    @Test
+    fun `a camera that is forgotten leaves no times behind, and others keep theirs`() = runTest {
+        val setup = Setup(this, WifiStep.AskingCamera to listOf(2.seconds))
+        setup.history.save("other", WifiStep.AskingCamera, listOf(3.seconds))
+        assertEquals(2, setup.history.times.size)
+        setup.link.paired.value = null
+        runCurrent()
+        assertEquals(setOf("other" to WifiStep.AskingCamera), setup.history.times.keys)
     }
 
     private companion object {

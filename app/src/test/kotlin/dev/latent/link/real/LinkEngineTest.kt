@@ -198,11 +198,13 @@ class LinkEngineTest {
     fun `forgetting drops everything`() = runTest {
         val setup = Setup(this, paired = true).connected()
         setup.link.openWifi()
+        assertFalse(setup.wifi.forgotten)
         setup.link.forget()
         runCurrent()
         assertEquals(LinkState.Unpaired, setup.state)
         assertNull(setup.link.paired.value)
         assertNull(setup.store.record)
+        assertTrue("the address of its access point", setup.wifi.forgotten)
         assertTrue(setup.wifi.leases.single().released)
         assertFalse(setup.body.connection.isOpen)
         advanceTimeBy(600_000)

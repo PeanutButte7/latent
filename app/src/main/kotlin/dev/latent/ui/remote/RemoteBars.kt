@@ -144,12 +144,12 @@ internal fun RemoteTopBar(
                     // Before live view with the last known values, so that nothing moves when the camera is there.
                     state.settings[SettingId.FlashMode]?.let { flash ->
                         val icon = if (flash.isOn) R.drawable.ic_remote_flash_on else R.drawable.ic_remote_flash_off
-                        QuickSetting(flash, state.live, icon, upright, onSet)
+                        QuickSetting(flash, state.live, icon, uprightAngle, onSet)
                     }
                     state.settings[SettingId.SelfTimer]?.let { timer ->
-                        QuickSetting(timer, state.live, R.drawable.ic_remote_timer, upright, onSet)
+                        QuickSetting(timer, state.live, R.drawable.ic_remote_timer, uprightAngle, onSet)
                     }
-                    TurnButton(state.turn, upright, onTurn)
+                    TurnButton(state.turn, uprightAngle, onTurn)
                     IconToggleButton(gridOverlay, onToggleGrid) {
                         Icon(painterResource(R.drawable.ic_remote_grid_3x3), stringResource(R.string.remote_grid), upright)
                     }
@@ -181,7 +181,7 @@ private fun Readout(@DrawableRes icon: Int, text: String, description: String, c
 
 /** Goes from automatic through the fixed ways to show the live view and back. */
 @Composable
-private fun TurnButton(turn: LiveViewTurn, iconModifier: Modifier, onTurn: (LiveViewTurn) -> Unit) {
+private fun TurnButton(turn: LiveViewTurn, uprightAngle: () -> Float, onTurn: (LiveViewTurn) -> Unit) {
     val (icon, name) = when (turn) {
         LiveViewTurn.Auto -> R.drawable.ic_remote_turn_auto to R.string.remote_turn_auto
         LiveViewTurn.Landscape -> R.drawable.ic_remote_turn_landscape to R.string.remote_turn_landscape
@@ -193,7 +193,7 @@ private fun TurnButton(turn: LiveViewTurn, iconModifier: Modifier, onTurn: (Live
         onClick = { onTurn(turn.next()) },
         modifier = Modifier.semantics { stateDescription = value },
     ) {
-        Icon(painterResource(icon), stringResource(R.string.remote_turn), iconModifier)
+        Icon(painterResource(icon), stringResource(R.string.remote_turn), Modifier.uprightIn(uprightAngle))
     }
 }
 
@@ -267,7 +267,7 @@ private fun QuickSetting(
     setting: RemoteSetting,
     live: Boolean,
     @DrawableRes icon: Int,
-    iconModifier: Modifier,
+    uprightAngle: () -> Float,
     onSet: (SettingId, SettingOption) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -283,7 +283,7 @@ private fun QuickSetting(
                 stateDescription = state
             },
         ) {
-            Icon(painterResource(icon), stringResource(setting.id.nameRes), iconModifier)
+            Icon(painterResource(icon), stringResource(setting.id.nameRes), Modifier.uprightIn(uprightAngle))
         }
         OptionsMenu(setting, open && live, onDismiss = { open = false }, onSet)
     }

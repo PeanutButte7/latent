@@ -121,6 +121,7 @@ fun HomeScreen(
         ) {
             val current = status
             val canUseCamera = current?.canUseCamera == true
+            val canOpenRemote = current?.canOpenRemote == true
 
             val room = heroHeight(with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() })
             if (room > 0.dp) {
@@ -139,16 +140,17 @@ fun HomeScreen(
                         top = with(density) { (ABOVE_HERO + AIR_ABOVE).roundToPx() },
                         bottom = with(density) { (BELOW_HERO + AIR_BELOW).roundToPx() },
                         bodyAction = bodyAction?.let { stringResource(it.label) }
-                            ?: stringResource(R.string.library_open_remote).takeIf { canUseCamera },
+                            ?: stringResource(R.string.library_open_remote).takeIf { canOpenRemote },
                         canUseCamera = canUseCamera,
+                        canOpenRemote = canOpenRemote,
                         onPart = { part ->
                             when {
                                 // Without a connection all of it is one button, for the way there.
                                 !canUseCamera || part == HeroPart.Body ->
-                                    if (bodyAction != null) onStatusAction(bodyAction) else if (canUseCamera) onOpenRemote()
+                                    if (bodyAction != null) onStatusAction(bodyAction) else if (canOpenRemote) onOpenRemote()
                                 part == HeroPart.RearScreen ->
                                     if (newest != null) onOpenViewer(newest.id) else onOpenLibrary()
-                                else -> onOpenRemote()
+                                else -> if (canOpenRemote) onOpenRemote()
                             }
                         },
                         isInSight = { scroll.value < end + with(density) { BELOW_HERO.roundToPx() } },

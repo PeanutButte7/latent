@@ -1,4 +1,4 @@
-// Sequences ported from petabyt/fudge (libfuji/lib/fuji.c), which derived them from captures of
+// Sequences ported from petabyt/libfuji (src/fuji.c), which derived them from captures of
 // Fujifilm's Camera Remote and XApp talking to real cameras.
 package dev.latent.camera.fuji
 

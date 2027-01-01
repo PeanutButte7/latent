@@ -220,6 +220,13 @@ internal class FakeWifi : WifiJoiner {
 
     override fun joinsQuietly(accessPoint: AccessPoint) = quiet
 
+    var forgotten = false
+        private set
+
+    override fun forget() {
+        forgotten = true
+    }
+
     override suspend fun rejoin(accessPoint: AccessPoint, mayAsk: Boolean): WifiLease {
         rejoins += accessPoint
         beforeRejoin()

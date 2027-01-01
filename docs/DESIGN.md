@@ -33,7 +33,7 @@ component already does by default, the Material default wins.
   density. It slides in a short way over Home while that fades (Material's shared axis), and back out the same way.
 - **What was imported** is in the phone's own gallery, in the album "Latent". The app has no list of it, and
   asks for no access to photos: it only knows the files it saved itself.
-- **Remote** is full screen, edge to edge, screen kept on.
+- **Remote** is full screen, edge to edge, screen kept on while it shows live view or is connecting.
 - **Viewer** is full screen over the library.
 - **Pairing** is a short guided flow shown when no camera is paired, with the camera itself on every page; see "Pairing".
 - **Settings** is a plain Material list.
@@ -69,7 +69,8 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
   as the page: "Connect" if the camera is nearby, "Try again" if it is off, out of range or did not connect, what
   removes the obstacle (such as "Turn on Bluetooth") if there is one, and Cancel, tonal, while connecting or
   looking. "Try again" looks for the camera at once, and says so while it does. Remote is not offered with
-  Bluetooth alone, though its shutter would work: opening it starts Wi-Fi anyway.
+  Bluetooth alone, though its shutter would work: opening it starts Wi-Fi anyway. Nor is it for a camera that turns out to
+  have no remote control: then there is only Disconnect, and the parts of the model that would open Remote do nothing.
 - **A card about one thing**, the most pressing: what the user has to do for the camera to connect; the
   import under way, with Stop; or what could not be imported. With nothing to say there is no card, which is the
   usual case. Without a connection it only ever says what the user has to do, and the button above does it.
@@ -91,7 +92,7 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
   pinch, the same spot of the same photo stays under the fingers.
 - A cell has its final size before its image arrives. A square never depends on its photo. For the
   other densities, what was learned about a photo is remembered, and one never seen before is
-  assumed to be portrait. If that was wrong, photos on screen stay in their column, and nothing
+  assumed to be landscape. If that was wrong, photos on screen stay in their column, and nothing
   moves under a finger or during a scroll.
 - A photo is never shown on its side, not even briefly. The camera's thumbnails may lie on their side
   without saying so, so a thumbnail stays a plain placeholder until it is known which way up it
@@ -188,7 +189,8 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
 - If there are models of more than one camera, the intro has all of them in a row, in the order of the roster. The row is a ring: after the
   last comes the first. One stands in the middle where a single camera would. Its neighbours are smaller only because they stand further back,
   reach past the edges of the screen, turn a little towards the middle, and fade into the page with distance: a haze in the scene itself, in
-  exactly the colour of the page, so there is no edge anywhere. No labels. The numbers are in `RowLayout` and `HeroRenderer`.
+  exactly the colour of the page, so there is no edge anywhere. Above the one in front stands its name, small and quiet; the others have none, and
+  TalkBack skips it. The numbers are in `RowLayout` and `HeroRenderer`.
 - In the row cameras are as large to each other as in life, on the same ground. On every other page each fills its space as on Home.
 - The row moves by itself: one camera on every one and a half seconds, half a second of it on the way. It starts softly and stops
   firmly, at most 2 % of the way too far, and then stands still. The next camera is always loaded before the row moves; on a slow phone the row waits.
@@ -203,6 +205,8 @@ From top to bottom, on one surface without lines or bands. The page scrolls if i
   Coming back the row grows around it again. As soon as a camera is picked to be paired, the one that is there turns away for the model of that
   one, as on a turntable: until it is edge-on, a little further away and fading, and the other comes round from the other side in the same direction.
 - With "remove animations" on, the row stands still. A swipe moves it on by one, and it does not swing past.
+- The intro offers a demo camera, as a quiet second button, to whoever has no camera at hand. It opens on Home, with nothing to pair.
+  If the demo camera is forgotten there, that button turns it off again.
 - The intro says in one sentence that the app is tested on the X100V only. The menu names in the steps are the X100V's.
 - Home takes over from the last step without a jump: it shows the picture of the model that pairing left until its own
   model is drawn, and only then does the camera go to where the link has it.
@@ -286,6 +290,8 @@ Other behaviour:
 
 ## Geotagging
 
+- What the location is used for, also in the background, is explained in a dialog before Android's first question about it.
+  Google Play requires that.
 - Settings says in one line how it is: when the last location went to the camera, what it waits for, or what is
   wrong. If the user can do something about it, the row below leads there.
 - Android asks for a notification while it runs. It may be hidden as far as Android allows, and

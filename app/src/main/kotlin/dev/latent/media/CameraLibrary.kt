@@ -114,7 +114,7 @@ data class CameraLibraryState(
     val items: List<CameraItem> = emptyList(),
     /** True once every file's info was confirmed in this session. */
     val indexed: Boolean = false,
-    /** True once [items] holds what was remembered from earlier. Until then an empty list means nothing. */
+    /** True once [items] holds what was remembered from earlier, or came from the camera. Until then an empty list means nothing. */
     val restored: Boolean = false,
 )
 
@@ -585,7 +585,7 @@ class CameraLibrary(
             // Handles usually still mean the same file. Showing what we knew avoids a blank grid;
             // indexing corrects it if the card was changed.
             val known = old.items.associateBy { it.handle }
-            CameraLibraryState(LibraryPhase.Live, handles.map { known[it] ?: CameraItem(it) }, indexed = false)
+            CameraLibraryState(LibraryPhase.Live, handles.map { known[it] ?: CameraItem(it) }, indexed = false, restored = true)
         }
         log("Gallery open with ${handles.size} files")
         opened = started

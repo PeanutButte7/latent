@@ -10,6 +10,8 @@
     <string name="setup_welcome_next">Pairing takes about a minute. Have the camera next to you, switched on.</string>
     <string name="setup_welcome_tested">Tested on the X100V only. Other Fujifilm cameras with Bluetooth may work.</string>
     <string name="setup_welcome_start">Get started</string>
+    <string name="setup_welcome_demo">Try with a demo camera</string>
+    <string name="setup_welcome_demo_off">Turn off the demo camera</string>
 
     <!-- Pairing: access -->
     <string name="setup_access_title">Allow nearby devices</string>
@@ -82,7 +84,6 @@
     <string name="settings_link_unpaired">Not paired</string>
     <string name="settings_link_bluetooth_off">Bluetooth is off. Tap to turn it on.</string>
     <string name="settings_link_missing_permission">A permission is missing. Tap to open app settings.</string>
-    <string name="settings_link_location_off">Location is off on this phone. Tap to turn it on.</string>
     <string name="settings_link_searching">Camera is off or out of range</string>
     <string name="settings_link_bluetooth">Connected over Bluetooth</string>
     <string name="settings_link_bluetooth_battery">Connected over Bluetooth, battery %1$d%%</string>
@@ -125,10 +126,10 @@
     <string name="settings_geotag_warning_blocked_text">Its notifications are off in Android\'s settings. Turn them on there</string>
     <string name="settings_turn_on_location">Turn on location</string>
     <string name="settings_turn_on_location_text">Opens the phone\'s location settings</string>
-    <string name="settings_background_title">Allow location in the background</string>
-    <string name="settings_background_text">Latent collects location data to add it to the photos you take with your camera, even when the app is closed or not in use.\n\nIt does this only while geotagging is on. Your location goes to your camera over Bluetooth and is not sent anywhere else.\n\nOn the next page, choose \"%1$s\".</string>
-    <string name="settings_background_confirm">Continue</string>
-    <string name="settings_background_dismiss">Not now</string>
+    <string name="settings_disclosure_title">Allow location in the background</string>
+    <string name="settings_disclosure_text">Latent collects location data to add your location to the photos you take, even when the app is closed or not in use.\n\nYour location is sent only to your camera, over Bluetooth, and only while geotagging is on.\n\nWhen Android asks, allow the precise location, and in the last step choose \"%1$s\".</string>
+    <string name="settings_disclosure_confirm">Continue</string>
+    <string name="settings_disclosure_dismiss">Not now</string>
 
     <!-- Settings: connection and remote -->
     <string name="settings_connection">Connection</string>
@@ -157,5 +158,7 @@
     <string name="settings_about">About</string>
     <string name="settings_version">Version</string>
     <string name="settings_credits">Credits</string>
-    <string name="settings_credits_text">Camera protocol knowledge comes from the open-source projects Fudge/libfuji, furble and fuji-cam-wifi-tool.</string>
+    <string name="settings_credits_text">Camera protocol knowledge comes from the open-source projects Fudge/libfuji, furble, fuji-cam-wifi-tool and libgphoto2.</string>
+    <string name="settings_privacy">Privacy policy</string>
+    <string name="settings_source">Source code and licences</string>
 </resources>

@@ -1,4 +1,4 @@
-// Packet layouts from petabyt/fudge (libfuji/lib/fujiptp.h, data.c) and gphoto/libgphoto2 (fujiptpip.c).
+// Packet layouts from petabyt/libfuji (src/fujiptp.h, data.c) and gphoto/libgphoto2 (fujiptpip.c).
 package dev.latent.camera.fuji
 
 /** Bounds-checked little-endian reader. Running off the end throws [MalformedPacket]. */

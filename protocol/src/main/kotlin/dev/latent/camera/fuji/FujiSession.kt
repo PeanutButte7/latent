@@ -1,4 +1,4 @@
-// Session behaviour from petabyt/fudge (libfuji/lib/fuji.c) and its logs of real cameras.
+// Session behaviour from petabyt/libfuji (src/fuji.c) and its logs of real cameras.
 package dev.latent.camera.fuji
 
 import dev.latent.camera.CameraException

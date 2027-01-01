@@ -333,6 +333,7 @@ internal class LinkEngine(
             closeWifi()
             val address = inputs.record?.address
             store.save(null)
+            wifi.forget()
             failureTimer?.cancel()
             update { it.copy(record = null, session = null, battery = null, failure = null) }
             target.value = Target(null)

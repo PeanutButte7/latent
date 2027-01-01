@@ -59,8 +59,6 @@ internal fun rememberStatusActions(model: HomeViewModel): (StatusAction) -> Unit
             StatusAction.TurnOnBluetooth ->
                 context.open(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), Settings.ACTION_BLUETOOTH_SETTINGS)
             StatusAction.TurnOnWifi -> turnOnWifi()
-            StatusAction.TurnOnLocation ->
-                context.open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS), Settings.ACTION_SETTINGS)
             StatusAction.ReopenGallery -> camera.retry()
         }
     }

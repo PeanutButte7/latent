@@ -111,7 +111,7 @@ sealed interface LinkState {
     data class Failed(val error: LinkError) : LinkState
 }
 
-enum class BlockReason { BluetoothOff, MissingPermission, LocationOff }
+enum class BlockReason { BluetoothOff, MissingPermission }
 
 enum class WifiStep { AskingCamera, JoiningNetwork, WaitingForCameraConfirmation, Configuring }
 

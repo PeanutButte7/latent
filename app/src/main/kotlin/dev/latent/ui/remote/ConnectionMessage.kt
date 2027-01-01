@@ -133,7 +133,6 @@ private val BlockReason.message: Int
     get() = when (this) {
         BlockReason.BluetoothOff -> R.string.remote_blocked_bluetooth
         BlockReason.MissingPermission -> R.string.remote_blocked_permission
-        BlockReason.LocationOff -> R.string.remote_blocked_location
     }
 
 private val LinkError.message: Int
@@ -153,5 +152,4 @@ private val LinkError.message: Int
 private fun Context.openSettingsFor(reason: BlockReason) = when (reason) {
     BlockReason.BluetoothOff -> openSystemPage(Settings.ACTION_BLUETOOTH_SETTINGS)
     BlockReason.MissingPermission -> openAppSettings()
-    BlockReason.LocationOff -> openSystemPage(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
 }

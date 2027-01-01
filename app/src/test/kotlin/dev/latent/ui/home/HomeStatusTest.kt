@@ -38,7 +38,6 @@ class HomeStatusTest {
         for ((reason, action) in mapOf(
             BlockReason.BluetoothOff to StatusAction.TurnOnBluetooth,
             BlockReason.MissingPermission to StatusAction.AllowNearbyDevices,
-            BlockReason.LocationOff to StatusAction.TurnOnLocation,
         )) assertEquals(only(action), buttons(status(LinkState.Blocked(reason))))
     }
 
@@ -47,6 +46,17 @@ class HomeStatusTest {
         assertTrue(connected.canUseCamera)
         assertEquals(listOf(HomeButton.Remote, HomeButton.Link(StatusAction.Disconnect)), homeButtons(connected))
         assertEquals(emptyList<HomeButton>(), homeButtons(null))
+    }
+
+    @Test
+    fun `a camera without remote control is offered none`() {
+        for (phase in LibraryPhase.entries) {
+            val viewOnly = status(LinkState.Wifi(anyCamera(supportsRemote = false)), phase = phase)
+            assertTrue(viewOnly.canUseCamera)
+            assertFalse(viewOnly.canOpenRemote)
+            assertEquals(listOf(HomeButton.Link(StatusAction.Disconnect)), homeButtons(viewOnly))
+        }
+        assertFalse("not without a connection", status(LinkState.Bluetooth(80)).canOpenRemote)
     }
 
     @Test

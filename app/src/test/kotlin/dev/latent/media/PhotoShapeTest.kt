@@ -44,8 +44,8 @@ class PhotoShapeTest {
     fun `aspect ratio is a guess at first and exact later`() {
         fun ratio(shape: PhotoShape?, info: MediaInfo = landscapeInfo) =
             aspectRatio(CameraFile(info), shape)
-        assertEquals("nothing known", 2 / 3f, aspectRatio(null, null), 0f)
-        assertEquals("a landscape size may be a photo on its side", 2 / 3f, ratio(null), 0f)
+        assertEquals("nothing known", 1.5f, aspectRatio(null, null), 0f)
+        assertEquals("a landscape size may be a photo on its side, and is not taken at its word", 1.5f, ratio(null, landscapeInfo.copy(widthPx = 4000, heightPx = 3000)), 0f)
         assertEquals("a portrait size may not", 4160 / 6240f, ratio(null, portraitInfo), 0f)
         assertEquals(1.5f, ratio(null, mediaInfo(kind = MediaKind.Movie)), 0f)
 

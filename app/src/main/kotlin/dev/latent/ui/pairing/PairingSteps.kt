@@ -93,12 +93,16 @@ internal fun rememberSetupAccess(): SetupAccess {
     )
 }
 
+/** The demo camera is for whoever has no camera at hand. [inDemo] it is in use already, and there has to be a way back. */
 @Composable
-internal fun WelcomeStep(onStart: () -> Unit) {
+internal fun WelcomeStep(onStart: () -> Unit, inDemo: Boolean, onSwitchDemo: () -> Unit) {
     SetupPage(
         title = stringResource(R.string.setup_welcome_title),
         stage = SetupStage.Intro,
-        actions = { PrimaryAction(R.string.setup_welcome_start, onStart) },
+        actions = {
+            PrimaryAction(R.string.setup_welcome_start, onStart)
+            SecondaryAction(if (inDemo) R.string.setup_welcome_demo_off else R.string.setup_welcome_demo, onSwitchDemo)
+        },
     ) {
         BodyText(stringResource(R.string.setup_welcome_body))
         BodyText(stringResource(R.string.setup_welcome_next))

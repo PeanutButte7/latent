@@ -1,4 +1,4 @@
-// Object access ported from petabyt/fudge (libfuji/lib/fuji.c: fuji_get_thumb, fuji_download_file_ex,
+// Object access ported from petabyt/libfuji (src/fuji.c: fuji_get_thumb, fuji_download_file_ex,
 // fuji_xapp_config_card). Object numbering from a trace in hkr/fuji-cam-wifi-tool.
 package dev.latent.camera.fuji
 

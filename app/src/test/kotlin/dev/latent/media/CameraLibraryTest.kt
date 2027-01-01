@@ -36,6 +36,7 @@ class CameraLibraryTest {
         media.connect()
         val state = media.library.state.value
         assertEquals(LibraryPhase.Live, state.phase)
+        assertTrue("an empty one would mean an empty card", state.restored)
         assertEquals(12, state.items.size)
         assertEquals(state.items.sortedByDescending { it.id }, state.items)
         runCurrent()

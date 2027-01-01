@@ -1,4 +1,4 @@
-// Codes from petabyt/fudge (libfuji/lib/fujiptp.h), hkr/fuji-cam-wifi-tool and gphoto/libgphoto2.
+// Codes from petabyt/libfuji (src/fujiptp.h), hkr/fuji-cam-wifi-tool and gphoto/libgphoto2.
 package dev.latent.camera.fuji
 
 /** Operation codes. */

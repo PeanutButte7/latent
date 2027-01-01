@@ -23,8 +23,8 @@ data class PhotoShape(
     val isPortrait get() = height > width
 }
 
-/** Before anything is known about a photo: this camera's owner mostly shoots portrait. */
-const val LIKELY_ASPECT_RATIO = 2f / 3f
+/** Before anything is known about a photo: most are taken with the camera held level. */
+const val LIKELY_ASPECT_RATIO = 3f / 2f
 
 /**
  * What a thumbnail reveals. Null if it lies down without a word about it: then it is either a

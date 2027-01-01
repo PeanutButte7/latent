@@ -41,12 +41,12 @@ internal sealed interface HomeButton {
 }
 
 /**
- * What the state of the connection allows, and nothing else: once connected, Remote and the way out. Until then
+ * What the state of the connection allows, and nothing else: once connected, Remote if the camera has it, and the way out. Until then
  * the one thing that gets the user there, or stops the attempt. None while the state is not known.
  */
 internal fun homeButtons(status: ConnectionStatus?): List<HomeButton> = when {
     status == null -> emptyList()
-    status.canUseCamera -> listOf(HomeButton.Remote, HomeButton.Link(StatusAction.Disconnect))
+    status.canUseCamera -> listOfNotNull(HomeButton.Remote.takeIf { status.canOpenRemote }, HomeButton.Link(StatusAction.Disconnect))
     else -> listOfNotNull(status.action?.let(HomeButton::Link))
 }
 
@@ -105,7 +105,7 @@ private fun HomeAction(
     val label: @Composable RowScope.() -> Unit = {
         Label(action?.icon ?: R.drawable.ic_library_camera, stringResource(action?.label ?: R.string.home_remote))
     }
-    if (isFirst && action != StatusAction.CancelConnecting) {
+    if (isFirst && action != StatusAction.CancelConnecting && action != StatusAction.Disconnect) {
         Button(onClick, modifier = size, shapes = shapes, contentPadding = PADDING, interactionSource = press, content = label)
     } else {
         FilledTonalButton(onClick, modifier = size, shapes = shapes, contentPadding = PADDING, interactionSource = press, content = label)
@@ -117,7 +117,6 @@ private val StatusAction.icon: Int
         StatusAction.Connect, StatusAction.TurnOnWifi -> R.drawable.ic_setup_wifi
         StatusAction.CancelConnecting, StatusAction.Disconnect -> R.drawable.ic_library_close
         StatusAction.TurnOnBluetooth, StatusAction.AllowNearbyDevices -> R.drawable.ic_setup_bluetooth
-        StatusAction.TurnOnLocation -> R.drawable.ic_link_geotag
         StatusAction.Retry, StatusAction.Search, StatusAction.ReopenGallery -> R.drawable.ic_library_retry
     }
 

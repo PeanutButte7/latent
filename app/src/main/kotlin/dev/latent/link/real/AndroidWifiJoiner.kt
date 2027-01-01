@@ -64,6 +64,8 @@ internal class AndroidWifiJoiner(context: Context, private val log: LinkLog) : W
 
     override fun joinsQuietly(accessPoint: AccessPoint) = memory.load(accessPoint.ssid)?.proven == true
 
+    override fun forget() = memory.forget()
+
     /** Not finding it says nothing about what is remembered of it, so nothing is forgotten. */
     override suspend fun rejoin(accessPoint: AccessPoint, mayAsk: Boolean): WifiLease {
         val known = memory.load(accessPoint.ssid)

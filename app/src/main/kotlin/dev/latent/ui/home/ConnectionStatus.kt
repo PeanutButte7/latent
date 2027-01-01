@@ -18,7 +18,6 @@ internal enum class StatusAction(@param:StringRes val label: Int) {
     TurnOnBluetooth(R.string.library_action_bluetooth),
     AllowNearbyDevices(R.string.library_page_permission),
     TurnOnWifi(R.string.library_action_wifi),
-    TurnOnLocation(R.string.library_action_location),
     ReopenGallery(R.string.library_action_retry),
 }
 
@@ -52,6 +51,8 @@ internal data class ConnectionStatus(
     @param:StringRes val detail: Int? = text,
     /** Nothing goes on until the user does what [title] and [hint] say. */
     val needsUser: Boolean = false,
+    /** False once the camera that is connected has turned out to have no remote control. Without a connection nobody knows. */
+    val hasRemote: Boolean = true,
 ) {
     /** What the page offers. Disconnecting is no way to get to the photos, so it stays in the row. */
     val pageAction get() = action.takeIf { it != StatusAction.Disconnect }
@@ -61,9 +62,11 @@ internal data class ConnectionStatus(
 
     /**
      * Whether the photos on the camera, importing them and Remote are there to be used. Whatever needs that
-     * is not shown without it; [pageAction] is what gets the user there.
+     * is not shown without it; [pageAction] is what gets the user there. Remote takes [canOpenRemote] as well.
      */
     val canUseCamera get() = state == HomeState.Connected
+
+    val canOpenRemote get() = canUseCamera && hasRemote
 }
 
 /**
@@ -93,11 +96,6 @@ internal fun connectionStatus(
             R.string.library_page_permission, R.string.library_page_permission_hint,
             action = StatusAction.AllowNearbyDevices, needsUser = true,
         )
-        BlockReason.LocationOff -> ConnectionStatus(
-            R.string.library_status_location_off,
-            R.string.library_page_location_off, R.string.library_page_location_off_hint,
-            action = StatusAction.TurnOnLocation, needsUser = true,
-        )
     }
     is LinkState.WifiStarting -> ConnectionStatus(
         when (link.step) {
@@ -117,28 +115,7 @@ internal fun connectionStatus(
         state = HomeState.Connecting,
         needsUser = link.step == WifiStep.WaitingForCameraConfirmation,
     )
-    is LinkState.Wifi -> when (phase) {
-        LibraryPhase.OpenFailed -> ConnectionStatus(
-            R.string.library_status_open_failed,
-            R.string.library_page_open_failed, R.string.library_page_open_failed_hint,
-            action = StatusAction.ReopenGallery, state = HomeState.Connected, needsUser = true,
-        )
-        LibraryPhase.RemoteInUse ->
-            ConnectionStatus(
-                R.string.library_status_remote_in_use, R.string.library_page_remote_in_use, state = HomeState.Connected,
-            )
-        LibraryPhase.Offline, LibraryPhase.Opening ->
-            ConnectionStatus(
-                R.string.library_status_reading, R.string.library_page_wait, busy = true, state = HomeState.Connected,
-            )
-        LibraryPhase.Live -> ConnectionStatus(
-            if (indexed) R.string.library_status_connected else R.string.library_status_connected_reading,
-            R.string.library_page_wait,
-            action = StatusAction.Disconnect,
-            state = HomeState.Connected,
-            detail = if (indexed) null else R.string.library_status_reading,
-        )
-    }
+    is LinkState.Wifi -> connected(phase, indexed).copy(hasRemote = link.camera.info.supportsRemote)
     // Out of range is the reason for losing it, and what helps is the same.
     is LinkState.Failed -> if (link.error == LinkError.BluetoothLost) away() else failed(link.error)
     LinkState.Searching -> if (trying) looking() else away()
@@ -161,6 +138,29 @@ internal fun connectionStatus(
             detail = R.string.library_page_connect,
         )
     }
+}
+
+private fun connected(phase: LibraryPhase, indexed: Boolean) = when (phase) {
+    LibraryPhase.OpenFailed -> ConnectionStatus(
+        R.string.library_status_open_failed,
+        R.string.library_page_open_failed, R.string.library_page_open_failed_hint,
+        action = StatusAction.ReopenGallery, state = HomeState.Connected, needsUser = true,
+    )
+    LibraryPhase.RemoteInUse ->
+        ConnectionStatus(
+            R.string.library_status_remote_in_use, R.string.library_page_remote_in_use, state = HomeState.Connected,
+        )
+    LibraryPhase.Offline, LibraryPhase.Opening ->
+        ConnectionStatus(
+            R.string.library_status_reading, R.string.library_page_wait, busy = true, state = HomeState.Connected,
+        )
+    LibraryPhase.Live -> ConnectionStatus(
+        if (indexed) R.string.library_status_connected else R.string.library_status_connected_reading,
+        R.string.library_page_wait,
+        action = StatusAction.Disconnect,
+        state = HomeState.Connected,
+        detail = if (indexed) null else R.string.library_status_reading,
+    )
 }
 
 private fun looking() = ConnectionStatus(
