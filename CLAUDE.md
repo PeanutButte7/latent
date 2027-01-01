@@ -27,7 +27,7 @@ A debug build takes about twice as long to start as a release build: never judge
 R8 breaks things only at run time, so run `EveryScreen` after changing dependencies or keep rules.
 
 These need one emulator, chosen with `ANDROID_SERIAL` if more devices are connected. They delete the
-app's data.
+app's data. Start the emulator with `-gpu host`: with `swiftshader_indirect` it crashes when the 3D model is drawn.
 
 - Every screen of the minified build: `./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest
   -Pandroid.testInstrumentationRunnerArguments.class=dev.latent.baselineprofile.EveryScreen`
