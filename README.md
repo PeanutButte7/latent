@@ -3,8 +3,9 @@
 An Android app for Fujifilm cameras: browse and import the photos on the card, shoot remotely with live view, and
 geotag photos from the phone's location. Free, open source, no account, no ads, no analytics, no server.
 
-The code was written entirely with AI and then reviewed for problems. It is an open source side project and comes
-with no guarantee that everything works.
+The code was written entirely with AI, and then went through an in-depth review of every part of the app: we
+measured and optimised performance, hunted down bugs, and tested as many edge cases as we could. It is still an
+open source side project, so it comes with no guarantee that everything works.
 
 It is also a little faster than Fujifilm's own XApp, timed on the same X100V:
 
