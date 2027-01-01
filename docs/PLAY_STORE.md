@@ -5,8 +5,8 @@ here, go by what the code does. Checked against Google's help pages on 2027-01-0
 
 ## 1. Before the first upload
 
-- [ ] Rename the repository to `latent`, have the work on its `main` branch, and make it public. The privacy policy and the
-      listing link to it.
+- [ ] Make the repository public. It is renamed to `latent` and the work is on `main`; the privacy policy and the
+      listing link to it, and they answer 404 until it is public.
 - [ ] Open <https://github.com/PeanutButte7/latent/blob/main/PRIVACY.md> in a private window: it must load without an account.
 - [x] The app links to its privacy policy from inside, in Settings under About. Google requires that, besides the link in the listing.
 - [x] The app is usable without a camera, for Google's reviewers. See "App access" below.
@@ -164,7 +164,7 @@ use one made for this. To verify in the console: what of a personal account's na
 | Asset | Size | State |
 | --- | --- | --- |
 | Icon | 512 x 512, PNG, at most 1 MB | `images/icon.png` there |
-| Feature graphic | 1024 x 500, PNG without transparency or JPEG | missing |
+| Feature graphic | 1024 x 500, PNG without transparency or JPEG | `images/featureGraphic.png` there |
 | Phone screenshots | 2 to 8, PNG without transparency or JPEG, each side 320 to 3840 px, at most 8 MB, long side at most 2.3 times the short one | missing |
 
 The pictures in `docs/screenshots/hero` show an old design. Put new ones in `images/phoneScreenshots/1.png` and so on, and the
