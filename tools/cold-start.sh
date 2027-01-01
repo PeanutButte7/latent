@@ -11,22 +11,22 @@
 set -euo pipefail
 
 apk=$1 mode=$2 runs=${3:-12}
-app=dev.rangefinder
+app=io.github.peanutbutte7.latent
 adb=${ANDROID_HOME:?}/platform-tools/adb
 switches="demo demo-paired"
 visit=75
 # As many photos as the real card, which takes the demo camera four minutes to list.
 if [[ ${CARD:-} == full ]]; then switches+=" demo-full" visit=300; fi
 
-launch() { "$adb" shell am start -W -n $app/.MainActivity; }
+launch() { "$adb" shell am start -W -n $app/dev.latent.MainActivity; }
 
 [[ $("$adb" get-serialno) == emulator-* ]] || { echo "Only for emulators: this deletes the app's data" >&2; exit 1; }
 results=$(mktemp)
-cleanup() { for s in $switches; do "$adb" shell setprop debug.rangefinder.$s 0; done; rm -f "$results"; }
+cleanup() { for s in $switches; do "$adb" shell setprop debug.latent.$s 0; done; rm -f "$results"; }
 trap cleanup EXIT
 "$adb" uninstall $app >/dev/null || true
 "$adb" install -g "$apk" >/dev/null
-for s in $switches; do "$adb" shell setprop debug.rangefinder.$s 1; done
+for s in $switches; do "$adb" shell setprop debug.latent.$s 1; done
 
 # The app stores the list for its next start once it has read the whole card.
 launch >/dev/null

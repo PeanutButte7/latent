@@ -8,7 +8,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.rangefinder"
+    namespace = "dev.latent"
 
     // Compile-time only: current AndroidX requires API 37.1. Runtime behaviour follows targetSdk.
     compileSdk {
@@ -16,7 +16,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.rangefinder"
+        applicationId = "io.github.peanutbutte7.latent"
         minSdk = 31
         targetSdk = 36
         versionCode = 1

@@ -1,6 +1,6 @@
-# Rangefinder: design and motion rules
+# Latent: design and motion rules
 
-Rangefinder is an Android companion app for Fujifilm cameras. It is made for, and tested on, the X100V only;
+Latent is an Android companion app for Fujifilm cameras. It is made for, and tested on, the X100V only;
 others that speak the same protocol may work, and the app says so honestly. It replaces the official app. Every screen follows these rules. If a rule here conflicts with what a Material 3
 component already does by default, the Material default wins.
 
@@ -31,7 +31,7 @@ component already does by default, the Material default wins.
   no place of its own next to the camera.
 - **On camera** is that list, with all of the screen: a top app bar with a back arrow, the name and the grid
   density. It slides in a short way over Home while that fades (Material's shared axis), and back out the same way.
-- **What was imported** is in the phone's own gallery, in the album "Rangefinder". The app has no list of it, and
+- **What was imported** is in the phone's own gallery, in the album "Latent". The app has no list of it, and
   asks for no access to photos: it only knows the files it saved itself.
 - **Remote** is full screen, edge to edge, screen kept on.
 - **Viewer** is full screen over the library.
@@ -42,7 +42,7 @@ Navigation uses predictive back everywhere.
 
 ## Colour
 
-- The app is always dark, whatever the system says, and has one scheme: `RangefinderTheme`. No light theme and
+- The app is always dark, whatever the system says, and has one scheme: `LatentTheme`. No light theme and
   no colours from the wallpaper. The page is `surface`, a neutral near-black (#0F1012), for the photos and the
   camera to stand out, and what lies on it is a step or two lighter: `surfaceContainer` for cards and
   list items. `window_background` in `themes.xml` is the same colour, so nothing flashes at the start.

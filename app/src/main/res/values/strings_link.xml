@@ -13,9 +13,9 @@
     <string name="link_geotag_problem_channel">Geotagging problems</string>
     <string name="link_geotag_problem_title">Photos are getting no location</string>
     <string name="link_geotag_problem_fix">This phone cannot find its location</string>
-    <string name="link_geotag_problem_permission">Rangefinder may not use this phone\'s precise location</string>
+    <string name="link_geotag_problem_permission">Latent may not use this phone\'s precise location</string>
     <string name="link_geotag_problem_off">Location is off on this phone</string>
-    <string name="link_geotag_problem_background">Rangefinder may not use the location in the background. Open it to go on</string>
-    <string name="link_geotag_problem_service">Android stopped geotagging. Open Rangefinder to go on</string>
+    <string name="link_geotag_problem_background">Latent may not use the location in the background. Open it to go on</string>
+    <string name="link_geotag_problem_service">Android stopped geotagging. Open Latent to go on</string>
     <string name="link_geotag_problem_refused">The camera did not accept the location</string>
 </resources>

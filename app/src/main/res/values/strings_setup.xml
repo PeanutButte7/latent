@@ -6,22 +6,22 @@
 
     <!-- Pairing: welcome -->
     <string name="setup_welcome_title">Connect your camera</string>
-    <string name="setup_welcome_body">Rangefinder shows the photos on your camera, imports them to this phone, works as a remote control with live view, and adds your location to new photos.</string>
+    <string name="setup_welcome_body">Latent shows the photos on your camera, imports them to this phone, works as a remote control with live view, and adds your location to new photos.</string>
     <string name="setup_welcome_next">Pairing takes about a minute. Have the camera next to you, switched on.</string>
     <string name="setup_welcome_tested">Tested on the X100V only. Other Fujifilm cameras with Bluetooth may work.</string>
     <string name="setup_welcome_start">Get started</string>
 
     <!-- Pairing: access -->
     <string name="setup_access_title">Allow nearby devices</string>
-    <string name="setup_access_body">Android asks once for permission to find and connect to nearby devices. Rangefinder uses it only for your camera.</string>
-    <string name="setup_access_blocked">Nearby devices access is turned off for Rangefinder, and Android no longer asks. In app settings, open Permissions, then Nearby devices, and choose Allow.</string>
+    <string name="setup_access_body">Android asks once for permission to find and connect to nearby devices. Latent uses it only for your camera.</string>
+    <string name="setup_access_blocked">Nearby devices access is turned off for Latent, and Android no longer asks. In app settings, open Permissions, then Nearby devices, and choose Allow.</string>
     <string name="setup_access_bluetooth">Bluetooth</string>
     <string name="setup_access_bluetooth_reason">Finds the camera, pairs with it and stays connected.</string>
     <string name="setup_access_wifi">Wi-Fi</string>
     <string name="setup_access_wifi_reason">Joins the camera\'s own network for photos and live view.</string>
     <string name="setup_access_allow">Allow access</string>
     <string name="setup_bluetooth_off_title">Bluetooth is off</string>
-    <string name="setup_bluetooth_off_body">Rangefinder finds and pairs with the camera over Bluetooth.</string>
+    <string name="setup_bluetooth_off_body">Latent finds and pairs with the camera over Bluetooth.</string>
     <string name="setup_bluetooth_turn_on">Turn on Bluetooth</string>
 
     <!-- Pairing: camera steps. Menu names match the camera\'s English menus. -->
@@ -115,7 +115,7 @@
     <string name="settings_geotag_notification_text">Says whether the camera is getting your location</string>
     <string name="settings_geotag_notification_quiet">Off. Android still lists a short, silent one, because geotagging runs in the background</string>
     <string name="settings_geotag_notification_gone">Hidden completely. Geotagging goes on without it</string>
-    <string name="settings_geotag_notification_none">Notifications are off for Rangefinder. Geotagging works without them</string>
+    <string name="settings_geotag_notification_none">Notifications are off for Latent. Geotagging works without them</string>
     <string name="settings_geotag_hide">Hide it completely</string>
     <string name="settings_geotag_hide_text">Opens Android\'s settings for this one notification. Turn it off there</string>
     <string name="settings_geotag_warning">Warn me when geotagging stops</string>
@@ -125,7 +125,7 @@
     <string name="settings_turn_on_location">Turn on location</string>
     <string name="settings_turn_on_location_text">Opens the phone\'s location settings</string>
     <string name="settings_background_title">Allow location in the background</string>
-    <string name="settings_background_text">Rangefinder reads this phone\'s location while the app is closed or not in use, to send it to the camera as you shoot with the phone in your pocket. It does this only while geotagging is on.\n\nOn the next page, choose \"%1$s\".</string>
+    <string name="settings_background_text">Latent reads this phone\'s location while the app is closed or not in use, to send it to the camera as you shoot with the phone in your pocket. It does this only while geotagging is on.\n\nOn the next page, choose \"%1$s\".</string>
     <string name="settings_background_confirm">Continue</string>
     <string name="settings_background_dismiss">Not now</string>
 
@@ -143,7 +143,7 @@
     <string name="settings_share_log">Share diagnostics log</string>
     <string name="settings_share_log_text">Contains the Bluetooth, Wi-Fi and camera events since the app started, the app and Android versions, and the phone model</string>
     <string name="settings_clear_log">Clear log</string>
-    <string name="settings_log_subject">Rangefinder diagnostics log</string>
+    <string name="settings_log_subject">Latent diagnostics log</string>
     <string name="settings_log_cleared">Log cleared</string>
     <string name="settings_demo">Demo camera</string>
     <string name="settings_demo_text">Uses a simulated camera instead of a real one</string>

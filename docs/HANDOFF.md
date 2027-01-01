@@ -109,7 +109,7 @@ All lines have the tag `geo` in the diagnostics log. None contains a location.
 | Switch the camera off, or connect over Wi-Fi | No warning |
 | Restart the phone, do not open the app, switch the camera on | `Started by …BOOT_COMPLETED`, `Service started, WithLocation`, `Location sent` |
 | Turn "Show a notification while geotagging" off, then use "Hide it completely" | What Android shows after each. Locations must still be sent |
-| Battery | Settings, Battery, Rangefinder after a day; or `adb shell dumpsys location` for its use of `gps` |
+| Battery | Settings, Battery, Latent after a day; or `adb shell dumpsys location` for its use of `gps` |
 
 Not solved: a link that drops cannot be told apart from a camera that was switched off, so nothing warns about it. If
 the user stops the app in Android's settings, or the phone's maker does, it cannot restart itself nor warn.
@@ -135,7 +135,7 @@ What stays, and how it works now:
 - The app asks for no storage or media permission. From Android 12, its `minSdk`, it may write to MediaStore and read back what it
   saved itself without any.
 - "Imported" in the grid and the viewer needs two things: a line in `files/imports.txt`, and the photo with that id still in
-  `DCIM/Rangefinder` (`ImportedIndex`). Files are matched by name and capture time, because the camera only tells a file's size
+  `DCIM/Latent` (`ImportedIndex`). Files are matched by name and capture time, because the camera only tells a file's size
   after sending it. After the app is reinstalled the record is gone, and its old photos count as not imported.
 - Left over from older builds and ignored: `S` and `R` lines in `files/imports.txt`, `files/photo-facts.txt`, and the setting
   `auto_import`.
@@ -161,7 +161,7 @@ shadow in every pose and in between, following the page), compiled and linted, a
 - The log has one `hero: model loaded` for pairing and one for Home, and never two engines at the same time.
 - Settings, forget the camera: back to the intro, with its model.
 - Scrolled pages (steps for pairing mode, a small phone, font size 200%): the model scrolls along and disappears behind the top bar.
-- `debug.rangefinder.no-hero`: the pages as they were before.
+- `debug.latent.no-hero`: the pages as they were before.
 - `EveryScreen` taps the same texts as before. The baseline profile does not know the new code yet.
 
 ## One model per camera, 2026-12-26
@@ -173,7 +173,7 @@ files (two real, eight copies of the X100V): it moved by itself, followed a drag
 pieces of at most 9 ms, drew at most 4 models at about 4 ms a frame on its thread, and did not crash. Not looked at on a phone.
 
 - With one file alone: intro, pairing and Home exactly as before, but for the words of the intro. No row.
-- `debug.rangefinder.demo-model` gives the demo camera another name: `X-T5`, `X-T30 II`, `GFX100S`. The hood is gone from Settings then.
+- `debug.latent.demo-model` gives the demo camera another name: `X-T5`, `X-T30 II`, `GFX100S`. The hood is gone from Settings then.
 - "Open library" for a camera that is not the X100V: Home has to take over with the same model.
 
 ## The row of cameras in the intro, 2026-12-26
@@ -264,8 +264,8 @@ models that are fetched when needed.
 ## Tooling
 
 - A debug-only switch forces the demo camera on an emulator:
-  `adb shell run-as dev.rangefinder touch files/demo`. The `benchmarkRelease` build takes
-  `adb shell setprop debug.rangefinder.demo 1` instead; `DevSwitches.kt` lists the others.
+  `adb shell run-as io.github.peanutbutte7.latent touch files/demo`. The `benchmarkRelease` build takes
+  `adb shell setprop debug.latent.demo 1` instead; `DevSwitches.kt` lists the others.
 - Emulators need 4 to 5 GB of memory each. Run one. Start it with `-gpu host`: with
   `-gpu swiftshader_indirect` the emulator itself crashes as soon as the 3D model is drawn.
 - `tools/hero-shots.sh` takes the pictures in `docs/screenshots/hero/app-*.png`. Its "nearby" step
@@ -304,7 +304,7 @@ before/after only. Nothing here has run on the real camera.
 | APK | 41 MB (debug only) | 4.7 MB (`release`, R8), then 12.5 MB with the 3D model (6.7 MB of it Filament's native code) |
 
 The model's own cost, measured later the same day with `-gpu host` (so compare these only with each
-other), same APK with and without `debug.rangefinder.no-hero`:
+other), same APK with and without `debug.latent.no-hero`:
 
 | What | Without the model | With it |
 |---|---|---|

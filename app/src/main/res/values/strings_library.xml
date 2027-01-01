@@ -17,7 +17,7 @@
     <string name="library_status_away">%1$s is off or out of range</string>
     <string name="library_status_unpaired">No camera paired</string>
     <string name="library_status_bluetooth_off">Bluetooth is off</string>
-    <string name="library_status_permission">Rangefinder needs permission to find nearby devices</string>
+    <string name="library_status_permission">Latent needs permission to find nearby devices</string>
     <string name="library_status_location_off">Location is off</string>
     <string name="library_status_connected">Connected to %1$s</string>
     <string name="library_status_connected_reading">Connected to %1$s, reading the memory card</string>
@@ -50,7 +50,7 @@
     <string name="library_page_bluetooth_off">Turn on Bluetooth to reach the camera</string>
     <string name="library_page_bluetooth_off_hint">The phone then finds the camera on its own</string>
     <string name="library_page_permission">Allow nearby devices</string>
-    <string name="library_page_permission_hint">Rangefinder uses this access only to find your camera and connect to it</string>
+    <string name="library_page_permission_hint">Latent uses this access only to find your camera and connect to it</string>
     <string name="library_page_location_off">Turn on location to reach the camera</string>
     <string name="library_page_location_off_hint">Android needs it on to search for the camera</string>
     <string name="library_page_searching">Turn the camera on</string>

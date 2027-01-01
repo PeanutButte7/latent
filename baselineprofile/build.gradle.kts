@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.rangefinder.baselineprofile"
+    namespace = "dev.latent.baselineprofile"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }

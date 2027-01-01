@@ -1,4 +1,4 @@
-# Rangefinder
+# Latent
 
 Android companion app for Fujifilm cameras. Tested on the X100V only; say so wherever other cameras are mentioned.
 
@@ -25,7 +25,7 @@ These need one emulator, chosen with `ANDROID_SERIAL` if more devices are connec
 app's data.
 
 - Every screen of the minified build: `./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest
-  -Pandroid.testInstrumentationRunnerArguments.class=dev.rangefinder.baselineprofile.EveryScreen`
+  -Pandroid.testInstrumentationRunnerArguments.class=dev.latent.baselineprofile.EveryScreen`
 - Cold start, with and without the profile: the same with `StartBenchmark`, or
   `tools/cold-start.sh` for any APK, debug builds included.
 - Record the baseline profile again, after larger changes to a screen:
@@ -37,12 +37,12 @@ Dev switches, such as the demo camera: see `DevSwitches.kt`.
 
 ## Modules
 
-- `:protocol`: pure Kotlin/JVM, no Android types. `dev.rangefinder.camera`
+- `:protocol`: pure Kotlin/JVM, no Android types. `dev.latent.camera`
   - `Camera.kt`: the contract. Do not change it casually; everything depends on it.
   - `fake/`: in-memory camera with realistic latency, used by demo mode and tests.
-- `:app`: Android app. `dev.rangefinder`
+- `:app`: Android app. `dev.latent`
   - `AppGraph.kt`: hand-written dependencies. In composables use `LocalAppGraph.current`;
-    elsewhere `(applicationContext as RangefinderApp).graph`.
+    elsewhere `(applicationContext as LatentApp).graph`.
   - `link/`: `CameraLink` contract, `link/fake` for demo mode, `link/real` for the real camera.
     `WifiKeeper` connects Wi-Fi when the app opens and lets go of it in the background.
   - `media/`: photos on the camera, request scheduling, caches, importing, and which photos this app imported.

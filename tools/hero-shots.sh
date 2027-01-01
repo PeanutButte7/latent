@@ -8,12 +8,12 @@
 set -euo pipefail
 
 apk=$1 out=$2
-app=dev.rangefinder
+app=io.github.peanutbutte7.latent
 adb=${ANDROID_HOME:?}/platform-tools/adb
 [[ $("$adb" get-serialno) == emulator-* ]] || { echo "Only for emulators: this deletes the app's data" >&2; exit 1; }
 mkdir -p "$out"
 
-switch() { "$adb" shell setprop "debug.rangefinder.$1" "$2"; }
+switch() { "$adb" shell setprop "debug.latent.$1" "$2"; }
 cleanup() {
     for s in demo demo-paired demo-away; do switch $s 0; done
     "$adb" shell settings put system font_scale 1.0
@@ -34,7 +34,7 @@ tap() {
     at=$(place "$1")
     if [[ -n $at ]]; then "$adb" shell input tap $at; else echo "Nothing says \"$1\"" >&2; fi
 }
-start() { "$adb" shell am force-stop $app; "$adb" shell am start -W -n $app/.MainActivity >/dev/null; }
+start() { "$adb" shell am force-stop $app; "$adb" shell am start -W -n $app/dev.latent.MainActivity >/dev/null; }
 swipe() { "$adb" shell input swipe "$(x "$1")" "$(y "$2")" "$(x "$3")" "$(y "$4")" "$5"; }
 shot() {
     "$adb" exec-out screencap -p >"$out/$1.png"
