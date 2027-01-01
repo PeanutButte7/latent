@@ -1,12 +1,13 @@
 package dev.latent.ui.remote
 
 import android.content.Context
-import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -24,13 +25,14 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import dev.latent.R
 import dev.latent.link.BlockReason
 import dev.latent.link.LinkError
 import dev.latent.link.LinkState
 import dev.latent.link.WifiStep
 import dev.latent.ui.common.ConnectIndicator
+import dev.latent.ui.common.openAppSettings
+import dev.latent.ui.common.openSystemPage
 import dev.latent.ui.common.rememberWifiSwitch
 
 /** Stands in for the live view: what the app is waiting for, or what is wrong and how to fix it. */
@@ -56,7 +58,9 @@ internal fun ConnectionMessage(
             .padding(16.dp)
             // Narrow enough to stay inside the frame when turned for landscape.
             .widthIn(max = 220.dp)
-            .uprightIn(uprightAngle),
+            .uprightIn(uprightAngle)
+            // With large text on a small phone the button may not fit.
+            .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -74,6 +78,7 @@ internal fun ConnectionMessage(
                     phase is Phase.Failed -> phase.error.message
                     phase == Phase.Lost -> R.string.remote_lost
                     phase == Phase.Paused -> R.string.remote_paused
+                    phase == Phase.Unsupported -> R.string.remote_unsupported
                     else -> state.link.stepMessage
                 },
             ),
@@ -106,7 +111,7 @@ internal fun ConnectionMessage(
             // The search goes on in the background; this makes it look now.
             working && state.link is LinkState.Searching -> Button(onReconnect) { Text(stringResource(R.string.library_action_retry)) }
             working && state.link !is LinkState.Wifi -> FilledTonalButton(onCancel) { Text(stringResource(R.string.library_action_cancel)) }
-            !working -> Button(onReconnect) { Text(stringResource(R.string.remote_reconnect)) }
+            !working && phase != Phase.Unsupported -> Button(onReconnect) { Text(stringResource(R.string.remote_reconnect)) }
         }
     }
 }
@@ -145,11 +150,8 @@ private val LinkError.message: Int
             R.string.remote_error_unknown
     }
 
-private fun Context.openSettingsFor(reason: BlockReason) = startActivity(
-    when (reason) {
-        BlockReason.BluetoothOff -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-        BlockReason.MissingPermission ->
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri())
-        BlockReason.LocationOff -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
-    },
-)
+private fun Context.openSettingsFor(reason: BlockReason) = when (reason) {
+    BlockReason.BluetoothOff -> openSystemPage(Settings.ACTION_BLUETOOTH_SETTINGS)
+    BlockReason.MissingPermission -> openAppSettings()
+    BlockReason.LocationOff -> openSystemPage(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+}

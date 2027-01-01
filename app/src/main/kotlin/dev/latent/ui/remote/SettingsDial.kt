@@ -296,6 +296,8 @@ internal class DialMotion(
 
     /** The dial is going away. */
     fun finish() {
+        // The scope may live on, when only the options have changed.
+        job?.cancel()
         settlingOn?.let(onSettle)
         settlingOn = null
     }

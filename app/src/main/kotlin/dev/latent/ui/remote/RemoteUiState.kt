@@ -25,6 +25,9 @@ internal sealed interface Phase {
     /** The Wi-Fi link was up and died. */
     data object Lost : Phase
 
+    /** The camera has no remote control, or none over this kind of connection. */
+    data object Unsupported : Phase
+
     data class Failed(val error: LinkError) : Phase
 
     data class Blocked(val reason: BlockReason) : Phase
@@ -94,6 +97,10 @@ internal data class RemoteUiState(
      */
     val showsControls: Boolean
         get() = link is LinkState.Wifi && (phase == Phase.Connecting || phase == Phase.Live)
+
+    /** Not while the camera is off or something is wrong, which may be for as long as the phone lies there. */
+    val keepsScreenOn: Boolean
+        get() = live || (phase == Phase.Connecting && (link is LinkState.Bluetooth || link is LinkState.WifiStarting || link is LinkState.Wifi))
 
     val showsShutter: Boolean
         get() = showsControls || (blind && mode == ShootingMode.Photo)

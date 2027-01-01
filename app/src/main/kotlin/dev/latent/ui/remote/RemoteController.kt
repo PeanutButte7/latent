@@ -137,7 +137,9 @@ internal class RemoteController(
      */
     fun onResume(permitted: Boolean) {
         val takenAway = attached.value?.camera?.mode?.value.let { it == CameraMode.Gallery || it == CameraMode.Idle }
-        if (started && !takenAway) return
+        // Allowed without leaving the screen, as with the system's settings next to the app.
+        val unblocked = permitted && _state.value.phase is Phase.Blocked
+        if (started && !takenAway && !unblocked) return
         started = true
         if (permitted) connect() else endSession(Phase.Blocked(BlockReason.MissingPermission))
     }
@@ -195,6 +197,7 @@ internal class RemoteController(
                 if (it === brokenCamera && it.disconnected.value == null) link.closeWifi()
             }
             camera = link.openWifi()
+            if (!camera.info.supportsRemote) return endSession(Phase.Unsupported)
             serve(camera)
             lost()
         } catch (e: LinkException) {
@@ -384,10 +387,9 @@ internal class RemoteController(
         state.copy(openDial = if (changeable && id != state.openDial) id else null)
     }
 
-    fun closeDial() = _state.update { it.copy(openDial = null) }
-
     fun set(id: SettingId, option: SettingOption) {
-        if (!_state.value.live) return
+        // Until the camera has listed its settings, those on the screen are from last time.
+        if (!_state.value.live || cameraSettings.isEmpty()) return
         pending[id] = option
         publishSettings()
         if (senders[id]?.isActive == true) return
@@ -485,6 +487,8 @@ internal class RemoteController(
     private var queued = false
 
     fun setMode(mode: ShootingMode) {
+        // A press ends in the mode it began in, or its half-press would never be let go.
+        if (press.phase != ShutterPress.Phase.Idle) return
         if (!_state.value.recording && !_state.value.busy) _state.update { it.copy(mode = mode) }
     }
 

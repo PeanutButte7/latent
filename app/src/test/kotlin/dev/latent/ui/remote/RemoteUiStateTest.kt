@@ -6,6 +6,8 @@ import dev.latent.link.LinkState
 import dev.latent.link.WifiStep
 import dev.latent.link.anyCamera
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RemoteUiStateTest {
@@ -31,5 +33,18 @@ class RemoteUiStateTest {
         assertEquals(nothing, shows(LinkState.Searching, Phase.Connecting))
         assertEquals(nothing, shows(LinkState.Searching, Phase.Lost))
         assertEquals(nothing, shows(LinkState.Blocked(BlockReason.BluetoothOff), Phase.Blocked(BlockReason.BluetoothOff)))
+        assertEquals("no remote control", nothing, shows(wifi, Phase.Unsupported))
+    }
+
+    @Test
+    fun `the screen stays on only while there is something to see or to wait for`() {
+        fun staysOn(link: LinkState, phase: Phase) = RemoteUiState(link, phase).keepsScreenOn
+        assertTrue(staysOn(wifi, Phase.Live))
+        assertTrue(staysOn(LinkState.WifiStarting(WifiStep.JoiningNetwork), Phase.Connecting))
+        assertFalse("may be off for days", staysOn(LinkState.Searching, Phase.Connecting))
+        assertFalse(staysOn(LinkState.Blocked(BlockReason.BluetoothOff), Phase.Connecting))
+        assertFalse(staysOn(wifi, Phase.Paused))
+        assertFalse(staysOn(LinkState.Bluetooth(80), Phase.Failed(LinkError.Timeout)))
+        assertFalse(staysOn(LinkState.Searching, Phase.Lost))
     }
 }

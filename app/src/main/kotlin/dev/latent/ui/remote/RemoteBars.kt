@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -114,7 +115,8 @@ internal fun RemoteTopBar(
             }
         },
         title = {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // On a narrow phone what does not fit is left out. Cut off, 1234 shots would read as 123.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), maxLines = 1) {
                 state.batteryPercent?.let { percent ->
                     val low = percent <= LOW_BATTERY
                     Readout(

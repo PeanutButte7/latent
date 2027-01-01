@@ -101,12 +101,11 @@ internal class LiveFramePlayer(private val timing: (String) -> Unit = {}) {
         val last = withTimeoutOrNull(3.seconds) {
             snapshotFlow { frameCount }.mapLatest { count -> count.also { delay(after) } }.first()
         } ?: return
-        withTimeoutOrNull(10.seconds) {
-            coroutineScope {
-                val paused = launch { onPause() }
-                snapshotFlow { frameCount }.first { it != last }
-                paused.cancel()
-            }
+        // However long that takes: it may be a long exposure.
+        coroutineScope {
+            val paused = launch { onPause() }
+            snapshotFlow { frameCount }.first { it != last }
+            paused.cancel()
         }
     }
 

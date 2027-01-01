@@ -1,7 +1,6 @@
 package dev.latent.ui.remote
 
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Build
 import android.view.Window
 import androidx.activity.compose.BackHandler
@@ -71,7 +70,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -85,11 +83,12 @@ import dev.latent.link.LinkPermissions
 import dev.latent.media.ImportManager
 import dev.latent.media.ImportPhase
 import dev.latent.settings.LiveViewTurn
+import dev.latent.ui.common.hasPermission
 import dev.latent.ui.common.rememberReduceMotion
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.launch
 
-/** Remote shooting, laid out like the phone's own camera app. Already inside the forced-dark theme. */
+/** Remote shooting, laid out like the phone's own camera app. */
 @Composable
 fun RemoteScreen(
     onBack: () -> Unit,
@@ -187,7 +186,7 @@ private fun RemoteContent(
     // Only on large screens, which may ignore the portrait lock. The picture goes behind these, too.
     val sides = WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)
 
-    Box(Modifier.fillMaxSize().keepScreenOn()) {
+    Box(if (state.keepsScreenOn) Modifier.fillMaxSize().keepScreenOn() else Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
                 RemoteTopBar(
@@ -221,7 +220,7 @@ private fun RemoteContent(
                 }
             },
             snackbarHost = { SnackbarHost(snackbars) },
-            // Black in every scheme: the letterbox around the picture.
+            // Black: the letterbox around the picture.
             containerColor = MaterialTheme.colorScheme.scrim,
             contentColor = MaterialTheme.colorScheme.onSurface,
             // The bars see to them.
@@ -455,9 +454,7 @@ private fun KeepConnected(controller: RemoteController) {
 private fun Context.missingLinkPermissions(): List<String> {
     val needed = LinkPermissions.bluetooth +
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) listOf(LinkPermissions.nearbyWifi) else emptyList()
-    return needed.filter {
-        ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-    }
+    return needed.filterNot { hasPermission(it) }
 }
 
 /**

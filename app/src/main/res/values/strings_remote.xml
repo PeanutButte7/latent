@@ -79,6 +79,7 @@
     <!-- Problems -->
     <string name="remote_lost">Lost the connection to the camera</string>
     <string name="remote_paused">Live view is paused while the camera sends photos</string>
+    <string name="remote_unsupported">This camera cannot be controlled from the phone</string>
     <string name="remote_reconnect">Reconnect</string>
     <string name="remote_resume">Resume live view</string>
     <string name="remote_turn_on_wifi">Turn on Wi-Fi</string>

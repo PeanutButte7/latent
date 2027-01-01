@@ -125,6 +125,7 @@ class MotionTest {
         advanceTimeBy(50)
         dial.finish()
         dial.finish()
+        advanceTimeBy(2_000)
         assertEquals(listOf(11), settled)
     }
 

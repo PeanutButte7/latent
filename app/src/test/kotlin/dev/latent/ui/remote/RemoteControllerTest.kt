@@ -74,12 +74,15 @@ class RemoteControllerTest {
     private class Quirks {
         var remoteRefusals = 0
         var captureRefusals = 0
+        var hasRemote = true
 
         /** The file name and preview of a photo take their time. */
         var slowDetails = false
     }
 
     private class QuirkyCamera(val fake: FakeCamera, private val quirks: Quirks) : Camera by fake {
+        override val info get() = fake.info.copy(supportsRemote = quirks.hasRemote)
+
         override suspend fun openRemote(): CameraRemote {
             if (quirks.remoteRefusals > 0) {
                 quirks.remoteRefusals--
@@ -245,6 +248,39 @@ class RemoteControllerTest {
         s.controller.onStop()
         s.controller.onResume(permitted = true)
         s.controller.state.first { it.live }
+    }
+
+    @Test
+    fun `a permission given next to the screen is enough`() = runTest {
+        val s = setup()
+        s.controller.onResume(permitted = false)
+        s.controller.onResume(permitted = true)
+        s.controller.state.first { it.live }
+    }
+
+    @Test
+    fun `a camera without remote control says so and keeps its connection`() = runTest {
+        val s = setup()
+        s.quirks.hasRemote = false
+        s.controller.onResume(permitted = true)
+        s.controller.state.first { it.phase != Phase.Connecting }
+        advanceTimeBy(30_000)
+        assertEquals(Phase.Unsupported, s.state.phase)
+        assertEquals(1, s.link.attempts)
+        assertTrue(s.state.link is LinkState.Wifi)
+    }
+
+    @Test
+    fun `a half-press ends in the mode it began in`() = runTest {
+        val s = setup()
+        s.goLive()
+        s.controller.pressShutter()
+        advanceTimeBy(600)
+        s.controller.setMode(ShootingMode.Video)
+        assertEquals(ShootingMode.Photo, s.state.mode)
+        s.controller.press.cancel()
+        s.controller.setMode(ShootingMode.Video)
+        assertEquals(ShootingMode.Video, s.state.mode)
     }
 
     @Test
