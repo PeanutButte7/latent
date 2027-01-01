@@ -3,6 +3,9 @@ package dev.latent.camera.fuji
 import dev.latent.camera.CameraException
 import dev.latent.camera.CameraMode
 import dev.latent.camera.ConnectStatus
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -111,8 +114,11 @@ class FujiConnectTest : FujiCameraTestBase() {
 
     @Test
     fun `an unreachable camera is an IO error`() = test {
-        server.close()
-        assertThrows<CameraException.Io> { connect() }
+        // Bound but not listening, so the port refuses and no other test's server can be given it meanwhile.
+        Socket().use { held ->
+            held.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
+            assertThrows<CameraException.Io> { connect(port = held.localPort) }
+        }
     }
 
     @Test
