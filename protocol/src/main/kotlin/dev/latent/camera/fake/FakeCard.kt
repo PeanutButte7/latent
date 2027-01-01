@@ -139,8 +139,6 @@ internal class FakeCard(
     }
 }
 
-internal fun MediaInfo.isPortrait() = (heightPx ?: 0) > (widthPx ?: 0)
-
 internal object PtpCode {
     const val OPERATION_NOT_SUPPORTED = 0x2005
     const val INVALID_OBJECT_HANDLE = 0x2009

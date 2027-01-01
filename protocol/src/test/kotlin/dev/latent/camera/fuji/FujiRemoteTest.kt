@@ -12,6 +12,7 @@ import java.time.LocalDateTime
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
@@ -390,6 +391,19 @@ class FujiRemoteTest : FujiCameraTestBase() {
         remote.startMovie()
         camera.openGallery()
         assertFalse("leaving remote mode ends the recording", server.recording)
+    }
+
+    @Test
+    fun `a recording whose start was cancelled is still ended`() = test {
+        val camera = connect()
+        val remote = camera.openRemote()
+        server.movieStartDelayMs = 200
+        val starting = launch { remote.startMovie() }
+        while (!server.recording) delay(5)
+        starting.cancelAndJoin()
+        assertTrue(remote.status.value.recordingMovie)
+        camera.openGallery()
+        assertFalse(server.recording)
     }
 
     @Test

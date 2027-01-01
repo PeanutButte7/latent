@@ -96,6 +96,12 @@ class FakeFujiServer(
     var chunkDelayMs = 0L
     var oldestFirst = false
 
+    /** Names of files whose object info is cut short. */
+    val unreadable: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** How long starting a movie takes to answer. */
+    var movieStartDelayMs = 0L
+
     var clientState = 0
         private set
     var remoteOpen = false
@@ -313,7 +319,12 @@ class FakeFujiServer(
                 Thread.sleep(previewDelayMs)
                 if (previewReady) Answer(data = previewExif + jpeg(3000 - previewExif.size, 9)).also { previewReady = false } else Answer()
             }
-            Op.START_MOVIE -> Answer().also { recording = true; movieId = id }
+            Op.START_MOVIE -> {
+                recording = true
+                movieId = id
+                Thread.sleep(movieStartDelayMs)
+                Answer()
+            }
             Op.STOP_MOVIE -> if (params == listOf(movieId)) Answer().also { recording = false } else Answer(0x201D)
             Op.STEP_F_NUMBER -> {
                 val now = apertures.indexOf(value(Prop.F_NUMBER))
@@ -426,6 +437,7 @@ class FakeFujiServer(
         return LeWriter().i32(0x10000001).u16(file.format).u16(0).i32(if (exact) content(file).size else 0x18000)
             .u16(0x3808).i32(0).i32(160).i32(120).i32(6240).i32(4160).i32(0).i32(0).u16(0).i32(0).i32(0)
             .string(file.name).string(file.date).string("").string(file.keywords).toByteArray()
+            .let { if (file.name in unreadable) it.copyOf(20) else it }
     }
 
     private fun partial(params: List<Int>): Answer {

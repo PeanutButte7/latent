@@ -35,6 +35,7 @@ class FujiLabelsTest {
         )
         for ((raw, name) in names) assertEquals(name, FujiLabels.exposureTime(raw))
         assertNull(FujiLabels.exposureTime(0))
+        assertNull(FujiLabels.exposureTime(-1))
     }
 
     @Test

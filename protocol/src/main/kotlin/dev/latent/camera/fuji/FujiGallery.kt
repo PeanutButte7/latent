@@ -115,7 +115,7 @@ internal class FujiCatalog(private val session: FujiSession, private val dialect
         numbered = !xapp || ids == (1..ids.size).toList()
         announced.set(0)
         val fresh = if (numbered) (before.size + 1..ids.size).toList() else ids - before.toSet()
-        val gone = numbered != wasNumbered || if (numbered) ids.size < before.size else !ids.containsAll(before)
+        val gone = numbered != wasNumbered || if (numbered) ids.size < before.size else !ids.toSet().containsAll(before)
         log("card: ${ids.size} files, ${fresh.size} new")
         if (gone) {
             // Deleted on the camera. Positions no longer say which file is which.
@@ -131,7 +131,7 @@ internal class FujiCatalog(private val session: FujiSession, private val dialect
         // UNVERIFIED: D621 is taken to be a 32-bit count and that many 32-bit handles, as in fudge. If
         // the trace shows it failing or empty, files are addressed as 1..n like in the older dialect.
         return try {
-            LeReader(payload).run { List(i32().coerceIn(0, MAX_OBJECTS)) { i32() } }.ifEmpty { null }
+            LeReader(payload).run { List(i32().coerceIn(0, MAX_OBJECTS)) { i32() } }.distinct().ifEmpty { null }
         } catch (e: MalformedPacket) {
             log("unreadable handle list (${e.message}): ${hexDump(payload)}")
             null
@@ -155,8 +155,17 @@ internal class FujiCatalog(private val session: FujiSession, private val dialect
         newestFirst?.let { return it }
         if (wireIds.size < 2) return true
         // The newest last: its thumbnail is usually wanted next, and needs its info read just before.
-        val last = session.attempt { readInfo(wireIds.last()) }
-        val first = session.attempt { readInfo(wireIds.first()) }
+        val last: ObjectInfo?
+        val first: ObjectInfo?
+        try {
+            last = session.attempt { readInfo(wireIds.last()) }
+            first = session.attempt { readInfo(wireIds.first()) }
+        } catch (e: CameraException.Protocol) {
+            session.ensureOpen()
+            // One unreadable file must not hide all the others, nor be read again for each of them.
+            newestFirst = true
+            return true
+        }
         if (first == null || last == null) return true
         val order = compareValuesBy(first, last, { it.dateCreated }, { it.fileName })
         log("card order: first ${first.fileName} ${first.dateCreated}, last ${last.fileName} ${last.dateCreated}")

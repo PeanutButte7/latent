@@ -140,8 +140,13 @@ internal class FujiCamera(
         session.closing = true
         val goodbye = session.scope.launch {
             session.exclusiveToClose {
-                remote?.leave()
-                modes.leaveRemote()
+                try {
+                    remote?.leave()
+                    modes.leaveRemote()
+                } catch (e: CameraException) {
+                    // The camera has gone already. Nobody awaits this coroutine, so thrown on it would end the app.
+                    session.log("closing: ${e.message}")
+                }
                 session.closePolitely()
             }
         }

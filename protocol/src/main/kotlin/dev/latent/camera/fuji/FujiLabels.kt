@@ -78,9 +78,9 @@ internal object FujiLabels {
     }
 
     /** Microseconds, rounded: the times double exactly from step to step, unlike their names. */
-    fun exposureTime(raw: Long): String? = when (raw) {
-        0L -> null
-        0xFFFF_FFFFL -> "Bulb"
+    fun exposureTime(raw: Long): String? = when {
+        raw <= 0L -> null
+        raw == 0xFFFF_FFFFL -> "Bulb"
         else -> thirds((3 * log2(raw / 1e6)).roundToInt())
     }
 

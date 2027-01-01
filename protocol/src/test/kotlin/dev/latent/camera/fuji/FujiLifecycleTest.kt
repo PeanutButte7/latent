@@ -4,11 +4,13 @@ import dev.latent.camera.CameraException
 import dev.latent.camera.CameraMode
 import dev.latent.camera.DisconnectReason
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -90,6 +92,27 @@ class FujiLifecycleTest : FujiCameraTestBase() {
         server.ignored += listOf(Op.GET_PROP, Op.CLOSE_SESSION)
         withTimeout(2.seconds) { camera.close() }
         assertEquals(CameraMode.Closed, camera.mode.value)
+    }
+
+    @Test
+    fun `closing remote mode on a camera that goes away does not crash the app`() = test {
+        val uncaught = CopyOnWriteArrayList<Throwable>()
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> uncaught += e }
+        try {
+            val camera = connect()
+            camera.openRemote()
+            server.ignored += Op.TERMINATE_OPEN_CAPTURE
+            val terminated = server.sent(Op.TERMINATE_OPEN_CAPTURE)
+            val closing = launch { camera.close() }
+            while (server.sent(Op.TERMINATE_OPEN_CAPTURE) == terminated) delay(5)
+            server.dropConnections()
+            closing.join()
+            delay(200)
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+        assertEquals(emptyList<Throwable>(), uncaught)
     }
 
     @Test

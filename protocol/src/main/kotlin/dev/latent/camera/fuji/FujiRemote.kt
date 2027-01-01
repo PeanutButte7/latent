@@ -107,9 +107,6 @@ internal class FujiRemote(
     private val shotEvents = session.scope.launch(start = CoroutineStart.UNDISPATCHED) {
         streams.events.collect(shots::onEvent)
     }
-    private val orientation = session.scope.launch {
-        streams.orientation.orientation.collect { turned -> _status.update { it.copy(orientation = turned) } }
-    }
 
     /** The shot whose preview has yet to be fetched. Changed only with the lock held. */
     @Volatile
@@ -123,6 +120,11 @@ internal class FujiRemote(
 
     private val _status = MutableStateFlow(RemoteStatus())
     override val status: StateFlow<RemoteStatus> = _status.asStateFlow()
+
+    // Runs at once on another thread, so it has to come after what it uses.
+    private val orientation = session.scope.launch {
+        streams.orientation.orientation.collect { turned -> _status.update { it.copy(orientation = turned) } }
+    }
 
     override val liveView: Flow<LiveFrame> = streams.frames
 
@@ -703,9 +705,12 @@ internal class FujiRemote(
     // want its drive dial on movie first, in which case StartMovie is rejected.
     override suspend fun startMovie() = guard.run {
         rejectWhileRecording()
-        session.request(Op.START_MOVIE, 0, 0)
-        movieTransaction = session.lastTransaction
-        _status.update { it.copy(recordingMovie = true) }
+        // Cancelled in between, nobody would know that there is a recording to stop.
+        withContext(NonCancellable) {
+            session.request(Op.START_MOVIE, 0, 0)
+            movieTransaction = session.lastTransaction
+            _status.update { it.copy(recordingMovie = true) }
+        }
     }
 
     override suspend fun stopMovie() = guard.run { finishMovie() }

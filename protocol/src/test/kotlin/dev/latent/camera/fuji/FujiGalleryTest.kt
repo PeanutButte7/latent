@@ -57,6 +57,16 @@ class FujiGalleryTest : FujiCameraTestBase() {
     }
 
     @Test
+    fun `a file with unreadable info does not hide the others`() = test {
+        addPhotos(3)
+        server.unreadable += "DSCF0001.JPG"
+        val gallery = connect().openGallery()
+        val handles = gallery.handles()
+        assertEquals("DSCF0003.JPG", gallery.info(handles.first()).fileName)
+        assertThrows<CameraException.Protocol> { gallery.info(handles.last()) }
+    }
+
+    @Test
     fun `listing costs two infos, and the newest thumbnail no more`() = test {
         addPhotos(5)
         val gallery = connect().openGallery()

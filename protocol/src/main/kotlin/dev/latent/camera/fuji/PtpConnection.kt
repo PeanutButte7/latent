@@ -144,7 +144,9 @@ internal class PtpConnection(private val socket: Socket, private val log: (Strin
 
     private companion object {
         const val MAX_HANDSHAKE = 1024
-        const val MAX_PACKET = 64 * 1024 * 1024
+
+        /** Far more than any answer, files being read in pieces, yet little enough for a phone to set aside. */
+        const val MAX_PACKET = 16 * 1024 * 1024
         const val PROGRESS_FROM = 1024
         const val HEADER_REST = PtpContainer.HEADER - 4
         val GOODBYE_BODY = ByteArray(4) { 0xFF.toByte() }

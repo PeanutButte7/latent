@@ -53,7 +53,7 @@ internal class OrientationWatch(private val log: (String) -> Unit, private val t
     @Synchronized
     fun onFrame(jpeg: ByteArray, body: ByteArray) {
         val header = readJpegHeader(jpeg)
-        val exif = header?.orientation?.takeIf { it in 1..8 }
+        val exif = header?.orientation
         if (note("live-view EXIF", "$exif")) believe(Source.LiveViewExif, cameraOrientation(exif))
         // A camera might also turn the picture itself, or say so by its shape.
         if (header != null && header.width > 0) note("live-view size", "${header.width}x${header.height}")

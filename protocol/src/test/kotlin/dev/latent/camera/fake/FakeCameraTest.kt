@@ -7,6 +7,7 @@ import dev.latent.camera.ConnectParams
 import dev.latent.camera.ConnectStatus
 import dev.latent.camera.DisconnectReason
 import dev.latent.camera.FocusState
+import dev.latent.camera.MediaInfo
 import dev.latent.camera.MediaKind
 import dev.latent.camera.SettingId
 import dev.latent.camera.TransferProgress
@@ -365,3 +366,5 @@ class FakeCameraTest {
         taking.join()
     }
 }
+
+private fun MediaInfo.isPortrait() = (heightPx ?: 0) > (widthPx ?: 0)

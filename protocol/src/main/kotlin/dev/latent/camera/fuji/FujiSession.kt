@@ -49,8 +49,8 @@ internal class FujiSession(
     /** Last value of every property the camera has reported through its event list. */
     val props: MutableMap<Int, Long> = ConcurrentHashMap()
 
-    /** Called with each non-empty batch of property changes, inside the lock. */
-    var onChanges: (List<PropChange>) -> Unit = {}
+    /** Called after each non-empty batch of property changes, inside the lock. */
+    var onChanges: () -> Unit = {}
 
     /** Called once, when the session has ended for whatever reason. */
     @Volatile
@@ -317,7 +317,7 @@ internal class FujiSession(
             lastBatch = changes
         }
         changes.forEach { props[it.code] = it.value }
-        onChanges(changes)
+        onChanges()
         return changes
     }
 
