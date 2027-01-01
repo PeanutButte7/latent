@@ -4,6 +4,8 @@ import dev.latent.camera.MediaHandle
 import dev.latent.camera.MediaInfo
 import dev.latent.camera.MediaKind
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -19,6 +21,9 @@ interface CameraSnapshots {
 }
 
 class FileCameraSnapshots(private val file: File) : CameraSnapshots {
+    /** Two at once would write into the same temporary file. */
+    private val writes = Mutex()
+
     override suspend fun load(cameraAddress: String): List<MediaInfo> = withContext(Dispatchers.IO) {
         try {
             if (!file.exists()) return@withContext emptyList()
@@ -33,13 +38,15 @@ class FileCameraSnapshots(private val file: File) : CameraSnapshots {
     }
 
     override suspend fun save(cameraAddress: String, files: List<MediaInfo>) = withContext(Dispatchers.IO) {
-        try {
-            val temporary = File(file.path + ".tmp")
-            temporary.writeText(Json.encodeToString(Snapshot(cameraAddress, files.map { it.toEntry() })))
-            temporary.renameTo(file)
-            Unit
-        } catch (_: IOException) {
-            // Only costs a slower start next time.
+        writes.withLock {
+            try {
+                val temporary = File(file.path + ".tmp")
+                temporary.writeText(Json.encodeToString(Snapshot(cameraAddress, files.map { it.toEntry() })))
+                temporary.renameTo(file)
+                Unit
+            } catch (_: IOException) {
+                // Only costs a slower start next time.
+            }
         }
     }
 

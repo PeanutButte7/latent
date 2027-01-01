@@ -574,7 +574,8 @@ class CameraLibrary(
         // Listen before listing, or a photo taken in between is missed.
         val added = Channel<MediaHandle>(Channel.UNLIMITED)
         launch(start = CoroutineStart.UNDISPATCHED) { gallery.added.collect { added.send(it) } }
-        val handles = gallery.handles()
+        // Screens use them as keys, which must not repeat.
+        val handles = gallery.handles().distinct()
         // Remote came in front meanwhile, and waits for the camera.
         if (remoteOpen.value) return@coroutineScope coroutineContext.cancelChildren()
 

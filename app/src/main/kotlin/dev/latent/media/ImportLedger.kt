@@ -30,7 +30,6 @@ class ImportLedger(private val file: File, private val dispatcher: CoroutineDisp
         try {
             if (file.exists()) {
                 file.forEachLine { line ->
-                    // Earlier versions also wrote other kinds of lines, which mean nothing any more.
                     val parts = line.split('\t')
                     if (parts.size < 3 || parts[0] != IMPORTED) return@forEachLine
                     parts[2].toLongOrNull()?.let { imported[MediaKey(parts[1])] = it }
@@ -48,7 +47,8 @@ class ImportLedger(private val file: File, private val dispatcher: CoroutineDisp
         withContext(dispatcher) {
             writes.withLock {
                 try {
-                    file.appendText("$IMPORTED\t${key.value}\t$mediaStoreId\n")
+                    // The line break comes first, in case the line before was cut short by a full phone.
+                    file.appendText("\n$IMPORTED\t${key.value}\t$mediaStoreId")
                 } catch (_: IOException) {
                     // Same as in load().
                 }

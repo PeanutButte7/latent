@@ -4,14 +4,11 @@ import dev.latent.camera.CameraException
 import dev.latent.camera.DownloadEnd
 import dev.latent.camera.DownloadedPart
 import dev.latent.camera.MediaKind
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -142,22 +139,26 @@ class ImportManager(
             return
         }
         _queue.update { it.start(key) }
+        if (entry.file.info.kind == MediaKind.Other) {
+            // The album only takes images and videos.
+            log("Cannot save a file of this kind: ${entry.file.info.fileName}")
+            _queue.update { it.refuse(key) }
+            return
+        }
         _progress.value = ImportProgress(key, entry.received)
         try {
             val part = part(entry.file).await().getOrThrow()
             // The file after this one, which is usually still the next when this one is done.
             _queue.value.next()?.file?.takeIf { it.info.kind == MediaKind.Jpeg || it.info.kind == MediaKind.Heif }?.let(::part)
             if (download(item, session, entry.file, part)) {
-                parts.remove(key)
                 _queue.update { it.receive(key, 1f) }
                 saving?.join()
+                // Not before: cancelled while waiting, the file is still a leftover to discard.
+                parts.remove(key)
                 saving = scope.launch { save(item, entry.file, part) }
             } else {
                 _queue.update { it.interrupt(key) }
             }
-        } catch (e: CancellationException) {
-            currentCoroutineContext().ensureActive()
-            throw e
         } catch (_: GalleryLostException) {
             _queue.update { it.interrupt(key) }
         } catch (e: CameraException.Unsupported) {

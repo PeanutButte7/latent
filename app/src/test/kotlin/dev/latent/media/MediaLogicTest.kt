@@ -66,6 +66,8 @@ class MediaLogicTest {
         val imported = mapOf(file.key to 7L)
         val renamed = item(7, "DSCF0001 (1).JPG")
         assertEquals(renamed, ImportedIndex(listOf(renamed), imported).find(file))
+        val third = item(7, "DSCF0001 (1) (1).JPG")
+        assertEquals(third, ImportedIndex(listOf(third), imported).find(file))
         assertNull("deleted from the phone", ImportedIndex(emptyList(), imported).find(file))
         assertNull("not in the ledger", ImportedIndex(listOf(renamed), emptyMap()).find(file))
         assertNull("the id is another photo's by now", ImportedIndex(listOf(item(7, "DSCF9999.JPG")), imported).find(file))
@@ -86,16 +88,24 @@ class MediaLogicTest {
     }
 
     @Test
-    fun `reads a ledger with lines of earlier versions, and broken ones`() = runTest {
+    fun `reads a ledger with broken lines, and adds to it`() = runTest {
         val file = folder.newFile()
         val key = mediaKey(mediaInfo())
-        file.writeText("R\tA.RAF|-|-\nS\tB.JPG|-|-\t1000\n\nI\nI\tC.JPG|-|-\nI\tD.JPG|-|-\tx\nI\t${key.value}\t7\n")
+        file.writeText("\nI\nI\tC.JPG|-|-\nI\tD.JPG|-|-\tx\nI\t${key.value}\t7\nI\tF.JP")
         val ledger = ImportLedger(file)
         ledger.load()
         assertEquals(mapOf(key to 7L), ledger.imported.value)
         val another = mediaKey(mediaInfo("E.JPG"))
         ledger.recordImported(another, 8)
         assertEquals(mapOf(key to 7L, another to 8L), ImportLedger(file).also { it.load() }.imported.value)
+    }
+
+    @Test
+    fun `the type of a movie fits its name`() {
+        fun type(name: String) = mediaInfo(name, kind = MediaKind.Movie).mimeType()
+        assertEquals("video/quicktime", type("DSCF0001.MOV"))
+        assertEquals("video/mp4", type("DSCF0001.MP4"))
+        assertEquals("video/avi", type("DSCF0001.AVI"))
     }
 
     @Test

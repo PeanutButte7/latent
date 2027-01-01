@@ -91,16 +91,41 @@ class MediaStoreImportStore(private val resolver: ContentResolver) : ImportStore
         override suspend fun publish(size: Long): Long {
             val written = mediaStoreCall { resolver.openFileDescriptor(uri, "r")?.use { it.statSize } }
             if (written != size) throw IOException("$uri has $written bytes instead of $size")
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.IS_PENDING, 0)
-                info.capturedAtMillis?.let { put(MediaStore.MediaColumns.DATE_TAKEN, it) }
-            }
-            if (mediaStoreCall { resolver.update(uri, values, null, null) } == 0) {
-                throw IOException("$uri is gone")
-            }
+            mediaStoreCall { show() }
             settled = true
             return ContentUris.parseId(uri)
         }
+
+        /**
+         * In DCIM, MediaStore counts on from a camera's file name that is taken, for example by a file from before
+         * the app was reinstalled: a second DSCF0001.JPG would become DSCF0002.JPG, the name of another photo, and
+         * a second DSCF9999.JPG would fail. So that one is called "DSCF0001 (1).JPG" here, which MediaStore then
+         * goes on making unique in the same way.
+         */
+        private fun show() {
+            val stem = info.fileName.substringBeforeLast('.')
+            val taken = try {
+                show(info.fileName)
+                savedName()?.startsWith(stem, ignoreCase = true) == false
+            } catch (_: IllegalStateException) {
+                true
+            }
+            if (taken) show("$stem (1)${info.fileName.removePrefix(stem)}")
+        }
+
+        private fun show(name: String) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+                info.capturedAtMillis?.let { put(MediaStore.MediaColumns.DATE_TAKEN, it) }
+            }
+            if (resolver.update(uri, values, null, null) == 0) throw IOException("$uri is gone")
+        }
+
+        private fun savedName(): String? =
+            resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
 
         override suspend fun discard() {
             if (settled) return
@@ -130,6 +155,11 @@ internal fun MediaInfo.mimeType(): String = when (kind) {
     MediaKind.Jpeg -> "image/jpeg"
     MediaKind.Raw -> "image/x-fuji-raf"
     MediaKind.Heif -> "image/heif"
-    MediaKind.Movie -> if (fileName.endsWith(".mp4", ignoreCase = true)) "video/mp4" else "video/quicktime"
+    // MediaStore appends another extension to a name that does not fit the type.
+    MediaKind.Movie -> when (fileName.substringAfterLast('.').lowercase()) {
+        "mp4" -> "video/mp4"
+        "avi" -> "video/avi"
+        else -> "video/quicktime"
+    }
     MediaKind.Other -> "application/octet-stream"
 }

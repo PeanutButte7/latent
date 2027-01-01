@@ -66,9 +66,9 @@ class ImportedIndex(items: List<ImportedItem>, private val imported: Map<MediaKe
     }
 
     private companion object {
-        val duplicateSuffix = Regex(""" \(\d+\)(?=\.[^.]+$)""")
+        val duplicateSuffix = Regex("""( \(\d+\))+(?=\.[^.]+$)""")
 
-        /** MediaStore saves a second DSCF0001.JPG as "DSCF0001 (1).JPG". */
+        /** A second DSCF0001.JPG is saved as "DSCF0001 (1).JPG", and a third as "DSCF0001 (1) (1).JPG". */
         fun originalName(name: String) = name.replace(duplicateSuffix, "").lowercase()
     }
 }
@@ -107,7 +107,7 @@ class ImportedLibrary(
             resolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer)
             ledger.load()
             while (true) {
-                reading.withLock { items.value = query() }
+                reading.withLock { items.value = query() ?: items.value.orEmpty() }
                 changes.receive()
                 delay(200.milliseconds) // Changes come in bursts.
                 changes.tryReceive()
@@ -122,11 +122,22 @@ class ImportedLibrary(
     /** Adds a photo that was just imported, without waiting for the system to report the change. */
     suspend fun add(id: Long) = reading.withLock {
         val known = items.value ?: return@withLock
-        items.value = known.filter { it.id != id } + query(id)
+        items.value = known.filter { it.id != id } + query(id).orEmpty()
     }
 
-    /** The whole album, or only the photo with [id]. */
-    private suspend fun query(id: Long? = null): List<ImportedItem> = withContext(Dispatchers.IO) {
+    /**
+     * The whole album, or only the photo with [id]. Null if it cannot be read: MediaStore throws assorted
+     * runtime exceptions while the storage is not there, as in the first moments after the phone starts.
+     */
+    private suspend fun query(id: Long? = null): List<ImportedItem>? = withContext(Dispatchers.IO) {
+        try {
+            read(id)
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
+    private fun read(id: Long?): List<ImportedItem> {
         val found = mutableListOf<ImportedItem>()
         resolver.query(
             MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
@@ -163,7 +174,7 @@ class ImportedLibrary(
                 )
             }
         }
-        found
+        return found
     }
 
     companion object {

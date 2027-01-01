@@ -23,6 +23,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ImportManagerTest {
@@ -83,6 +84,33 @@ class ImportManagerTest {
         assertEquals(0, media.store.open)
         assertEquals("the one under way, and the one made ready", 2, media.store.discarded)
         assertTrue(media.store.album.value.isEmpty())
+    }
+
+    @Test
+    fun `cancelling a file that waits for the one before to be saved deletes it`() = runTest {
+        val media = MediaHarness(this, folder.newFile(), originals = large)
+        media.connect()
+        advanceTimeBy(60_000)
+        media.imports.enqueue(media.jpegs.take(2))
+        advanceTimeBy(5_000) // Both are created, and the first is on its way.
+        media.store.savingTime = 60.seconds
+        advanceTimeBy(25_000) // The first is being saved, and all of the second is there.
+        media.imports.cancelAll()
+        runCurrent()
+        assertEquals(1, media.store.discarded)
+        advanceTimeBy(60_000)
+        assertEquals("too late to stop", 1, media.store.album.value.size)
+        assertEquals(0, media.store.open)
+    }
+
+    @Test
+    fun `a file that is neither an image nor a video is refused`() = runTest {
+        val media = MediaHarness(this, folder.newFile())
+        media.connect()
+        val file = media.files().first()
+        media.imports.enqueue(listOf(file.copy(info = file.info.copy(kind = MediaKind.Other))))
+        assertEquals(1, media.finishImports().count(ImportStatus.Refused))
+        assertEquals(0, media.store.open)
     }
 
     @Test
