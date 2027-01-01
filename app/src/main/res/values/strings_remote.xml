@@ -9,6 +9,7 @@
         <item quantity="other">%1$d shots left</item>
     </plurals>
     <string name="remote_grid">Grid lines</string>
+    <string name="remote_fill">Fill the screen</string>
     <string name="remote_turn">Live view orientation</string>
     <string name="remote_turn_auto">Automatic</string>
     <string name="remote_turn_landscape">Landscape</string>
@@ -44,13 +45,24 @@
     <string name="remote_value_unknown_description">Unknown</string>
     <string name="remote_value_locked">%1$s, set on the camera</string>
 
+    <string name="remote_value_last_known">%1$s when last connected</string>
+
     <!-- Live view -->
     <string name="remote_live_view">Live view</string>
     <string name="remote_action_focus_centre">Focus on the centre</string>
     <string name="remote_magnified">Preview magnified %1$s×</string>
     <string name="remote_magnified_description">Preview magnified %1$s times. The photo is not cropped.</string>
     <string name="remote_action_reset_zoom">Show the whole frame</string>
+    <string name="remote_imports_paused">Import paused</string>
+    <plurals name="remote_imports_paused_description">
+        <item quantity="one">%d photo waits to import until Remote is closed</item>
+        <item quantity="other">%d photos wait to import until Remote is closed</item>
+    </plurals>
     <string name="remote_saving">Saving photo</string>
+    <plurals name="remote_countdown_description">
+        <item quantity="one">Photo in %1$d second</item>
+        <item quantity="other">Photo in %1$d seconds</item>
+    </plurals>
     <string name="remote_recording_description">Recording, %1$s</string>
 
     <!-- Bringing the link up -->
@@ -67,16 +79,19 @@
     <!-- Problems -->
     <string name="remote_lost">Lost the connection to the camera</string>
     <string name="remote_paused">Live view is paused while the camera sends photos</string>
+    <string name="remote_unsupported">This camera cannot be controlled from the phone</string>
     <string name="remote_reconnect">Reconnect</string>
     <string name="remote_resume">Resume live view</string>
+    <string name="remote_turn_on_wifi">Turn on Wi-Fi</string>
     <string name="remote_open_settings">Open settings</string>
     <string name="remote_blocked_bluetooth">Turn on Bluetooth to reach the camera</string>
     <string name="remote_blocked_permission">Allow nearby devices to connect to the camera</string>
-    <string name="remote_blocked_location">Turn on location to reach the camera</string>
     <string name="remote_error_bluetooth_lost">The camera is off or out of range</string>
     <string name="remote_error_busy">The camera is busy</string>
     <string name="remote_error_wifi_declined">This phone did not join the camera’s Wi-Fi</string>
+    <string name="remote_error_phone_blocked">This phone is blocking the camera’s Wi-Fi. Turn off your VPN</string>
     <string name="remote_error_wifi_failed">Could not join the camera’s Wi-Fi</string>
+    <string name="remote_error_wifi_off">Wi-Fi is off on this phone</string>
     <string name="remote_error_refused">The camera refused the connection</string>
     <string name="remote_error_timeout">The camera did not answer</string>
     <string name="remote_error_unknown">Could not connect to the camera</string>

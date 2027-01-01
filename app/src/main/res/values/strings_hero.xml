@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The model of the camera on Home, for TalkBack. %1$s is the camera's name. -->
+    <string name="hero_away">%1$s, not in reach</string>
+    <string name="hero_nearby">%1$s, nearby</string>
+    <string name="hero_connecting">%1$s, connecting</string>
+    <string name="hero_connected">%1$s, connected</string>
+    <string name="hero_battery">battery %1$d%%</string>
+    <string name="hero_battery_low">battery low, %1$d%%</string>
+    <string name="hero_transferring">sending photos</string>
+    <string name="hero_open_newest">Open newest photo</string>
+    <string name="hero_face_front">Turn back to the front</string>
+</resources>

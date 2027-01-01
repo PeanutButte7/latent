@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Rangefinder"
-include(":app", ":protocol")
+rootProject.name = "Latent"
+include(":app", ":baselineprofile", ":protocol")

@@ -1,0 +1,22 @@
+Latent connects your phone to a Fujifilm camera over Bluetooth and the camera's own Wi-Fi.
+
+Latent is an unofficial app. It is not affiliated with, endorsed by or supported by FUJIFILM Corporation. Fujifilm is a trademark of FUJIFILM Corporation.
+
+It has been tested on the X100V only. Other Fujifilm cameras with Bluetooth may work.
+
+What it does:
+
+• Pairs with the camera over Bluetooth and reconnects when the camera is on and nearby.
+• Shows the photos on the memory card in a grid and full screen.
+• Imports the photos you choose at full size into the album "Latent" on your phone. RAW files and movies are skipped, because the camera does not send them over Wi-Fi.
+• Works as a remote control with live view: take photos, focus, and change settings that the camera lets the phone change. Without Wi-Fi, the shutter works over Bluetooth.
+• Adds your location to new photos, if you turn this on.
+• Shows a 3D model of your camera, or of one like it.
+
+Location: geotagging is off until you turn it on. While it is on, Latent uses your location even when the app is closed or not in use, and sends it to your camera over Bluetooth, so that photos get a location while the phone is in your pocket. Your location goes to your camera and nowhere else.
+
+Latent is free and open source. It has no ads, no purchases, no accounts and no analytics, and it does not connect to any server.
+
+You need a phone with Android 12 or later. While the phone is connected to the camera's Wi-Fi, a VPN that blocks other connections has to be off.
+
+Source code and bug reports: https://github.com/PeanutButte7/latent

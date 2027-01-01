@@ -5,22 +5,25 @@
     <string name="setup_open_app_settings">Open app settings</string>
 
     <!-- Pairing: welcome -->
-    <string name="setup_welcome_title">Connect your X100V</string>
-    <string name="setup_welcome_body">Rangefinder shows the photos on your camera, imports them to this phone, works as a remote control with live view, and adds your location to new photos.</string>
+    <string name="setup_welcome_title">Connect your camera</string>
+    <string name="setup_welcome_body">Latent shows the photos on your camera, imports them to this phone, works as a remote control with live view, and adds your location to new photos.</string>
     <string name="setup_welcome_next">Pairing takes about a minute. Have the camera next to you, switched on.</string>
+    <string name="setup_welcome_tested">Tested on the X100V only. Other Fujifilm cameras with Bluetooth may work.</string>
     <string name="setup_welcome_start">Get started</string>
+    <string name="setup_welcome_demo">Try with a demo camera</string>
+    <string name="setup_welcome_demo_off">Turn off the demo camera</string>
 
     <!-- Pairing: access -->
     <string name="setup_access_title">Allow nearby devices</string>
-    <string name="setup_access_body">Android asks once for permission to find and connect to nearby devices. Rangefinder uses it only for your camera.</string>
-    <string name="setup_access_blocked">Nearby devices access is turned off for Rangefinder, and Android no longer asks. In app settings, open Permissions, then Nearby devices, and choose Allow.</string>
+    <string name="setup_access_body">Android asks once for permission to find and connect to nearby devices. Latent uses it only for your camera.</string>
+    <string name="setup_access_blocked">Nearby devices access is turned off for Latent, and Android no longer asks. In app settings, open Permissions, then Nearby devices, and choose Allow.</string>
     <string name="setup_access_bluetooth">Bluetooth</string>
     <string name="setup_access_bluetooth_reason">Finds the camera, pairs with it and stays connected.</string>
     <string name="setup_access_wifi">Wi-Fi</string>
     <string name="setup_access_wifi_reason">Joins the camera\'s own network for photos and live view.</string>
     <string name="setup_access_allow">Allow access</string>
     <string name="setup_bluetooth_off_title">Bluetooth is off</string>
-    <string name="setup_bluetooth_off_body">Rangefinder finds and pairs with the camera over Bluetooth.</string>
+    <string name="setup_bluetooth_off_body">Latent finds and pairs with the camera over Bluetooth.</string>
     <string name="setup_bluetooth_turn_on">Turn on Bluetooth</string>
 
     <!-- Pairing: camera steps. Menu names match the camera\'s English menus. -->
@@ -34,6 +37,7 @@
         <item>Choose Pairing Registration</item>
     </string-array>
     <string name="setup_prepare_step_number">%1$d</string>
+    <string name="setup_prepare_other_cameras">These are the menu names of the X100V. On other cameras they may differ: look for Pairing Registration.</string>
     <string name="setup_prepare_old_pairing">Was the camera paired with another phone or with Fujifilm\'s app? Delete that pairing in Bluetooth Settings on the camera first.</string>
     <string name="setup_prepare_next">Find camera</string>
 
@@ -80,13 +84,18 @@
     <string name="settings_link_unpaired">Not paired</string>
     <string name="settings_link_bluetooth_off">Bluetooth is off. Tap to turn it on.</string>
     <string name="settings_link_missing_permission">A permission is missing. Tap to open app settings.</string>
-    <string name="settings_link_location_off">Location is off on this phone. Tap to turn it on.</string>
     <string name="settings_link_searching">Camera is off or out of range</string>
     <string name="settings_link_bluetooth">Connected over Bluetooth</string>
     <string name="settings_link_bluetooth_battery">Connected over Bluetooth, battery %1$d%%</string>
     <string name="settings_link_wifi_starting">Connecting over Wi-Fi</string>
     <string name="settings_link_wifi">Connected over Wi-Fi</string>
     <string name="settings_link_failed">The last connection attempt failed</string>
+    <string name="settings_hood">Lens hood</string>
+    <string name="settings_hood_text">Choose the one on your camera. It only changes the camera shown on Home.</string>
+    <string name="settings_hood_none">None</string>
+    <string name="settings_hood_round">Round, SmallRig</string>
+    <string name="settings_hood_vented">Round, Fujifilm LH-X100</string>
+    <string name="settings_hood_slotted">Square with slots</string>
     <string name="settings_forget">Forget camera</string>
     <string name="settings_forget_title">Forget %1$s?</string>
     <string name="settings_forget_text">Imported photos stay on this phone. To use the camera again, pair it again.</string>
@@ -97,27 +106,35 @@
     <string name="settings_geotagging_switch">Add location to photos</string>
     <string name="settings_geotagging_off">Off. When on, this phone sends its location to the camera over Bluetooth.</string>
     <string name="settings_geotagging_starting">Starting</string>
+    <string name="settings_geotagging_stopped">Stopped, because a permission is missing</string>
     <string name="settings_geotagging_no_location">Paused. Location is off on this phone.</string>
-    <string name="settings_geotagging_waiting_camera">Waiting for the camera</string>
-    <string name="settings_geotagging_waiting_fix">Waiting for the phone\'s location</string>
+    <string name="settings_geotagging_waiting_fix">Looking for this phone\'s location since %1$s</string>
     <string name="settings_geotagging_active">Location last sent to the camera: %1$s</string>
     <string name="settings_open_app_settings">Open app settings</string>
-    <string name="settings_missing_location">Geotagging needs access to your precise location. Allow it here, or turn the switch on to be asked again.</string>
-    <string name="settings_missing_background">Geotagging needs location access set to \"%1$s\". Allow it here, or turn the switch on to be asked again.</string>
-    <string name="settings_missing_notifications">Geotagging shows a notification while it runs. Allow notifications here, or turn the switch on to be asked again.</string>
+    <string name="settings_missing_location">Geotagging needs access to your precise location. Allow it here.</string>
+    <string name="settings_missing_background">Geotagging needs location access set to \"%1$s\". Allow it here.</string>
+    <string name="settings_geotag_notification">Show a notification while geotagging</string>
+    <string name="settings_geotag_notification_text">Says whether the camera is getting your location</string>
+    <string name="settings_geotag_notification_quiet">Off. Android still lists a short, silent one, because geotagging runs in the background</string>
+    <string name="settings_geotag_notification_gone">Hidden completely. Geotagging goes on without it</string>
+    <string name="settings_geotag_notification_none">Notifications are off for Latent. Geotagging works without them</string>
+    <string name="settings_geotag_hide">Hide it completely</string>
+    <string name="settings_geotag_hide_text">Opens Android\'s settings for this one notification. Turn it off there</string>
+    <string name="settings_geotag_warning">Warn me when geotagging stops</string>
+    <string name="settings_geotag_warning_text">Notifies you if the camera is on and connected but gets no location. Not when it is off, out of range or in Wi-Fi mode</string>
+    <string name="settings_geotag_warning_blocked">Allow the warning</string>
+    <string name="settings_geotag_warning_blocked_text">Its notifications are off in Android\'s settings. Turn them on there</string>
     <string name="settings_turn_on_location">Turn on location</string>
     <string name="settings_turn_on_location_text">Opens the phone\'s location settings</string>
-    <string name="settings_background_title">Allow location in the background</string>
-    <string name="settings_background_text">Rangefinder reads this phone\'s location while the app is closed or not in use, to send it to the camera as you shoot with the phone in your pocket. It does this only while geotagging is on.\n\nOn the next page, choose \"%1$s\".</string>
-    <string name="settings_background_confirm">Continue</string>
-    <string name="settings_background_dismiss">Not now</string>
+    <string name="settings_disclosure_title">Allow location in the background</string>
+    <string name="settings_disclosure_text">Latent collects location data to add your location to the photos you take, even when the app is closed or not in use.\n\nYour location is sent only to your camera, over Bluetooth, and only while geotagging is on.\n\nWhen Android asks, allow the precise location, and in the last step choose \"%1$s\".</string>
+    <string name="settings_disclosure_confirm">Continue</string>
+    <string name="settings_disclosure_dismiss">Not now</string>
 
-    <!-- Settings: import and remote -->
-    <string name="settings_import">Connection and import</string>
+    <!-- Settings: connection and remote -->
+    <string name="settings_connection">Connection</string>
     <string name="settings_auto_connect">Connect over Wi-Fi when the app opens</string>
     <string name="settings_auto_connect_text">Starts the camera\'s Wi-Fi as soon as the camera is nearby, and releases it after a minute in the background</string>
-    <string name="settings_auto_import">Import new photos automatically</string>
-    <string name="settings_auto_import_text">Copies photos you have not imported yet when the camera connects over Wi-Fi</string>
     <string name="settings_volume_shutter">Volume keys as shutter</string>
     <string name="settings_volume_shutter_text">Press a volume key on the Remote screen to take a photo</string>
     <string name="settings_grid_overlay">Grid overlay</string>
@@ -126,9 +143,10 @@
     <!-- Settings: troubleshooting -->
     <string name="settings_troubleshooting">Troubleshooting</string>
     <string name="settings_share_log">Share diagnostics log</string>
-    <string name="settings_share_log_text">Contains the Bluetooth, Wi-Fi and camera events since the app started, the app and Android versions, and the phone model</string>
+    <string name="settings_share_log_text">Contains the Bluetooth, Wi-Fi and camera events since the app started, with the names of the camera and of photo files, the app and Android versions, and the phone model</string>
+    <string name="settings_share_log_failed">The log could not be shared. Check that the phone has free storage.</string>
     <string name="settings_clear_log">Clear log</string>
-    <string name="settings_log_subject">Rangefinder diagnostics log</string>
+    <string name="settings_log_subject">Latent diagnostics log</string>
     <string name="settings_log_cleared">Log cleared</string>
     <string name="settings_demo">Demo camera</string>
     <string name="settings_demo_text">Uses a simulated camera instead of a real one</string>
@@ -140,5 +158,7 @@
     <string name="settings_about">About</string>
     <string name="settings_version">Version</string>
     <string name="settings_credits">Credits</string>
-    <string name="settings_credits_text">Camera protocol knowledge comes from the open-source projects Fudge/libfuji, furble and fuji-cam-wifi-tool.</string>
+    <string name="settings_credits_text">Camera protocol knowledge comes from the open-source projects Fudge/libfuji, furble, fuji-cam-wifi-tool and libgphoto2.</string>
+    <string name="settings_privacy">Privacy policy</string>
+    <string name="settings_source">Source code and licences</string>
 </resources>

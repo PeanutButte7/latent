@@ -4,6 +4,18 @@
     <string name="link_geotag_title">Geotagging is on</string>
     <string name="link_geotag_active">Sending your location to the camera</string>
     <string name="link_geotag_waiting_for_camera">Waiting for the camera</string>
-    <string name="link_geotag_waiting_for_fix">Connected, waiting to send a location</string>
-    <string name="link_geotag_blocked">Bluetooth is off or not allowed</string>
+    <string name="link_geotag_waiting_for_request">Connected, waiting for the camera to ask for a location</string>
+    <string name="link_geotag_waiting_for_fix">Looking for this phone\'s location</string>
+    <string name="link_geotag_wifi">Paused while the camera is in Wi-Fi mode</string>
+    <string name="link_geotag_quiet_channel">Geotagging, hidden</string>
+
+    <!-- What is wrong with geotagging: in its warning, its notification and the settings -->
+    <string name="link_geotag_problem_channel">Geotagging problems</string>
+    <string name="link_geotag_problem_title">Photos are getting no location</string>
+    <string name="link_geotag_problem_fix">This phone cannot find its location</string>
+    <string name="link_geotag_problem_permission">Latent may not use this phone\'s precise location</string>
+    <string name="link_geotag_problem_off">Location is off on this phone</string>
+    <string name="link_geotag_problem_background">Latent may not use the location in the background. Open it to go on</string>
+    <string name="link_geotag_problem_service">Android stopped geotagging. Open Latent to go on</string>
+    <string name="link_geotag_problem_refused">The camera did not accept the location</string>
 </resources>

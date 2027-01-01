@@ -23,4 +23,11 @@ captures/
 # Signing
 *.jks
 *.keystore
+*.p12
 keystore.properties
+
+# Python
+__pycache__/
+
+# Claude Code
+.claude/

@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Only styles the window until Compose draws. The app theme is RangefinderTheme. -->
-<resources>
-    <style name="Theme.Rangefinder" parent="@android:style/Theme.Material.NoActionBar" />
-</resources>

@@ -1,30 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Home -->
-    <string name="library_title">Photos</string>
-    <string name="library_tab_camera">On camera</string>
-    <string name="library_tab_imported">Imported</string>
+    <string name="library_on_camera">On camera</string>
+    <string name="library_back">Back</string>
     <string name="library_open_remote">Open remote</string>
     <string name="library_open_settings">Settings</string>
     <plurals name="library_grid_columns">
         <item quantity="one">Grid size: %d column</item>
         <item quantity="other">Grid size: %d columns</item>
     </plurals>
-    <plurals name="library_import_new">
-        <item quantity="one">Import %d new</item>
-        <item quantity="other">Import %d new</item>
-    </plurals>
 
     <!-- Connection status -->
     <string name="library_status_bluetooth">%1$s nearby</string>
     <string name="library_status_bluetooth_battery">%1$s nearby, battery %2$d%%</string>
     <string name="library_status_searching">Looking for %1$s</string>
+    <string name="library_status_away">%1$s is off or out of range</string>
     <string name="library_status_unpaired">No camera paired</string>
     <string name="library_status_bluetooth_off">Bluetooth is off</string>
-    <string name="library_status_permission">Rangefinder needs permission to find nearby devices</string>
-    <string name="library_status_location_off">Location is off</string>
+    <string name="library_status_permission">Latent needs permission to find nearby devices</string>
     <string name="library_status_connected">Connected to %1$s</string>
-    <string name="library_status_checking">Connected to %1$s, checking for new photos</string>
+    <string name="library_status_connected_reading">Connected to %1$s, reading the memory card</string>
     <string name="library_status_reading">Reading the memory card</string>
     <string name="library_status_open_failed">The camera did not open its photos</string>
     <string name="library_status_remote_in_use">Remote is using the camera</string>
@@ -36,6 +31,7 @@
     <string name="library_error_busy">The camera is busy</string>
     <string name="library_error_join_declined">Wi-Fi connection was declined on this phone</string>
     <string name="library_error_join_failed">Could not join the camera\'s Wi-Fi</string>
+    <string name="library_error_wifi_off">Wi-Fi is off on this phone</string>
     <string name="library_error_refused">The camera refused the connection</string>
     <string name="library_error_timeout">The camera did not answer</string>
     <string name="library_error_unknown">Could not connect to the camera</string>
@@ -44,8 +40,7 @@
     <string name="library_action_cancel">Cancel</string>
     <string name="library_action_retry">Try again</string>
     <string name="library_action_bluetooth">Turn on Bluetooth</string>
-    <string name="library_action_permission">Allow</string>
-    <string name="library_action_location">Turn on location</string>
+    <string name="library_action_wifi">Turn on Wi-Fi</string>
     <string name="library_action_dismiss">Dismiss</string>
 
     <!-- The page below the connection status while there are no photos: what to do about it -->
@@ -53,9 +48,7 @@
     <string name="library_page_bluetooth_off">Turn on Bluetooth to reach the camera</string>
     <string name="library_page_bluetooth_off_hint">The phone then finds the camera on its own</string>
     <string name="library_page_permission">Allow nearby devices</string>
-    <string name="library_page_permission_hint">Rangefinder uses this access only to find your camera and connect to it</string>
-    <string name="library_page_location_off">Turn on location to reach the camera</string>
-    <string name="library_page_location_off_hint">Android needs it on to search for the camera</string>
+    <string name="library_page_permission_hint">Latent uses this access only to find your camera and connect to it</string>
     <string name="library_page_searching">Turn the camera on</string>
     <string name="library_page_searching_hint">The phone finds it on its own when it is close</string>
     <string name="library_page_connect">Connect to see your photos</string>
@@ -67,12 +60,17 @@
     <string name="library_page_open_failed">Check the camera, then try again</string>
     <string name="library_page_open_failed_hint">Leave its menus and playback, and wait until it has finished writing photos</string>
     <string name="library_page_remote_in_use">Photos appear here once Remote is closed</string>
+    <string name="library_error_phone_blocked">This phone is blocking the camera\'s Wi-Fi</string>
+    <string name="library_page_phone_blocked">Turn off your VPN</string>
+    <string name="library_page_phone_blocked_hint">This phone joined the camera\'s Wi-Fi but lets nothing through. A VPN set to block other connections does that. Turn it off, then try again.</string>
     <string name="library_page_closer">Move the phone closer to the camera</string>
     <string name="library_page_closer_hint">Check that the camera is on, then try again</string>
     <string name="library_page_busy">Wait until the camera has finished writing photos</string>
     <string name="library_page_busy_hint">Close any other camera app, then try again</string>
     <string name="library_page_join_declined">Accept the camera\'s network</string>
     <string name="library_page_join_declined_hint">Try again, and choose Connect when the phone asks</string>
+    <string name="library_page_wifi_off">Turn on Wi-Fi on this phone</string>
+    <string name="library_page_wifi_off_hint">The photos come over the camera\'s own Wi-Fi network</string>
     <string name="library_page_timeout">Check that the camera is on and close to the phone</string>
     <string name="library_page_restart">Turn the camera off and on</string>
     <string name="library_page_retry_hint">Then try again</string>
@@ -81,9 +79,6 @@
     <string name="library_connect_hint">Connect over Wi-Fi to see the photos on the camera</string>
     <string name="library_camera_empty">No photos on the memory card</string>
     <string name="library_camera_empty_hint">New photos appear here as you take them</string>
-    <string name="library_imported_empty">No imported photos</string>
-    <string name="library_imported_empty_hint">Photos you import from the camera appear here</string>
-    <string name="library_action_browse_camera">Show photos on camera</string>
 
     <!-- Selection -->
     <plurals name="library_selected">
@@ -107,6 +102,7 @@
     <string name="library_importing">Importing %1$d of %2$d</string>
     <string name="library_cancel_import">Cancel import</string>
     <string name="library_import_paused">Import paused</string>
+    <string name="library_import_paused_remote">Import paused while Remote is open</string>
     <plurals name="library_import_left">
         <item quantity="one">%d waiting to import</item>
         <item quantity="other">%d waiting to import</item>
@@ -116,8 +112,8 @@
         <item quantity="other">Imported %d items</item>
     </plurals>
     <plurals name="library_import_refused">
-        <item quantity="one">Skipped %d file: the camera sends no RAW or movie files over Wi-Fi</item>
-        <item quantity="other">Skipped %d files: the camera sends no RAW or movie files over Wi-Fi</item>
+        <item quantity="one">Skipped %d file: its type cannot be imported over Wi-Fi</item>
+        <item quantity="other">Skipped %d files: their types cannot be imported over Wi-Fi</item>
     </plurals>
     <plurals name="library_import_failed">
         <item quantity="one">The camera could not send %d item</item>
@@ -138,7 +134,7 @@
     <string name="viewer_info">Info</string>
     <string name="viewer_importing">Importing %1$d%%</string>
     <string name="viewer_import_waiting">Waiting to import</string>
-    <string name="viewer_refused">The camera does not send this file over Wi-Fi</string>
+    <string name="viewer_refused">This type of file cannot be imported over Wi-Fi</string>
     <string name="viewer_import_failed_camera">The camera could not send this file</string>
     <string name="viewer_import_failed_storage">Could not save this file. Check the free space on this phone</string>
     <string name="viewer_import_missing">This file is no longer on the camera</string>
@@ -150,4 +146,24 @@
     <string name="viewer_info_dimensions_value">%1$d × %2$d</string>
     <string name="viewer_info_size">Size</string>
     <string name="viewer_info_exposure">Exposure</string>
+
+    <!-- Home -->
+    <string name="home_state_connected">Connected</string>
+    <string name="home_state_connecting">Connecting…</string>
+    <string name="home_state_looking">Looking for the camera…</string>
+    <string name="home_state_nearby">Nearby</string>
+    <string name="home_state_not_connected">Not connected</string>
+    <string name="home_state_away">Off or out of range</string>
+    <plurals name="home_shots_remaining">
+        <item quantity="one">%1$d shot left on the card</item>
+        <item quantity="other">%1$d shots left on the card</item>
+    </plurals>
+    <string name="home_remote">Remote</string>
+    <string name="home_stop">Stop</string>
+    <string name="home_import_problems">Some photos were not imported</string>
+    <string name="home_no_photos">No photos</string>
+    <plurals name="home_photos">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
 </resources>
