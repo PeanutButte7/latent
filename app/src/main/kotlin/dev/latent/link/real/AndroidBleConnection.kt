@@ -48,7 +48,7 @@ internal class AndroidBleConnection(
         get() = runCatching { device.bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(false)
 
     suspend fun open(context: Context, background: Boolean, timeout: Duration) {
-        log.log(TAG, "Connecting to ${device.address}, background=$background")
+        log.log(TAG, "Connecting to ${device.address.withoutIdentity()}, background=$background")
         val started = TimeSource.Monotonic.markNow()
         @Suppress("DEPRECATION") // Its replacement needs a newer Android than this app supports.
         gatt = bluetoothCall {
@@ -169,7 +169,8 @@ internal class AndroidBleConnection(
     override suspend fun bond() {
         if (isBonded) return
         log.log(TAG, "Bonding")
-        if (!bluetoothCall { device.createBond() }) {
+        // It also refuses while bonding that the camera has asked for is already under way.
+        if (!bluetoothCall { device.createBond() || device.bondState != BluetoothDevice.BOND_NONE }) {
             throw BleException(BleException.Kind.PairingRejected, "Android refused to bond")
         }
         // Polled: simpler than the broadcast and it cannot be missed.

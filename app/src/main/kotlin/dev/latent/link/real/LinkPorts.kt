@@ -75,7 +75,7 @@ internal class BleException(val kind: Kind, message: String, cause: Throwable? =
 }
 
 internal data class AccessPoint(val ssid: String, val password: String?) {
-    override fun toString() = "$ssid, ${if (password == null) "open" else "with password"}"
+    override fun toString() = "${ssid.withoutIdentity()}, ${if (password == null) "open" else "with password"}"
 }
 
 internal interface WifiJoiner {

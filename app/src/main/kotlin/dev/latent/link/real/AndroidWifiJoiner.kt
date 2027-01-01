@@ -69,7 +69,7 @@ internal class AndroidWifiJoiner(context: Context, private val log: LinkLog) : W
         val known = memory.load(accessPoint.ssid)
         val quiet = known?.proven == true
         if (!isOn) throw LinkException(LinkError.PhoneWifiOff)
-        if ((!quiet && !mayAsk)) throw LinkException(LinkError.WifiJoinFailed)
+        if (!quiet && !mayAsk) throw LinkException(LinkError.WifiJoinFailed)
         val started = TimeSource.Monotonic.markNow()
         val connection = Connection(request(accessPoint, known), known)
         try {

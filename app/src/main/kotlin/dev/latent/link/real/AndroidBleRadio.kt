@@ -156,7 +156,7 @@ internal class AndroidBleRadio(
     }
 
     private suspend fun scanFor(address: String, name: String?, timeout: Duration): BluetoothDevice {
-        log.log(TAG, "Android does not know $address; scanning for it")
+        log.log(TAG, "Android does not know ${address.withoutIdentity()}; scanning for it")
         val seen = withTimeoutOrNull(timeout) {
             scan(ScanSettings.SCAN_MODE_LOW_POWER).first {
                 it.address == address || (name != null && it.name == name)
@@ -169,7 +169,7 @@ internal class AndroidBleRadio(
         val device = runCatching { adapter?.getRemoteDevice(address) }.getOrNull() ?: return
         try {
             if (device.bondState == BluetoothDevice.BOND_NONE) return
-            log.log(TAG, "Removing the bond with $address")
+            log.log(TAG, "Removing the bond with ${address.withoutIdentity()}")
             // Not public, but the only way short of sending the user to the Bluetooth settings.
             device.javaClass.getMethod("removeBond").invoke(device)
             withTimeoutOrNull(5.seconds) {

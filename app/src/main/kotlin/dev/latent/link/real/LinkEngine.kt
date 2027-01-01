@@ -154,7 +154,7 @@ internal class LinkEngine(
     private var lastSync: Long? = null
 
     init {
-        log.log(TAG, "Start: ${_state.value}, paired=${_paired.value}")
+        log.log(TAG, "Start: ${_state.value}, paired=${_paired.value?.name?.withoutIdentity()}")
         scope.launch { radio.status.collect { status -> update { it.copy(radio = status) } } }
         scope.launch {
             combine(target, radio.status, ::Pair).distinctUntilChanged().collectLatest { (target, status) ->
@@ -234,7 +234,7 @@ internal class LinkEngine(
     private fun remember(seen: SeenCamera): Sighting {
         val previous = sightings[seen.address]?.camera
         if (previous?.advertisement != seen.advertisement) {
-            log.log(TAG, "Found ${seen.address} \"${seen.name}\" ${seen.rssi} dBm ${seen.advertisement}")
+            log.log(TAG, "Found ${seen.address.withoutIdentity()} \"${seen.name?.withoutIdentity()}\" ${seen.rssi} dBm ${seen.advertisement}")
         }
         val sighting = Sighting(seen.copy(name = seen.name ?: previous?.name), clock())
         sightings[seen.address] = sighting
@@ -245,7 +245,7 @@ internal class LinkEngine(
 
     override suspend fun pair(camera: DiscoveredCamera) = onEngine {
         pairing.withLock {
-            log.log(TAG, "Pairing with ${camera.address} \"${camera.name}\"")
+            log.log(TAG, "Pairing with ${camera.address.withoutIdentity()} \"${camera.name.withoutIdentity()}\"")
             try {
                 pairNow(camera)
             } catch (e: Exception) {
@@ -275,7 +275,8 @@ internal class LinkEngine(
                 try {
                     session.handshake(seen.advertisement.token, phoneName, pairing = true)
                     session.prepareGeotagging()
-                    val name = seen.name ?: camera.name
+                    // The name to show is the address for a camera that advertises none.
+                    val name = seen.name ?: session.name ?: camera.name
                     val record = PairingRecord(
                         address = session.address,
                         name = name,
@@ -328,7 +329,7 @@ internal class LinkEngine(
 
     override suspend fun forget() = onEngine {
         pairing.withLock {
-            log.log(TAG, "Forgetting ${_paired.value}")
+            log.log(TAG, "Forgetting ${_paired.value?.name?.withoutIdentity()}")
             closeWifi()
             val address = inputs.record?.address
             store.save(null)
@@ -847,7 +848,6 @@ internal class LinkEngine(
 
     /** What geotagging depends on, while it is on. */
     private data class GeotagSituation(val session: FujiSession?, val wifi: Boolean, val access: LocationAccess)
-
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun runGeotagging() {

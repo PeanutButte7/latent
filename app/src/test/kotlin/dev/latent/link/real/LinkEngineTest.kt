@@ -130,6 +130,17 @@ class LinkEngineTest {
     }
 
     @Test
+    fun `a camera that advertises no name is asked for it`() = runTest {
+        val setup = Setup(this, paired = false)
+        setup.body.advertised.value = setup.body.advertised.value!!.copy(name = null)
+        setup.body.exposed += Fuji.deviceName
+        setup.body.values[Fuji.deviceName] = "X-T5-1A2B".encodeToByteArray()
+        setup.link.pair(setup.findCamera())
+        assertEquals("X-T5-1A2B", setup.store.record?.name)
+        assertEquals("X-T5", setup.store.record?.model)
+    }
+
+    @Test
     fun `secure pairing bonds first and acknowledges the status`() = runTest {
         val setup = Setup(this, paired = false, secure = true)
         setup.link.pair(setup.findCamera())
@@ -311,16 +322,18 @@ class LinkEngineTest {
     }
 
     @Test
-    fun `neither the pairing token nor the location is logged`() = runTest {
+    fun `neither the pairing token, the location nor what identifies the camera is logged`() = runTest {
         val setup = Setup(this, paired = false)
         setup.link.pair(setup.findCamera())
+        setup.link.openWifi()
+        setup.link.closeWifi()
         setup.link.setGeotagging(true)
         setup.location.fix.value = GeoFix(47.4979, 19.0402, 102.4, currentTime)
         setup.body.connection.notify(Fuji.geotagRequest, 1, 0)
         runCurrent()
         setup.link.forget()
         val geotag = setup.body.written(Fuji.geotag).single()
-        for (secret in listOf("a1b2c3d4", geotag.take(8), geotag.drop(8).take(8), "47.49", "19.04")) {
+        for (secret in listOf("a1b2c3d4", geotag.take(8), geotag.drop(8).take(8), "47.49", "19.04", "1A2B", "AA:BB")) {
             assertTrue(secret, setup.log.none { secret in it })
         }
     }

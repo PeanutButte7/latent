@@ -58,6 +58,9 @@ internal class FujiSession(
         connection.notifications.collect { onNotification(it) }
     }
 
+    /** What the camera calls itself, and its model; only read while pairing. */
+    var name: String? = null
+        private set
     var model: String? = null
         private set
 
@@ -88,7 +91,7 @@ internal class FujiSession(
         }
 
         if (pairing) {
-            readText(Fuji.deviceName)?.let { log.log(TAG, "Camera name: $it") }
+            name = readText(Fuji.deviceName)?.also { log.log(TAG, "Camera name: ${it.withoutIdentity()}") }
             readText(Fuji.firmware)?.let { log.log(TAG, "Camera firmware: $it") }
             model = readText(Fuji.modelNumber)
         }

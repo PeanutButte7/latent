@@ -242,10 +242,27 @@ internal object FujiCodec {
 internal fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
 /** What must never appear in the diagnostics log: the user shares that file. */
-private val hiddenCharacteristics = setOf(Fuji.password, Fuji.legacyToken, Fuji.geotag).map { it.characteristic }
+private val hiddenCharacteristics = setOf(
+    Fuji.password,
+    Fuji.legacyToken,
+    Fuji.geotag,
+    // People name their phones after themselves, and the camera's names end in part of its serial number.
+    Fuji.legacyIdentifier,
+    Fuji.secureIdentifier,
+    Fuji.deviceName,
+    Fuji.ssid,
+).map { it.characteristic }
 
-/** Payload for the diagnostics log; only its length if it holds a location or a secret. */
+/** Payload for the diagnostics log; only its length if it holds a location, a secret or a name. */
 internal fun loggable(characteristic: UUID, value: ByteArray): String =
     if (characteristic in hiddenCharacteristics) value.describeHidden() else value.toHex()
+
+private val identifying = Regex("([0-9A-Fa-f]{2}:){5}|[0-9A-Fa-f]{4,}$")
+
+/**
+ * A Bluetooth address or a camera's name for the diagnostics log, without what tells one camera from all
+ * others: "…FF" of an address, which is enough to compare two, and "X100V-…" of a name.
+ */
+internal fun String.withoutIdentity(): String = replace(identifying, "…")
 
 private fun ByteArray.describeHidden() = "($size bytes, hidden)"

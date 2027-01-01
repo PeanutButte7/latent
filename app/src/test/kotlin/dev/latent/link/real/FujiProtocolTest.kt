@@ -82,17 +82,29 @@ class FujiProtocolTest {
     }
 
     @Test
-    fun `password, pairing token and location are never loggable`() {
+    fun `password, pairing token, location and names are never loggable`() {
         val location = FujiCodec.geotag(GeoFix(47.4979, 19.0402, 102.4, 0), LocalDateTime.of(2026, 1, 2, 3, 4, 5))
         val secrets = listOf(
             Fuji.password to "secret123".encodeToByteArray(),
             Fuji.legacyToken to hex("a1b2c3d4"),
             Fuji.geotag to location,
+            Fuji.legacyIdentifier to "Ann's phone".encodeToByteArray(),
+            Fuji.secureIdentifier to "Ann's phone".encodeToByteArray(),
+            Fuji.deviceName to "X100V-1A2B".encodeToByteArray(),
+            Fuji.ssid to "FUJIFILM-X100V-1A2B".encodeToByteArray(),
         )
         for ((ref, value) in secrets) {
             assertEquals("(${value.size} bytes, hidden)", loggable(ref.characteristic, value))
         }
-        assertEquals("a1b2c3d4", loggable(Fuji.ssid.characteristic, hex("a1b2c3d4")))
+        assertEquals("a1b2c3d4", loggable(Fuji.wifiStatus.characteristic, hex("a1b2c3d4")))
+    }
+
+    @Test
+    fun `addresses and names are logged without what identifies the camera`() {
+        assertEquals("…FF", "AA:BB:CC:DD:EE:FF".withoutIdentity())
+        assertEquals("X100V-…", "X100V-1A2B".withoutIdentity())
+        for (model in listOf("X100V", "X-T30", "X-E4", "GFX100S")) assertEquals(model, model.withoutIdentity())
+        assertEquals("FUJIFILM-X100V-…, with password", "${AccessPoint("FUJIFILM-X100V-1A2B", "secret123")}")
     }
 
     @Test
